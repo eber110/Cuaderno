@@ -16,19 +16,44 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
   exit;
 }
 
-// 2. Obtener configuración desde Vault AEAD, .env o token embebido (compatible con frame key:rotate)
+// 2. Obtener configuración desde Vault AEAD, compiled.config.php, .env o token embebido (compatible con frame key:rotate)
 $expectedToken = 'da6894b91675f009ad84a7713b10b013';
 $expectedSeed = '';
+$configuredDbDriver = '';
+$configuredDbHost = '127.0.0.1';
+$configuredDbPort = '';
 $configuredDbDatabase = '';
+$configuredDbUser = 'root';
+$configuredDbPass = '';
+$configuredDbCharset = 'utf8mb4';
+$configuredExtraLogPaths = 'error_log';
 $deployEnabled = true;
 $allowedIps = [];
+
+if (!defined('ROOT_PATH')) {
+  define('ROOT_PATH', str_replace('\\', '/', __DIR__));
+}
+
+$compiledCfgFile = __DIR__ . '/App/Config/compiled.config.php';
+if (is_file($compiledCfgFile)) {
+  $compiledCfg = @require $compiledCfgFile;
+  if (is_array($compiledCfg) && is_array($compiledCfg['env'] ?? null)) {
+    $cEnv = $compiledCfg['env'];
+    if (!empty($cEnv['EXTRA_LOG_PATHS'])) {
+      $configuredExtraLogPaths = (string)$cEnv['EXTRA_LOG_PATHS'];
+    }
+    if (!empty($cEnv['DB_CONNECTION'])) {
+      $configuredDbDriver = (string)$cEnv['DB_CONNECTION'];
+    }
+    if (!empty($cEnv['DB_DATABASE'])) {
+      $configuredDbDatabase = (string)$cEnv['DB_DATABASE'];
+    }
+  }
+}
 
 $vaultFile = __DIR__ . '/App/Config/secrets.vault.php';
 $keyFile = __DIR__ . '/App/Safety/vault.key.php';
 if (is_file($vaultFile)) {
-  if (!defined('ROOT_PATH')) {
-    define('ROOT_PATH', str_replace('\\', '/', __DIR__));
-  }
   $vaultEnvelope = @require $vaultFile;
   $masterKeyHex = getenv('FRAME_MASTER_KEY') ?: '';
   if ($masterKeyHex === '' && is_file($keyFile)) {
@@ -62,8 +87,29 @@ if (is_file($vaultFile)) {
         if (!empty($vaultSecrets['SEED'])) {
           $expectedSeed = (string)$vaultSecrets['SEED'];
         }
+        if (!empty($vaultSecrets['DB_CONNECTION'])) {
+          $configuredDbDriver = (string)$vaultSecrets['DB_CONNECTION'];
+        }
+        if (!empty($vaultSecrets['DB_HOST'])) {
+          $configuredDbHost = (string)$vaultSecrets['DB_HOST'];
+        }
+        if (isset($vaultSecrets['DB_PORT']) && (string)$vaultSecrets['DB_PORT'] !== '') {
+          $configuredDbPort = (string)$vaultSecrets['DB_PORT'];
+        }
         if (!empty($vaultSecrets['DB_DATABASE'])) {
           $configuredDbDatabase = (string)$vaultSecrets['DB_DATABASE'];
+        }
+        if (array_key_exists('DB_USERNAME', $vaultSecrets) && (string)$vaultSecrets['DB_USERNAME'] !== '') {
+          $configuredDbUser = (string)$vaultSecrets['DB_USERNAME'];
+        }
+        if (array_key_exists('DB_PASSWORD', $vaultSecrets)) {
+          $configuredDbPass = (string)$vaultSecrets['DB_PASSWORD'];
+        }
+        if (!empty($vaultSecrets['DB_CHARSET'])) {
+          $configuredDbCharset = (string)$vaultSecrets['DB_CHARSET'];
+        }
+        if (array_key_exists('EXTRA_LOG_PATHS', $vaultSecrets)) {
+          $configuredExtraLogPaths = (string)$vaultSecrets['EXTRA_LOG_PATHS'];
         }
         if (array_key_exists('DEPLOY_ENABLED', $vaultSecrets)) {
           $deployEnabled = filter_var($vaultSecrets['DEPLOY_ENABLED'], FILTER_VALIDATE_BOOLEAN);
@@ -94,11 +140,40 @@ if (file_exists($envFile)) {
       if ($val !== '') {
         $expectedSeed = $val;
       }
+    } elseif (str_starts_with($line, 'DB_CONNECTION=')) {
+      $val = trim(substr($line, 14), " \"'");
+      if ($val !== '') {
+        $configuredDbDriver = $val;
+      }
+    } elseif (str_starts_with($line, 'DB_HOST=')) {
+      $val = trim(substr($line, 8), " \"'");
+      if ($val !== '') {
+        $configuredDbHost = $val;
+      }
+    } elseif (str_starts_with($line, 'DB_PORT=')) {
+      $val = trim(substr($line, 8), " \"'");
+      if ($val !== '') {
+        $configuredDbPort = $val;
+      }
     } elseif (str_starts_with($line, 'DB_DATABASE=')) {
       $val = trim(substr($line, 12), " \"'");
       if ($val !== '') {
         $configuredDbDatabase = $val;
       }
+    } elseif (str_starts_with($line, 'DB_USERNAME=')) {
+      $val = trim(substr($line, 12), " \"'");
+      if ($val !== '') {
+        $configuredDbUser = $val;
+      }
+    } elseif (str_starts_with($line, 'DB_PASSWORD=')) {
+      $configuredDbPass = trim(substr($line, 12), " \"'");
+    } elseif (str_starts_with($line, 'DB_CHARSET=')) {
+      $val = trim(substr($line, 11), " \"'");
+      if ($val !== '') {
+        $configuredDbCharset = $val;
+      }
+    } elseif (str_starts_with($line, 'EXTRA_LOG_PATHS=')) {
+      $configuredExtraLogPaths = trim(substr($line, 16), " \"'");
     } elseif (str_starts_with($line, 'DEPLOY_ENABLED=')) {
       $val = strtolower(trim(substr($line, 15), " \"'"));
       $deployEnabled = !in_array($val, ['false', '0', 'off', 'no'], true);
@@ -277,6 +352,21 @@ if ($remoteAction !== '') {
     exit;
   }
 
+  $readBoundedRaw = static function (int $maxBytes): ?string {
+    $cl = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($cl > $maxBytes) {
+      return null;
+    }
+    $raw = file_get_contents('php://input', false, null, 0, $maxBytes + 1);
+    if ($raw === false) {
+      return '';
+    }
+    if (strlen($raw) > $maxBytes) {
+      return null;
+    }
+    return $raw;
+  };
+
   $payload = [];
   if ($remoteAction === 'geoip_chunk') {
     if (!empty($_FILES['package']['tmp_name']) && is_uploaded_file($_FILES['package']['tmp_name'])) {
@@ -299,7 +389,13 @@ if ($remoteAction !== '') {
       }
       $actualPayloadSha = hash('sha256', $uploadIdRaw . '|' . $chunkIndexRaw . '|' . $chunkTotalRaw . '|' . $actualChunkSha);
     } else {
-      $rawBody = (string)file_get_contents('php://input');
+      $rawBody = $readBoundedRaw(25165824); // 24 MB máx. para chunk GeoIP JSON Base64
+      if ($rawBody === null) {
+        header('Connection: close');
+        http_response_code(413);
+        echo json_encode(['error' => 'Fragmento GeoIP excede el tamaño máximo permitido.']);
+        exit;
+      }
       if ($rawBody === '') {
         http_response_code(400);
         echo json_encode(['error' => 'No se recibió fragmento GeoIP válido.']);
@@ -315,7 +411,13 @@ if ($remoteAction !== '') {
       $payload = $decodedPayload;
     }
   } else {
-    $rawBody = (string)file_get_contents('php://input');
+    $rawBody = $readBoundedRaw(2097152); // 2 MB máx. para acciones JSON remotas
+    if ($rawBody === null) {
+      header('Connection: close');
+      http_response_code(413);
+      echo json_encode(['error' => 'Payload JSON excede el tamaño máximo permitido.']);
+      exit;
+    }
     $actualPayloadSha = hash('sha256', $rawBody);
     if ($rawBody !== '') {
       $decodedPayload = json_decode($rawBody, true);
@@ -330,6 +432,7 @@ if ($remoteAction !== '') {
 
   if (!hash_equals($hdrSha, strtolower($actualPayloadSha))) {
     $recordFailedAttempt();
+    header('Connection: close');
     http_response_code(403);
     echo json_encode(['error' => 'Integridad del payload remoto comprometida (SHA-256 no coincide).']);
     exit;
@@ -338,6 +441,7 @@ if ($remoteAction !== '') {
   $expectedSig = hash_hmac('sha256', $hdrTs . '|' . $remoteAction . '|' . $actualPayloadSha, $expectedToken . '|' . $expectedSeed);
   if (!hash_equals($expectedSig, $hdrSig)) {
     $recordFailedAttempt();
+    header('Connection: close');
     http_response_code(403);
     echo json_encode(['error' => 'Firma HMAC remota inválida.']);
     exit;
@@ -404,7 +508,7 @@ if ($remoteAction !== '') {
       return ['status' => 403, 'error' => 'Acceso denegado: intento de path traversal detectado.'];
     }
     $target = realpath($logsNorm . '/' . $clean);
-    if ($target === false || !is_file($target)) {
+    if ($target === false || !is_file($target) || is_link($logsNorm . '/' . $clean) || is_link($target)) {
       return ['status' => 404, 'error' => 'Archivo de log no encontrado.'];
     }
     $targetNorm = str_replace('\\', '/', $target);
@@ -415,7 +519,251 @@ if ($remoteAction !== '') {
     if ($base === '.gitkeep' || $base === '.htaccess') {
       return ['status' => 403, 'error' => 'Archivo de sistema protegido.'];
     }
-    return ['status' => 200, 'path' => $targetNorm, 'relative' => substr($targetNorm, strlen($logsNorm) + 1)];
+    return ['status' => 200, 'path' => $targetNorm, 'relative' => substr($targetNorm, strlen($logsNorm) + 1), 'scope' => 'logs'];
+  };
+
+  $resolveLogSource = static function (string $scope, string $relPath) use ($resolveLogFile): array {
+    $cleanScope = strtolower(trim($scope));
+    if ($cleanScope === '' || $cleanScope === 'logs') {
+      return $resolveLogFile($relPath);
+    }
+
+    $rootReal = realpath(__DIR__);
+    if ($rootReal === false || !is_dir($rootReal)) {
+      return ['status' => 500, 'error' => 'No se pudo resolver la raíz del proyecto.'];
+    }
+    $rootNorm = rtrim(str_replace('\\', '/', $rootReal), '/');
+
+    $clean = trim($relPath);
+    $clean = ltrim(str_replace('\\', '/', $clean), '/');
+    if (
+      $clean === '' ||
+      str_contains($clean, "\0") ||
+      str_contains($clean, '://') ||
+      preg_match('/^[a-zA-Z]:/', $clean) === 1 ||
+      preg_match('#(^|/)\.\.?(/|$)#', $clean) === 1
+    ) {
+      return ['status' => 403, 'error' => 'Ruta de log no permitida.'];
+    }
+
+    if ($cleanScope === 'security') {
+      if ($clean !== 'intrusions.log' && $clean !== 'App/Safety/intrusions.log') {
+        return ['status' => 403, 'error' => 'Solo se permite intrusions.log en el alcance de seguridad.'];
+      }
+      $cand = $rootNorm . '/App/Safety/intrusions.log';
+      if (is_link($cand)) {
+        return ['status' => 403, 'error' => 'Enlaces simbólicos no permitidos.'];
+      }
+      $real = realpath($cand);
+      if ($real === false || !is_file($real) || is_link($real)) {
+        return ['status' => 404, 'error' => 'Archivo de seguridad no encontrado.'];
+      }
+      $realNorm = str_replace('\\', '/', $real);
+      $safetyReal = realpath(__DIR__ . '/App/Safety');
+      $safetyNorm = $safetyReal !== false ? rtrim(str_replace('\\', '/', $safetyReal), '/') : '';
+      if ($safetyNorm === '' || !str_starts_with($realNorm, $safetyNorm . '/')) {
+        return ['status' => 403, 'error' => 'Acceso denegado fuera de App/Safety/.'];
+      }
+      return ['status' => 200, 'path' => $realNorm, 'relative' => 'App/Safety/intrusions.log', 'scope' => 'security'];
+    }
+
+    if ($cleanScope !== 'server') {
+      return ['status' => 400, 'error' => 'Alcance de log inválido.'];
+    }
+
+    // Deny-list dura de archivos sensibles/ejecutables
+    $lowerClean = strtolower($clean);
+    $baseLower = strtolower(basename($clean));
+    if (
+      str_starts_with($baseLower, '.env') ||
+      str_starts_with($baseLower, '.ht') ||
+      $baseLower === 'deploy.php' ||
+      str_starts_with($baseLower, 'composer.') ||
+      preg_match('/\.(php|phtml|phar|key|pem|crt|sqlite|sqlite3|db|sql|json|lock|ini|yml|yaml|sh|bat|ps1)$/i', $baseLower) === 1 ||
+      str_starts_with($lowerClean, 'app/config/') ||
+      str_starts_with($lowerClean, 'app/safety/') ||
+      str_starts_with($lowerClean, 'vendor/') ||
+      str_starts_with($lowerClean, 'database/')
+    ) {
+      return ['status' => 403, 'error' => 'Acceso denegado: ruta bloqueada por política de seguridad.'];
+    }
+
+    // Whitelist estricta de nombres de archivos de log del servidor
+    $isValidServerName = preg_match('/^(error_log(\.txt)?|php_error\.log|[a-zA-Z0-9._-]+\.log|[a-zA-Z0-9._-]*error_log[a-zA-Z0-9._-]*\.txt)$/i', basename($clean)) === 1;
+    if (!$isValidServerName) {
+      return ['status' => 403, 'error' => 'Nombre de archivo no permitido como log del servidor.'];
+    }
+
+    $cand = $rootNorm . '/' . $clean;
+    if (is_link($cand)) {
+      return ['status' => 403, 'error' => 'Enlaces simbólicos no permitidos.'];
+    }
+    $target = realpath($cand);
+    if ($target === false || !is_file($target) || is_link($target)) {
+      return ['status' => 404, 'error' => 'Archivo de log del servidor no encontrado.'];
+    }
+    $targetNorm = str_replace('\\', '/', $target);
+    if (!str_starts_with($targetNorm, $rootNorm . '/')) {
+      return ['status' => 403, 'error' => 'Acceso denegado fuera del proyecto.'];
+    }
+
+    return ['status' => 200, 'path' => $targetNorm, 'relative' => substr($targetNorm, strlen($rootNorm) + 1), 'scope' => 'server'];
+  };
+
+  $openAppPdo = static function () use (
+    $configuredDbDriver,
+    $configuredDbHost,
+    $configuredDbPort,
+    $configuredDbDatabase,
+    $configuredDbUser,
+    $configuredDbPass,
+    $configuredDbCharset,
+    $resolveSqlitePath
+  ): array {
+    $driver = strtolower(trim($configuredDbDriver));
+    if ($driver === '') {
+      if ($resolveSqlitePath() !== null) {
+        $driver = 'sqlite';
+      } elseif ($configuredDbDatabase !== '') {
+        $driver = 'mysql';
+      }
+    }
+
+    if ($driver === 'sqlite') {
+      if (!extension_loaded('pdo_sqlite')) {
+        return ['status' => 500, 'error' => 'Extensión pdo_sqlite no disponible en el servidor.'];
+      }
+      $sqlitePath = $resolveSqlitePath();
+      if ($sqlitePath === null) {
+        return ['status' => 404, 'error' => 'No se encontró archivo SQLite en Database/.'];
+      }
+      try {
+        $pdo = new PDO('sqlite:' . $sqlitePath, null, null, [
+          PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+          PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+          PDO::ATTR_TIMEOUT            => 5,
+        ]);
+        $pdo->exec('PRAGMA journal_mode = WAL;');
+        $pdo->exec('PRAGMA busy_timeout = 5000;');
+        return ['status' => 200, 'pdo' => $pdo, 'driver' => 'sqlite', 'database' => 'Database/' . basename($sqlitePath)];
+      } catch (Throwable $e) {
+        return ['status' => 500, 'error' => 'Error abriendo SQLite: ' . $e->getMessage()];
+      }
+    }
+
+    if ($configuredDbDatabase === '') {
+      return ['status' => 404, 'error' => 'Base de datos no configurada en producción.'];
+    }
+
+    if ($driver === 'pgsql' || $driver === 'postgres' || $driver === 'postgresql') {
+      if (!extension_loaded('pdo_pgsql')) {
+        return ['status' => 500, 'error' => 'Extensión pdo_pgsql no disponible en el servidor.'];
+      }
+      try {
+        $portStr = $configuredDbPort !== '' ? ';port=' . (int)$configuredDbPort : '';
+        $dsn = "pgsql:host={$configuredDbHost}{$portStr};dbname={$configuredDbDatabase}";
+        if ($configuredDbCharset !== '') {
+          $dsn .= ";options='--client_encoding={$configuredDbCharset}'";
+        }
+        $pdo = new PDO($dsn, $configuredDbUser, $configuredDbPass, [
+          PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+          PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+          PDO::ATTR_TIMEOUT            => 5,
+        ]);
+        return ['status' => 200, 'pdo' => $pdo, 'driver' => 'pgsql', 'database' => $configuredDbDatabase];
+      } catch (Throwable $e) {
+        return ['status' => 500, 'error' => 'Error conectando a PostgreSQL: ' . $e->getMessage()];
+      }
+    }
+
+    if (!extension_loaded('pdo_mysql')) {
+      return ['status' => 500, 'error' => 'Extensión pdo_mysql no disponible en el servidor.'];
+    }
+    try {
+      $portStr = $configuredDbPort !== '' ? ';port=' . (int)$configuredDbPort : '';
+      $charset = $configuredDbCharset !== '' ? $configuredDbCharset : 'utf8mb4';
+      $dsn = "mysql:host={$configuredDbHost}{$portStr};dbname={$configuredDbDatabase};charset={$charset}";
+      $pdo = new PDO($dsn, $configuredDbUser, $configuredDbPass, [
+        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES   => false,
+        PDO::ATTR_TIMEOUT            => 5,
+      ]);
+      return ['status' => 200, 'pdo' => $pdo, 'driver' => 'mysql', 'database' => $configuredDbDatabase];
+    } catch (Throwable $e) {
+      return ['status' => 500, 'error' => 'Error conectando a MySQL: ' . $e->getMessage()];
+    }
+  };
+
+  $sessionsTableExists = static function (PDO $pdo, string $driver): bool {
+    if ($driver === 'sqlite') {
+      $stmt = $pdo->query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'frame_user_sessions' LIMIT 1");
+      return $stmt && $stmt->fetchColumn() !== false;
+    }
+    if ($driver === 'pgsql') {
+      $stmt = $pdo->query("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'frame_user_sessions' LIMIT 1");
+      return $stmt && $stmt->fetchColumn() !== false;
+    }
+    $stmt = $pdo->query("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'frame_user_sessions' LIMIT 1");
+    return $stmt && $stmt->fetchColumn() !== false;
+  };
+
+  $removePhpSessionFilesDeploy = static function (array $phpSessionIds): int {
+    $cleanIds = [];
+    foreach ($phpSessionIds as $id) {
+      $trimmed = trim((string)$id);
+      if ($trimmed !== '' && preg_match('/^[a-zA-Z0-9,-]{16,128}$/', $trimmed) === 1) {
+        $cleanIds[$trimmed] = true;
+      }
+    }
+    if (empty($cleanIds)) {
+      return 0;
+    }
+
+    $dirs = [];
+    $iniPath = (string)ini_get('session.save_path');
+    if ($iniPath !== '') {
+      if (str_contains($iniPath, ';')) {
+        $parts = explode(';', $iniPath);
+        $iniPath = (string)end($parts);
+      }
+      $cand = rtrim(str_replace('\\', '/', trim($iniPath)), '/');
+      if ($cand !== '' && is_dir($cand)) {
+        $dirs[] = $cand;
+      }
+    }
+    $hash = substr(hash('sha256', str_replace('\\', '/', __DIR__)), 0, 12);
+    $fallbackDir = rtrim(str_replace('\\', '/', sys_get_temp_dir()), '/') . '/frame_sessions_' . $hash;
+    if (is_dir($fallbackDir)) {
+      $dirs[] = $fallbackDir;
+    }
+    $dirs = array_values(array_unique($dirs));
+
+    $removed = 0;
+    foreach (array_keys($cleanIds) as $sessId) {
+      foreach ($dirs as $dir) {
+        $file = $dir . '/sess_' . $sessId;
+        if (is_file($file) && !is_link($file) && @unlink($file)) {
+          $removed++;
+        }
+      }
+    }
+    return $removed;
+  };
+
+  $auditSessionAction = static function (array $event) use ($clientIp): void {
+    $secDir = __DIR__ . '/Logs/security';
+    if (!is_dir($secDir)) {
+      @mkdir($secDir, 0755, true);
+    }
+    if (!is_dir($secDir)) {
+      return;
+    }
+    $event['timestamp'] = date('c');
+    $event['actor_ip'] = $clientIp;
+    $logFile = $secDir . '/session_revocations_' . date('d-m-Y') . '.json';
+    $line = json_encode($event, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+    @file_put_contents($logFile, $line, FILE_APPEND | LOCK_EX);
   };
 
   $removeDirRecursive = static function (string $dirPath) use (&$removeDirRecursive): void {
@@ -441,6 +789,12 @@ if ($remoteAction !== '') {
     $payload,
     $resolveSqlitePath,
     $resolveLogFile,
+    $resolveLogSource,
+    $configuredExtraLogPaths,
+    $openAppPdo,
+    $sessionsTableExists,
+    $removePhpSessionFilesDeploy,
+    $auditSessionAction,
     $removeDirRecursive
   ): void {
     switch ($remoteAction) {
@@ -486,6 +840,15 @@ if ($remoteAction !== '') {
           $exts[$extName] = extension_loaded($extName);
         }
 
+        $patchedMatrix = ['8.6' => '8.6.0', '8.5' => '8.5.13', '8.4' => '8.4.28', '8.3' => '8.3.37', '8.2' => '8.2.36'];
+        $verParts = explode('.', PHP_VERSION);
+        $phpBranch = ($verParts[0] ?? '0') . '.' . ($verParts[1] ?? '0');
+        $patchedMin = $patchedMatrix[$phpBranch] ?? null;
+        $isEolPhp = version_compare(PHP_VERSION, '8.2.0', '<');
+        $isPatchedPhp = version_compare(PHP_VERSION, '8.6.0', '>=') || ($patchedMin !== null && version_compare(PHP_VERSION, $patchedMin, '>='));
+        $cfgTz = trim((string)get_cfg_var('date.timezone'));
+        $tzValid = $cfgTz !== '' && in_array($cfgTz, DateTimeZone::listIdentifiers(), true);
+
         echo json_encode([
           'success' => true,
           'php_version' => PHP_VERSION,
@@ -506,6 +869,24 @@ if ($remoteAction !== '') {
           'writable' => $writableDirs,
           'sqlite' => $sqliteInfo,
           'geoip' => $geoipInfo,
+          'security' => [
+            'php_branch' => $phpBranch,
+            'patched_version' => $patchedMin,
+            'is_patched' => $isPatchedPhp,
+            'is_eol' => $isEolPhp,
+            'upload_progress_enabled' => filter_var((string)ini_get('session.upload_progress.enabled'), FILTER_VALIDATE_BOOLEAN),
+            'date_timezone_ini' => $cfgTz,
+            'date_timezone_valid' => $tzValid,
+            'zend_exception_ignore_args' => filter_var((string)ini_get('zend.exception_ignore_args'), FILTER_VALIDATE_BOOLEAN),
+            'fatal_error_backtraces' => PHP_VERSION_ID >= 80500 ? filter_var((string)ini_get('fatal_error_backtraces'), FILTER_VALIDATE_BOOLEAN) : null,
+            'cgi_fix_pathinfo' => filter_var((string)ini_get('cgi.fix_pathinfo'), FILTER_VALIDATE_BOOLEAN),
+            'allow_url_fopen' => filter_var((string)ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN),
+            'allow_url_include' => filter_var((string)ini_get('allow_url_include'), FILTER_VALIDATE_BOOLEAN),
+            'phar_readonly' => filter_var((string)ini_get('phar.readonly'), FILTER_VALIDATE_BOOLEAN),
+            'soap_loaded' => extension_loaded('soap'),
+            'expose_php' => filter_var((string)ini_get('expose_php'), FILTER_VALIDATE_BOOLEAN),
+            'display_errors' => filter_var((string)ini_get('display_errors'), FILTER_VALIDATE_BOOLEAN),
+          ],
         ]);
         return;
 
@@ -1065,7 +1446,7 @@ if ($remoteAction !== '') {
             new RecursiveDirectoryIterator($logsReal, RecursiveDirectoryIterator::SKIP_DOTS)
           );
           foreach ($it as $entry) {
-            if (!$entry->isFile()) {
+            if (!$entry->isFile() || $entry->isLink()) {
               continue;
             }
             $base = $entry->getFilename();
@@ -1076,24 +1457,108 @@ if ($remoteAction !== '') {
             if (!str_starts_with($fullNorm, $logsNorm . '/')) {
               continue;
             }
+            $rel = substr($fullNorm, strlen($logsNorm) + 1);
+            $dirPart = dirname($rel);
+            $folder = ($dirPart === '.' || $dirPart === '') ? '(raíz)' : $dirPart;
             $files[] = [
-              'file' => substr($fullNorm, strlen($logsNorm) + 1),
+              'file'       => $rel,
+              'folder'     => $folder,
+              'scope'      => 'logs',
+              'format'     => str_ends_with(strtolower($rel), '.json') ? 'jsonl' : 'text',
               'size_bytes' => (int)$entry->getSize(),
-              'mtime' => date('c', (int)$entry->getMTime()),
+              'mtime'      => date('c', (int)$entry->getMTime()),
+              'mtime_ts'   => (int)$entry->getMTime(),
             ];
           }
           usort($files, static fn(array $a, array $b): int => strcmp($a['file'], $b['file']));
         }
-        echo json_encode(['success' => true, 'files' => $files]);
+
+        // Fuentes de log del servidor y seguridad
+        $serverCandidates = ['error_log', 'error_log.txt', 'php_error.log'];
+        if (trim($configuredExtraLogPaths) !== '') {
+          foreach (explode(',', $configuredExtraLogPaths) as $p) {
+            $trimmed = ltrim(trim(str_replace('\\', '/', $p)), '/');
+            if ($trimmed !== '' && !in_array($trimmed, $serverCandidates, true)) {
+              $serverCandidates[] = $trimmed;
+            }
+          }
+        }
+        $rejectedPaths = [];
+        if (is_array($payload['extra_paths'] ?? null)) {
+          foreach ($payload['extra_paths'] as $p) {
+            if (!is_string($p)) {
+              continue;
+            }
+            $trimmed = ltrim(trim(str_replace('\\', '/', $p)), '/');
+            if ($trimmed !== '' && !in_array($trimmed, $serverCandidates, true)) {
+              $serverCandidates[] = $trimmed;
+            }
+          }
+        }
+
+        $serverFiles = [];
+        $seenServerPaths = [];
+        foreach ($serverCandidates as $cand) {
+          $resSrv = $resolveLogSource('server', $cand);
+          if ($resSrv['status'] === 200) {
+            $abs = $resSrv['path'];
+            if (isset($seenServerPaths[$abs])) {
+              continue;
+            }
+            $seenServerPaths[$abs] = true;
+            $mtimeTs = (int)@filemtime($abs);
+            $serverFiles[] = [
+              'file'       => $resSrv['relative'],
+              'label'      => '/' . $resSrv['relative'],
+              'scope'      => 'server',
+              'format'     => 'text',
+              'size_bytes' => (int)@filesize($abs),
+              'mtime'      => date('c', $mtimeTs),
+              'mtime_ts'   => $mtimeTs,
+            ];
+          } elseif ($resSrv['status'] === 403) {
+            $rejectedPaths[] = ['path' => $cand, 'reason' => $resSrv['error']];
+          }
+        }
+
+        $secRes = $resolveLogSource('security', 'intrusions.log');
+        if ($secRes['status'] === 200) {
+          $abs = $secRes['path'];
+          $mtimeTs = (int)@filemtime($abs);
+          $serverFiles[] = [
+            'file'       => 'intrusions.log',
+            'label'      => 'App/Safety/intrusions.log',
+            'scope'      => 'security',
+            'format'     => 'text',
+            'size_bytes' => (int)@filesize($abs),
+            'mtime'      => date('c', $mtimeTs),
+            'mtime_ts'   => $mtimeTs,
+          ];
+        }
+
+        echo json_encode([
+          'success'        => true,
+          'files'          => $files,
+          'server_files'   => $serverFiles,
+          'rejected_paths' => $rejectedPaths,
+        ]);
         return;
 
       case 'logs_tail':
+        $scope = (string)($payload['scope'] ?? 'logs');
         $relFile = (string)($payload['file'] ?? '');
         $linesCount = (int)($payload['lines'] ?? 100);
         if ($linesCount < 1) $linesCount = 1;
         if ($linesCount > 5000) $linesCount = 5000;
 
-        $resolved = $resolveLogFile($relFile);
+        $hasOffset = array_key_exists('offset', $payload) && $payload['offset'] !== null && $payload['offset'] !== '';
+        $offset = $hasOffset ? max(0, (int)$payload['offset']) : null;
+        $clientMtime = (int)($payload['mtime_ts'] ?? 0);
+        $maxBytes = (int)($payload['max_bytes'] ?? 131072);
+        if ($maxBytes < 1024) $maxBytes = 1024;
+        if ($maxBytes > 524288) $maxBytes = 524288;
+
+        $resolved = $resolveLogSource($scope, $relFile);
         if ($resolved['status'] !== 200) {
           http_response_code($resolved['status']);
           echo json_encode(['error' => $resolved['error']]);
@@ -1101,31 +1566,147 @@ if ($remoteAction !== '') {
         }
 
         $logPath = $resolved['path'];
-        $ring = [];
-        $totalLines = 0;
-        $fp = @fopen($logPath, 'rb');
-        if ($fp) {
-          while (($line = fgets($fp)) !== false) {
-            $totalLines++;
-            $ring[] = rtrim($line, "\r\n");
-            if (count($ring) > $linesCount) {
-              array_shift($ring);
+        clearstatcache(true, $logPath);
+        $size = (int)@filesize($logPath);
+        $mtimeTs = (int)@filemtime($logPath);
+
+        if ($offset !== null) {
+          if ($offset === $size && ($clientMtime <= 0 || $clientMtime === $mtimeTs)) {
+            echo json_encode([
+              'success'         => true,
+              'changed'         => false,
+              'truncated'       => false,
+              'scope'           => $resolved['scope'],
+              'file'            => $resolved['relative'],
+              'size_bytes'      => $size,
+              'mtime'           => date('c', $mtimeTs),
+              'mtime_ts'        => $mtimeTs,
+              'offset'          => $offset,
+              'next_offset'     => $offset,
+              'has_more'        => false,
+              'lines_requested' => $linesCount,
+              'lines'           => [],
+            ]);
+            return;
+          }
+
+          $truncated = false;
+          if ($offset > $size) {
+            $offset = 0;
+            $truncated = true;
+          }
+
+          $linesOut = [];
+          $nextOffset = $offset;
+          $hasMore = false;
+          if ($size > $offset) {
+            $fp = @fopen($logPath, 'rb');
+            if ($fp) {
+              @fseek($fp, $offset);
+              $chunk = (string)@fread($fp, $maxBytes);
+              $eofReached = feof($fp);
+              fclose($fp);
+
+              if ($chunk !== '') {
+                if (!$eofReached) {
+                  $lastNl = strrpos($chunk, "\n");
+                  if ($lastNl !== false) {
+                    $chunk = substr($chunk, 0, $lastNl + 1);
+                    $hasMore = true;
+                  }
+                }
+                $nextOffset = $offset + strlen($chunk);
+                if ($nextOffset < $size) {
+                  $hasMore = true;
+                }
+                $rawLines = preg_split("/\r\n|\n|\r/", rtrim($chunk, "\r\n")) ?: [];
+                foreach ($rawLines as $ln) {
+                  if ($ln !== '') {
+                    $linesOut[] = $ln;
+                  }
+                }
+              }
             }
           }
-          fclose($fp);
+
+          echo json_encode([
+            'success'         => true,
+            'changed'         => true,
+            'truncated'       => $truncated,
+            'scope'           => $resolved['scope'],
+            'file'            => $resolved['relative'],
+            'size_bytes'      => $size,
+            'mtime'           => date('c', $mtimeTs),
+            'mtime_ts'        => $mtimeTs,
+            'offset'          => $offset,
+            'next_offset'     => $nextOffset,
+            'has_more'        => $hasMore,
+            'lines_requested' => $linesCount,
+            'lines'           => $linesOut,
+          ]);
+          return;
+        }
+
+        // Lectura inicial optimizada desde el final (máx. 2 MB hacia atrás para evitar leer archivos enormes desde 0)
+        $ring = [];
+        $totalLines = 0;
+        if ($size > 0) {
+          $fp = @fopen($logPath, 'rb');
+          if ($fp) {
+            if ($size <= 2097152) {
+              while (($line = fgets($fp)) !== false) {
+                $totalLines++;
+                $ring[] = rtrim($line, "\r\n");
+                if (count($ring) > $linesCount) {
+                  array_shift($ring);
+                }
+              }
+            } else {
+              $chunkSize = 16384;
+              $pos = $size;
+              $buffer = '';
+              $bytesScanned = 0;
+              while ($pos > 0 && $bytesScanned < 2097152) {
+                $readLen = min($chunkSize, $pos);
+                $pos -= $readLen;
+                $bytesScanned += $readLen;
+                fseek($fp, $pos);
+                $data = (string)fread($fp, $readLen);
+                $buffer = $data . $buffer;
+                if (substr_count($buffer, "\n") > ($linesCount + 2)) {
+                  break;
+                }
+              }
+              $split = preg_split("/\r\n|\n|\r/", rtrim($buffer, "\r\n")) ?: [];
+              if ($pos > 0 && count($split) > 1) {
+                array_shift($split);
+              }
+              $ring = array_slice($split, -$linesCount);
+              $totalLines = count($ring);
+            }
+            fclose($fp);
+          }
         }
 
         echo json_encode([
-          'success' => true,
-          'file' => $resolved['relative'],
-          'size_bytes' => (int)@filesize($logPath),
+          'success'         => true,
+          'changed'         => true,
+          'truncated'       => false,
+          'scope'           => $resolved['scope'],
+          'file'            => $resolved['relative'],
+          'size_bytes'      => $size,
+          'mtime'           => date('c', $mtimeTs),
+          'mtime_ts'        => $mtimeTs,
+          'next_offset'     => $size,
+          'has_more'        => false,
           'lines_requested' => $linesCount,
-          'total_lines' => $totalLines,
-          'lines' => $ring,
+          'total_lines'     => $totalLines,
+          'lines'           => $ring,
         ]);
         return;
 
       case 'logs_clear':
+        $scope = (string)($payload['scope'] ?? 'logs');
         $targetFiles = $payload['files'] ?? [];
         $pathsToClear = [];
         if (is_array($targetFiles) && !empty($targetFiles)) {
@@ -1135,7 +1716,7 @@ if ($remoteAction !== '') {
               echo json_encode(['error' => 'Nombre de archivo de log inválido.']);
               return;
             }
-            $resolved = $resolveLogFile($tf);
+            $resolved = $resolveLogSource($scope, $tf);
             if ($resolved['status'] !== 200) {
               http_response_code($resolved['status']);
               echo json_encode(['error' => $resolved['error']]);
@@ -1186,6 +1767,357 @@ if ($remoteAction !== '') {
           'success' => true,
           'cleared_count' => count($cleared),
           'cleared' => $cleared,
+        ]);
+        return;
+
+      case 'sessions_search':
+        $connRes = $openAppPdo();
+        if ($connRes['status'] !== 200) {
+          http_response_code($connRes['status']);
+          echo json_encode(['error' => $connRes['error']]);
+          return;
+        }
+        /** @var PDO $pdo */
+        $pdo = $connRes['pdo'];
+        $driver = (string)$connRes['driver'];
+        if (!$sessionsTableExists($pdo, $driver)) {
+          echo json_encode([
+            'success'      => true,
+            'table_exists' => false,
+            'driver'       => $driver,
+            'database'     => $connRes['database'],
+            'server_time'  => date('c'),
+            'users'        => [],
+          ]);
+          return;
+        }
+
+        $query = mb_strtolower(trim((string)($payload['query'] ?? '')), 'UTF-8');
+        $statusFilter = strtolower(trim((string)($payload['status'] ?? 'all')));
+        if (!in_array($statusFilter, ['all', 'active', 'revoked', 'logged_out', 'expired'], true)) {
+          $statusFilter = 'all';
+        }
+        $limit = max(1, min(200, (int)($payload['limit'] ?? 50)));
+        $nowStr = date('Y-m-d H:i:s');
+
+        $expStmt = $pdo->prepare("UPDATE frame_user_sessions SET status = 'expired' WHERE status = 'active' AND expires_at <= ?");
+        $expStmt->execute([$nowStr]);
+
+        $whereParts = [];
+        $params = [];
+        if ($query !== '') {
+          $like = '%' . $query . '%';
+          $whereParts[] = "(LOWER(user_id) LIKE ? OR LOWER(COALESCE(username, '')) LIKE ? OR LOWER(COALESCE(user_email, '')) LIKE ? OR LOWER(COALESCE(ip_address, '')) LIKE ?)";
+          $params[] = $like;
+          $params[] = $like;
+          $params[] = $like;
+          $params[] = $like;
+        }
+        $whereSql = !empty($whereParts) ? ('WHERE ' . implode(' AND ', $whereParts)) : '';
+
+        $havingSql = '';
+        if ($statusFilter === 'active') {
+          $havingSql = "HAVING SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) > 0";
+        } elseif ($statusFilter === 'revoked') {
+          $havingSql = "HAVING SUM(CASE WHEN status = 'revoked' THEN 1 ELSE 0 END) > 0";
+        } elseif ($statusFilter === 'logged_out') {
+          $havingSql = "HAVING SUM(CASE WHEN status = 'logged_out' THEN 1 ELSE 0 END) > 0";
+        } elseif ($statusFilter === 'expired') {
+          $havingSql = "HAVING SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) > 0";
+        }
+
+        $sql = "SELECT
+          user_id,
+          MAX(username) AS username,
+          MAX(user_email) AS user_email,
+          MAX(user_role) AS user_role,
+          MAX(ip_address) AS last_ip,
+          COUNT(*) AS total_sessions,
+          SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_sessions,
+          SUM(CASE WHEN status = 'revoked' THEN 1 ELSE 0 END) AS revoked_sessions,
+          MAX(logged_in_at) AS last_login_at,
+          MAX(last_activity_at) AS last_activity_at,
+          MAX(logged_out_at) AS last_logout_at
+        FROM frame_user_sessions
+        {$whereSql}
+        GROUP BY user_id
+        {$havingSql}
+        ORDER BY MAX(logged_in_at) DESC
+        LIMIT {$limit}";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $users = [];
+        foreach ($rows as $r) {
+          $users[] = [
+            'user_id'          => (string)($r['user_id'] ?? ''),
+            'username'         => $r['username'] !== null ? (string)$r['username'] : null,
+            'user_email'       => $r['user_email'] !== null ? (string)$r['user_email'] : null,
+            'user_role'        => $r['user_role'] !== null ? (string)$r['user_role'] : null,
+            'last_ip'          => $r['last_ip'] !== null ? (string)$r['last_ip'] : null,
+            'total_sessions'   => (int)($r['total_sessions'] ?? 0),
+            'active_sessions'  => (int)($r['active_sessions'] ?? 0),
+            'revoked_sessions' => (int)($r['revoked_sessions'] ?? 0),
+            'last_login_at'    => $r['last_login_at'] !== null ? (string)$r['last_login_at'] : null,
+            'last_activity_at' => $r['last_activity_at'] !== null ? (string)$r['last_activity_at'] : null,
+            'last_logout_at'   => $r['last_logout_at'] !== null ? (string)$r['last_logout_at'] : null,
+          ];
+        }
+
+        echo json_encode([
+          'success'      => true,
+          'table_exists' => true,
+          'driver'       => $driver,
+          'database'     => $connRes['database'],
+          'server_time'  => date('c'),
+          'users'        => $users,
+        ]);
+        return;
+
+      case 'sessions_user':
+        $userId = trim((string)($payload['user_id'] ?? ''));
+        if ($userId === '') {
+          http_response_code(400);
+          echo json_encode(['error' => 'ID de usuario requerido.']);
+          return;
+        }
+        $connRes = $openAppPdo();
+        if ($connRes['status'] !== 200) {
+          http_response_code($connRes['status']);
+          echo json_encode(['error' => $connRes['error']]);
+          return;
+        }
+        /** @var PDO $pdo */
+        $pdo = $connRes['pdo'];
+        $driver = (string)$connRes['driver'];
+        if (!$sessionsTableExists($pdo, $driver)) {
+          echo json_encode(['success' => true, 'table_exists' => false, 'driver' => $driver, 'user' => null, 'sessions' => []]);
+          return;
+        }
+
+        $limit = max(1, min(300, (int)($payload['limit'] ?? 100)));
+        $nowStr = date('Y-m-d H:i:s');
+        $expStmt = $pdo->prepare("UPDATE frame_user_sessions SET status = 'expired' WHERE user_id = ? AND status = 'active' AND expires_at <= ?");
+        $expStmt->execute([$userId, $nowStr]);
+
+        $stmt = $pdo->prepare(
+          "SELECT sid, user_id, username, user_email, user_role, ip_address, user_agent,
+                  status, logged_in_at, last_activity_at, expires_at, logged_out_at, revoked_at, revoked_reason
+           FROM frame_user_sessions
+           WHERE user_id = ?
+           ORDER BY logged_in_at DESC
+           LIMIT {$limit}"
+        );
+        $stmt->execute([$userId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        $sessions = [];
+        $activeCount = 0;
+        $username = null;
+        $userEmail = null;
+        $userRole = null;
+        $lastLoginAt = null;
+        $lastLogoutAt = null;
+
+        foreach ($rows as $r) {
+          $st = (string)($r['status'] ?? '');
+          $isAct = ($st === 'active');
+          if ($isAct) $activeCount++;
+          if ($username === null && !empty($r['username'])) $username = (string)$r['username'];
+          if ($userEmail === null && !empty($r['user_email'])) $userEmail = (string)$r['user_email'];
+          if ($userRole === null && !empty($r['user_role'])) $userRole = (string)$r['user_role'];
+          if ($lastLoginAt === null && !empty($r['logged_in_at'])) $lastLoginAt = (string)$r['logged_in_at'];
+          if (!empty($r['logged_out_at']) && ($lastLogoutAt === null || (string)$r['logged_out_at'] > $lastLogoutAt)) {
+            $lastLogoutAt = (string)$r['logged_out_at'];
+          }
+          $sidVal = (string)($r['sid'] ?? '');
+          $sessions[] = [
+            'sid'                 => $sidVal,
+            'sid_preview'         => $sidVal !== '' ? substr($sidVal, 0, 12) . '…' : '',
+            'user_id'             => (string)($r['user_id'] ?? ''),
+            'username'            => $r['username'] !== null ? (string)$r['username'] : null,
+            'user_email'          => $r['user_email'] !== null ? (string)$r['user_email'] : null,
+            'user_role'           => $r['user_role'] !== null ? (string)$r['user_role'] : null,
+            'ip_address'          => $r['ip_address'] !== null ? (string)$r['ip_address'] : null,
+            'user_agent'          => $r['user_agent'] !== null ? (string)$r['user_agent'] : null,
+            'status'              => $st,
+            'is_currently_active' => $isAct,
+            'logged_in_at'        => (string)($r['logged_in_at'] ?? ''),
+            'last_activity_at'    => (string)($r['last_activity_at'] ?? ''),
+            'expires_at'          => (string)($r['expires_at'] ?? ''),
+            'logged_out_at'       => $r['logged_out_at'] !== null ? (string)$r['logged_out_at'] : null,
+            'revoked_at'          => $r['revoked_at'] !== null ? (string)$r['revoked_at'] : null,
+            'revoked_reason'      => $r['revoked_reason'] !== null ? (string)$r['revoked_reason'] : null,
+          ];
+        }
+
+        echo json_encode([
+          'success'      => true,
+          'table_exists' => true,
+          'driver'       => $driver,
+          'database'     => $connRes['database'],
+          'user'         => [
+            'user_id'        => $userId,
+            'username'       => $username,
+            'user_email'     => $userEmail,
+            'user_role'      => $userRole,
+            'active_count'   => $activeCount,
+            'total_count'    => count($sessions),
+            'last_login_at'  => $lastLoginAt,
+            'last_logout_at' => $lastLogoutAt,
+          ],
+          'sessions'     => $sessions,
+        ]);
+        return;
+
+      case 'sessions_revoke':
+        $mode = strtolower(trim((string)($payload['mode'] ?? 'single')));
+        $sid = trim((string)($payload['sid'] ?? ''));
+        $userId = trim((string)($payload['user_id'] ?? ''));
+        $reason = trim((string)($payload['reason'] ?? 'Deslogueo forzado desde Frame Studio'));
+        if ($reason === '') {
+          $reason = 'Deslogueo forzado desde Frame Studio';
+        }
+        $reason = mb_substr($reason, 0, 255, 'UTF-8');
+
+        if ($mode === 'all') {
+          if ($userId === '') {
+            http_response_code(400);
+            echo json_encode(['error' => 'ID de usuario requerido para revocación global.']);
+            return;
+          }
+        } else {
+          $isValidSid = preg_match('/^[a-f0-9]{32,64}$/', $sid) === 1;
+          if (!$isValidSid) {
+            http_response_code(400);
+            echo json_encode(['error' => 'Identificador de token/sesión (sid) inválido.']);
+            return;
+          }
+        }
+
+        $connRes = $openAppPdo();
+        if ($connRes['status'] !== 200) {
+          http_response_code($connRes['status']);
+          echo json_encode(['error' => $connRes['error']]);
+          return;
+        }
+        /** @var PDO $pdo */
+        $pdo = $connRes['pdo'];
+        $driver = (string)$connRes['driver'];
+        if (!$sessionsTableExists($pdo, $driver)) {
+          http_response_code(404);
+          echo json_encode(['error' => 'Tabla frame_user_sessions no encontrada en producción.']);
+          return;
+        }
+
+        $nowStr = date('Y-m-d H:i:s');
+        $phpSessIds = [];
+        if ($mode === 'all') {
+          $sel = $pdo->prepare("SELECT php_session_id FROM frame_user_sessions WHERE user_id = ? AND status = 'active'");
+          $sel->execute([$userId]);
+          foreach ($sel->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+            if (!empty($r['php_session_id'])) {
+              $phpSessIds[] = (string)$r['php_session_id'];
+            }
+          }
+          $upd = $pdo->prepare(
+            "UPDATE frame_user_sessions
+             SET status = 'revoked', revoked_at = ?, logged_out_at = COALESCE(logged_out_at, ?), revoked_reason = ?
+             WHERE user_id = ? AND status = 'active'"
+          );
+          $upd->execute([$nowStr, $nowStr, $reason, $userId]);
+          $affected = $upd->rowCount();
+        } else {
+          $sel = $pdo->prepare("SELECT user_id, php_session_id FROM frame_user_sessions WHERE sid = ? LIMIT 1");
+          $sel->execute([$sid]);
+          $row = $sel->fetch(PDO::FETCH_ASSOC);
+          if (!is_array($row)) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Sesión no encontrada.']);
+            return;
+          }
+          $userId = (string)($row['user_id'] ?? $userId);
+          if (!empty($row['php_session_id'])) {
+            $phpSessIds[] = (string)$row['php_session_id'];
+          }
+          $upd = $pdo->prepare(
+            "UPDATE frame_user_sessions
+             SET status = 'revoked', revoked_at = ?, logged_out_at = COALESCE(logged_out_at, ?), revoked_reason = ?
+             WHERE sid = ? AND status = 'active'"
+          );
+          $upd->execute([$nowStr, $nowStr, $reason, $sid]);
+          $affected = $upd->rowCount();
+        }
+
+        $removedFiles = $removePhpSessionFilesDeploy($phpSessIds);
+        $auditSessionAction([
+          'action'                => 'revoke',
+          'mode'                  => $mode,
+          'user_id'               => $userId,
+          'sid_prefix'            => $sid !== '' ? substr($sid, 0, 12) : null,
+          'reason'                => $reason,
+          'affected'              => $affected,
+          'session_files_removed' => $removedFiles,
+        ]);
+
+        echo json_encode([
+          'success'               => true,
+          'mode'                  => $mode,
+          'affected'              => $affected,
+          'session_files_removed' => $removedFiles,
+        ]);
+        return;
+
+      case 'sessions_delete':
+        $sid = trim((string)($payload['sid'] ?? ''));
+        $isValidSid = preg_match('/^[a-f0-9]{32,64}$/', $sid) === 1;
+        if (!$isValidSid) {
+          http_response_code(400);
+          echo json_encode(['error' => 'Identificador de token/sesión (sid) inválido.']);
+          return;
+        }
+        $connRes = $openAppPdo();
+        if ($connRes['status'] !== 200) {
+          http_response_code($connRes['status']);
+          echo json_encode(['error' => $connRes['error']]);
+          return;
+        }
+        /** @var PDO $pdo */
+        $pdo = $connRes['pdo'];
+        $driver = (string)$connRes['driver'];
+        if (!$sessionsTableExists($pdo, $driver)) {
+          http_response_code(404);
+          echo json_encode(['error' => 'Tabla frame_user_sessions no encontrada en producción.']);
+          return;
+        }
+
+        $sel = $pdo->prepare("SELECT user_id, php_session_id FROM frame_user_sessions WHERE sid = ? LIMIT 1");
+        $sel->execute([$sid]);
+        $row = $sel->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+          http_response_code(404);
+          echo json_encode(['error' => 'Token/sesión no encontrado.']);
+          return;
+        }
+
+        $del = $pdo->prepare("DELETE FROM frame_user_sessions WHERE sid = ?");
+        $del->execute([$sid]);
+        $affected = $del->rowCount();
+        $removedFiles = $removePhpSessionFilesDeploy([(string)($row['php_session_id'] ?? '')]);
+
+        $auditSessionAction([
+          'action'                => 'delete',
+          'user_id'               => (string)($row['user_id'] ?? ''),
+          'sid_prefix'            => substr($sid, 0, 12),
+          'affected'              => $affected,
+          'session_files_removed' => $removedFiles,
+        ]);
+
+        echo json_encode([
+          'success'               => true,
+          'affected'              => $affected,
+          'session_files_removed' => $removedFiles,
         ]);
         return;
 
