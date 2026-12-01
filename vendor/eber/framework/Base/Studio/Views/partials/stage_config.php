@@ -285,6 +285,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (data.success) {
         if (data.status) __cfgState.status = data.status;
         renderConfigStatusBox();
+        const cfgOpsBox = document.getElementById('cfgRemoteOpsBox');
+        if (cfgOpsBox) cfgOpsBox.style.display = 'flex';
         showToast(`🔐 Compilado (${data.cipher}): ${data.envCount} vars + ${data.secretsCount} secretos cifrados.`);
       } else {
         showToast('❌ ' + (data.message || 'No se pudo compilar el Vault'));

@@ -41,7 +41,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       Cargando estado...
     </div>
 
-    <div id="cfgRemoteOpsBox" style="display:flex; flex-direction:column; gap:7px; margin-top:10px; background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:9px 10px;">
+    <div id="cfgRemoteOpsBox" style="display:none; flex-direction:column; gap:7px; margin-top:10px; background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:9px 10px;">
       <div style="font-size:0.72rem; font-weight:700; color:#cbd5e1;">🚀 Despliegue y Receptor Remoto</div>
       <label style="display:flex; align-items:center; gap:6px; font-size:0.73rem; color:var(--ts-muted); cursor:pointer;">
         <input type="checkbox" id="cfgDeployIncludeConfig" checked>

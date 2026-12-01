@@ -99,7 +99,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const opsBox = document.getElementById('sessRemoteOpsBox');
       if (btnLocal) btnLocal.className = 'ts-btn ' + (sessState.target === 'local' ? 'ts-btn-primary' : 'ts-btn-secondary');
       if (btnRemote) btnRemote.className = 'ts-btn ' + (sessState.target === 'remote' ? 'ts-btn-primary' : 'ts-btn-secondary');
-      if (opsBox) opsBox.style.display = sessState.target === 'remote' ? 'flex' : 'none';
+      if (opsBox) opsBox.style.display = 'none';
 
       const detailBox = document.getElementById('sessUserDetailBox');
       const emptyBox = document.getElementById('sessEmptyState');
@@ -125,7 +125,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const hintBox = document.getElementById('sessRemoteHintBox');
       const hintMsg = document.getElementById('sessRemoteHintMsg');
       const opsBox = document.getElementById('sessRemoteOpsBox');
-      if (opsBox) opsBox.style.display = sessState.target === 'remote' ? 'flex' : 'none';
+      if (opsBox) opsBox.style.display = 'none';
 
       const query = qEl ? qEl.value.trim() : '';
       const status = stEl ? stEl.value : 'all';
@@ -161,6 +161,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           } else {
             hintBox.style.display = 'none';
           }
+        }
+        if (opsBox) {
+          const needsSyncOrDeploy = (sessState.target === 'remote' && data.remote_status && data.remote_status.configured && (!data.success || data.table_exists === false));
+          opsBox.style.display = needsSyncOrDeploy ? 'flex' : 'none';
         }
 
         if (!listEl) return;
