@@ -624,6 +624,34 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
   .flex-column-sml.bottom-center { justify-content: flex-end; align-items: center; }
   .flex-row-sml.bottom-center { align-items: flex-end; justify-content: center; }
 }
+.flex-column.bottom-left { justify-content: flex-end; align-items: flex-start; }
+.flex-row.bottom-left { align-items: flex-end; justify-content: flex-start; }
+@media screen and (min-width: 993px) {
+  .flex-column-desk.bottom-left { justify-content: flex-end; align-items: flex-start; }
+  .flex-row-desk.bottom-left { align-items: flex-end; justify-content: flex-start; }
+}
+@media screen and (min-width: 577px) and (max-width: 992px) {
+  .flex-column-mid.bottom-left { justify-content: flex-end; align-items: flex-start; }
+  .flex-row-mid.bottom-left { align-items: flex-end; justify-content: flex-start; }
+}
+@media screen and (max-width: 576px) {
+  .flex-column-sml.bottom-left { justify-content: flex-end; align-items: flex-start; }
+  .flex-row-sml.bottom-left { align-items: flex-end; justify-content: flex-start; }
+}
+.flex-column.bottom-right { justify-content: flex-end; align-items: flex-end; }
+.flex-row.bottom-right { align-items: flex-end; justify-content: flex-end; }
+@media screen and (min-width: 993px) {
+  .flex-column-desk.bottom-right { justify-content: flex-end; align-items: flex-end; }
+  .flex-row-desk.bottom-right { align-items: flex-end; justify-content: flex-end; }
+}
+@media screen and (min-width: 577px) and (max-width: 992px) {
+  .flex-column-mid.bottom-right { justify-content: flex-end; align-items: flex-end; }
+  .flex-row-mid.bottom-right { align-items: flex-end; justify-content: flex-end; }
+}
+@media screen and (max-width: 576px) {
+  .flex-column-sml.bottom-right { justify-content: flex-end; align-items: flex-end; }
+  .flex-row-sml.bottom-right { align-items: flex-end; justify-content: flex-end; }
+}
 .flex-column.center-between { justify-content: center; align-items: space-between; }
 .flex-row.center-between { align-items: center; justify-content: space-between; }
 @media screen and (min-width: 993px) {
@@ -788,6 +816,34 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
 @media screen and (max-width: 576px) {
   .flex-column-sml.top-end { justify-content: flex-start; align-items: flex-end; }
   .flex-row-sml.top-end { align-items: flex-start; justify-content: flex-end; }
+}
+.flex-column.top-left { justify-content: flex-start; align-items: flex-start; }
+.flex-row.top-left { align-items: flex-start; justify-content: flex-start; }
+@media screen and (min-width: 993px) {
+  .flex-column-desk.top-left { justify-content: flex-start; align-items: flex-start; }
+  .flex-row-desk.top-left { align-items: flex-start; justify-content: flex-start; }
+}
+@media screen and (min-width: 577px) and (max-width: 992px) {
+  .flex-column-mid.top-left { justify-content: flex-start; align-items: flex-start; }
+  .flex-row-mid.top-left { align-items: flex-start; justify-content: flex-start; }
+}
+@media screen and (max-width: 576px) {
+  .flex-column-sml.top-left { justify-content: flex-start; align-items: flex-start; }
+  .flex-row-sml.top-left { align-items: flex-start; justify-content: flex-start; }
+}
+.flex-column.top-right { justify-content: flex-start; align-items: flex-end; }
+.flex-row.top-right { align-items: flex-start; justify-content: flex-end; }
+@media screen and (min-width: 993px) {
+  .flex-column-desk.top-right { justify-content: flex-start; align-items: flex-end; }
+  .flex-row-desk.top-right { align-items: flex-start; justify-content: flex-end; }
+}
+@media screen and (min-width: 577px) and (max-width: 992px) {
+  .flex-column-mid.top-right { justify-content: flex-start; align-items: flex-end; }
+  .flex-row-mid.top-right { align-items: flex-start; justify-content: flex-end; }
+}
+@media screen and (max-width: 576px) {
+  .flex-column-sml.top-right { justify-content: flex-start; align-items: flex-end; }
+  .flex-row-sml.top-right { align-items: flex-start; justify-content: flex-end; }
 }
 .flex-column.top-start { justify-content: flex-start; align-items: flex-start; }
 .flex-row.top-start { align-items: flex-start; justify-content: flex-start; }

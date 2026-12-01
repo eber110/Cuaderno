@@ -67,23 +67,167 @@ class SafeHttpClient
   }
 
   /**
+   * Normaliza una URL HTTP/HTTPS forzando esquema y host en minúsculas y bloqueando
+   * caracteres de control o esquemas inseguros (mitigación CVE-2026-128064).
+   *
+   * @param string $url URL de entrada.
+   * @param bool $requireHttps Si es true, exige esquema https://.
+   * @return string|null URL normalizada o null si es inválida/insegura.
+   */
+  public static function normalizeUrl(string $url, bool $requireHttps = false): ?string
+  {
+    $clean = str_replace(["\r", "\n", "\0"], '', trim($url));
+    $clean = preg_replace('/[\x00-\x1F\x7F]/', '', $clean) ?? '';
+    if ($clean === '' || filter_var($clean, FILTER_VALIDATE_URL) === false) {
+      return null;
+    }
+
+    $parsed = @parse_url($clean);
+    if (!is_array($parsed) || empty($parsed['scheme']) || empty($parsed['host'])) {
+      return null;
+    }
+
+    $scheme = strtolower((string)$parsed['scheme']);
+    $allowedSchemes = $requireHttps ? ['https'] : ['http', 'https'];
+    if (!in_array($scheme, $allowedSchemes, true)) {
+      return null;
+    }
+
+    // Rechazar credenciales embebidas en URL
+    if (isset($parsed['user']) || isset($parsed['pass'])) {
+      return null;
+    }
+
+    $host = strtolower(trim((string)$parsed['host']));
+    $normalized = $scheme . '://' . $host;
+    if (isset($parsed['port'])) {
+      $normalized .= ':' . (int)$parsed['port'];
+    }
+    $normalized .= (string)($parsed['path'] ?? '');
+    if (isset($parsed['query']) && $parsed['query'] !== '') {
+      $normalized .= '?' . $parsed['query'];
+    }
+    if (isset($parsed['fragment']) && $parsed['fragment'] !== '') {
+      $normalized .= '#' . $parsed['fragment'];
+    }
+
+    return $normalized;
+  }
+
+  /**
+   * Crea un callback CURLOPT_HEADERFUNCTION que rechaza cabeceras HTTP plegadas
+   * en múltiples líneas (obs-fold) y acota cantidad/tamaño total (mitigación CVE-2026-127960).
+   *
+   * @param int $maxHeaders Número máximo de líneas de cabecera aceptadas.
+   * @param int $maxLineBytes Longitud máxima por línea de cabecera.
+   * @param int $maxTotalBytes Tamaño máximo acumulado de cabeceras.
+   * @param array|null $capturedHeaders Array asociativo opcional donde almacenar cabeceras en minúsculas.
+   * @param bool|null $aborted Referencia booleana que pasa a true si se aborta por cabecera maliciosa.
+   * @return callable
+   */
+  public static function createHeaderGuard(
+    int $maxHeaders = 128,
+    int $maxLineBytes = 8192,
+    int $maxTotalBytes = 32768,
+    ?array &$capturedHeaders = null,
+    ?bool &$aborted = null
+  ): callable {
+    $count = 0;
+    $totalBytes = 0;
+
+    return static function ($ch, string $line) use ($maxHeaders, $maxLineBytes, $maxTotalBytes, &$capturedHeaders, &$aborted, &$count, &$totalBytes): int {
+      $len = strlen($line);
+      if ($len > $maxLineBytes) {
+        $aborted = true;
+        return 0;
+      }
+
+      // Rechazar líneas plegadas (obs-fold: comienzan con espacio o tabulación)
+      if ($len > 0 && ($line[0] === ' ' || $line[0] === "\t")) {
+        $aborted = true;
+        return 0;
+      }
+
+      $totalBytes += $len;
+      $count++;
+      if ($count > $maxHeaders || $totalBytes > $maxTotalBytes) {
+        $aborted = true;
+        return 0;
+      }
+
+      if ($capturedHeaders !== null) {
+        $trimmed = trim($line);
+        if (str_starts_with(strtoupper($trimmed), 'HTTP/')) {
+          $capturedHeaders = [];
+        } elseif ($trimmed !== '' && str_contains($trimmed, ':')) {
+          [$name, $value] = explode(':', $trimmed, 2);
+          $capturedHeaders[strtolower(trim($name))] = trim($value);
+        }
+      }
+
+      return $len;
+    };
+  }
+
+  /**
+   * Resuelve una ubicación relativa o absoluta de cabecera Location contra la URL actual.
+   */
+  private static function resolveRedirectTarget(string $baseUrl, string $location): ?string
+  {
+    $loc = str_replace(["\r", "\n", "\0"], '', trim($location));
+    if ($loc === '') {
+      return null;
+    }
+
+    if (preg_match('#^[a-z][a-z0-9+\-.]*://#i', $loc)) {
+      return $loc;
+    }
+
+    $base = @parse_url($baseUrl);
+    if (!is_array($base) || empty($base['scheme']) || empty($base['host'])) {
+      return null;
+    }
+
+    $scheme = strtolower((string)$base['scheme']);
+    $host = strtolower((string)$base['host']);
+    $port = isset($base['port']) ? ':' . (int)$base['port'] : '';
+
+    if (str_starts_with($loc, '//')) {
+      return $scheme . ':' . $loc;
+    }
+
+    if (str_starts_with($loc, '/')) {
+      return $scheme . '://' . $host . $port . $loc;
+    }
+
+    $basePath = (string)($base['path'] ?? '/');
+    $dir = rtrim(dirname($basePath), '/');
+    return $scheme . '://' . $host . $port . ($dir !== '' ? $dir : '') . '/' . $loc;
+  }
+
+  /**
    * Resuelve todas las IPs (IPv4 e IPv6) de un host, valida que todas sean públicas
    * y prepara entradas para CURLOPT_RESOLVE evitando TOCTOU / DNS Rebinding.
    *
-   * @return array{ok: bool, error?: string, status?: int, host?: string, port?: int, ip?: string, resolve?: array<int, string>}
+   * @return array{ok: bool, error?: string, status?: int, url?: string, host?: string, port?: int, ip?: string, resolve?: array<int, string>}
    */
-  public static function validateUrlAndResolve(string $url, array $allowedDomains = [], array $allowedPorts = [80, 443]): array
-  {
-    if (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $url)) {
-      return ['ok' => false, 'status' => 400, 'error' => 'URL inválida'];
+  public static function validateUrlAndResolve(
+    string $url,
+    array $allowedDomains = [],
+    array $allowedPorts = [80, 443],
+    bool $requireHttps = false
+  ): array {
+    $normalizedUrl = self::normalizeUrl($url, $requireHttps);
+    if ($normalizedUrl === null) {
+      return ['ok' => false, 'status' => 400, 'error' => 'URL o esquema no permitido'];
     }
 
-    $parsed = parse_url($url);
+    $parsed = parse_url($normalizedUrl);
     $scheme = strtolower((string)($parsed['scheme'] ?? ''));
     $host = strtolower(trim((string)($parsed['host'] ?? ''), '[]'));
     $port = isset($parsed['port']) ? (int)$parsed['port'] : ($scheme === 'https' ? 443 : 80);
 
-    if ($host === '' || !in_array($scheme, ['http', 'https'], true)) {
+    if ($host === '' || !in_array($scheme, $requireHttps ? ['https'] : ['http', 'https'], true)) {
       return ['ok' => false, 'status' => 400, 'error' => 'Protocolo o host no permitido'];
     }
 
@@ -147,6 +291,7 @@ class SafeHttpClient
 
     return [
       'ok' => true,
+      'url' => $normalizedUrl,
       'host' => $host,
       'port' => $port,
       'ip' => $pinnedIp,
@@ -155,20 +300,22 @@ class SafeHttpClient
   }
 
   /**
-   * Realiza una petición GET segura con DNS pinning (CURLOPT_RESOLVE), TLS estricto y tope de bytes.
+   * Realiza una petición GET segura con DNS pinning (CURLOPT_RESOLVE), TLS estricto,
+   * normalización de esquema/redirecciones y protección contra cabeceras plegadas (CVE-2026-128064 / CVE-2026-127960).
    *
    * @return array{success: bool, httpCode: int, contentType: string, body: string, error: string|null, status: int}
    */
   public static function fetch(string $url, array $options = []): array
   {
     $allowedDomains = (array)($options['allowedDomains'] ?? []);
-    $allowedPorts = (array)($options['allowedPorts'] ?? [80, 443]);
+    $requireHttps = (bool)($options['requireHttps'] ?? false);
+    $allowedPorts = (array)($options['allowedPorts'] ?? ($requireHttps ? [443] : [80, 443]));
     $timeout = (int)($options['timeout'] ?? 15);
     $connectTimeout = (int)($options['connectTimeout'] ?? 5);
     $maxBytes = (int)($options['maxBytes'] ?? 5242880); // 5 MB por defecto
     $userAgent = (string)($options['userAgent'] ?? 'Mozilla/5.0 (compatible; FrameSafeClient/1.0)');
 
-    $validation = self::validateUrlAndResolve($url, $allowedDomains, $allowedPorts);
+    $validation = self::validateUrlAndResolve($url, $allowedDomains, $allowedPorts, $requireHttps);
     if (empty($validation['ok'])) {
       return [
         'success' => false,
@@ -180,14 +327,18 @@ class SafeHttpClient
       ];
     }
 
+    $targetUrl = (string)$validation['url'];
     $body = '';
     $sizeExceeded = false;
+    $headerAborted = false;
+    $capturedHeaders = [];
+    $allowedProtoMask = $requireHttps ? CURLPROTO_HTTPS : (CURLPROTO_HTTP | CURLPROTO_HTTPS);
 
     $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $url);
+    curl_setopt($ch, CURLOPT_URL, $targetUrl);
     curl_setopt($ch, CURLOPT_RESOLVE, $validation['resolve']);
-    curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-    curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+    curl_setopt($ch, CURLOPT_PROTOCOLS, $allowedProtoMask);
+    curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, $allowedProtoMask);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $connectTimeout);
     curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
@@ -195,6 +346,7 @@ class SafeHttpClient
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
     curl_setopt($ch, CURLOPT_USERAGENT, $userAgent);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+    curl_setopt($ch, CURLOPT_HEADERFUNCTION, self::createHeaderGuard(128, 8192, 32768, $capturedHeaders, $headerAborted));
 
     if (defined('CURLOPT_MAXFILESIZE')) {
       curl_setopt($ch, CURLOPT_MAXFILESIZE, $maxBytes);
@@ -222,6 +374,17 @@ class SafeHttpClient
     $contentType = (string)(curl_getinfo($ch, CURLINFO_CONTENT_TYPE) ?: '');
     $curlError = curl_error($ch);
     curl_close($ch);
+
+    if ($headerAborted) {
+      return [
+        'success' => false,
+        'httpCode' => $httpCode,
+        'contentType' => $contentType,
+        'body' => '',
+        'error' => 'Cabeceras HTTP remotas inválidas o excesivas (posible obs-fold)',
+        'status' => 502,
+      ];
+    }
 
     if ($sizeExceeded) {
       return [
@@ -252,6 +415,224 @@ class SafeHttpClient
       'body' => $body,
       'error' => null,
       'status' => 200,
+    ];
+  }
+
+  /**
+   * Descarga un recurso remoto en streaming hacia un archivo local con validación manual
+   * de redirecciones (prohibiendo degradación HTTPS -> HTTP y esquemas en mayúsculas),
+   * DNS pinning, protección contra cabeceras plegadas y escritura atómica.
+   *
+   * @param string $url URL origen.
+   * @param string $destPath Ruta de destino final en disco.
+   * @param array $options Opciones: requireHttps, allowedDomains, allowedPorts, maxRedirects, timeout, connectTimeout, maxBytes, userAgent, allowInsecureSsl.
+   * @return array{success: bool, httpCode: int, bytes: int, finalUrl: string, error: string|null, status: int}
+   */
+  public static function downloadToFile(string $url, string $destPath, array $options = []): array
+  {
+    $requireHttps = (bool)($options['requireHttps'] ?? true);
+    $allowedDomains = (array)($options['allowedDomains'] ?? []);
+    $allowedPorts = (array)($options['allowedPorts'] ?? ($requireHttps ? [443] : [80, 443]));
+    $maxRedirects = max(0, min(10, (int)($options['maxRedirects'] ?? 0)));
+    $timeout = max(1, (int)($options['timeout'] ?? 120));
+    $connectTimeout = max(1, (int)($options['connectTimeout'] ?? 10));
+    $maxBytes = max(1024, (int)($options['maxBytes'] ?? 104857600)); // 100 MB por defecto
+    $userAgent = (string)($options['userAgent'] ?? 'EberFrame-SafeClient/1.0');
+    $allowInsecureSsl = (bool)($options['allowInsecureSsl'] ?? false);
+
+    $currentUrl = $url;
+    $mustStayHttps = $requireHttps || str_starts_with(strtolower(trim($url)), 'https://');
+
+    for ($hop = 0; $hop <= $maxRedirects; $hop++) {
+      $validation = self::validateUrlAndResolve($currentUrl, $allowedDomains, $allowedPorts, $mustStayHttps);
+      if (empty($validation['ok'])) {
+        return [
+          'success' => false,
+          'httpCode' => 0,
+          'bytes' => 0,
+          'finalUrl' => $currentUrl,
+          'error' => (string)($validation['error'] ?? 'URL rechazada'),
+          'status' => (int)($validation['status'] ?? 403),
+        ];
+      }
+
+      $targetUrl = (string)$validation['url'];
+      $tmpFile = $destPath . '.tmp.' . bin2hex(random_bytes(6));
+      $fp = @fopen($tmpFile, 'wb');
+      if ($fp === false) {
+        return [
+          'success' => false,
+          'httpCode' => 0,
+          'bytes' => 0,
+          'finalUrl' => $targetUrl,
+          'error' => 'No se pudo crear el archivo temporal de descarga',
+          'status' => 500,
+        ];
+      }
+
+      $writtenBytes = 0;
+      $sizeExceeded = false;
+      $headerAborted = false;
+      $capturedHeaders = [];
+      $protoMask = $mustStayHttps ? CURLPROTO_HTTPS : (CURLPROTO_HTTP | CURLPROTO_HTTPS);
+
+      $ch = curl_init();
+      curl_setopt($ch, CURLOPT_URL, $targetUrl);
+      curl_setopt($ch, CURLOPT_RESOLVE, $validation['resolve']);
+      curl_setopt($ch, CURLOPT_PROTOCOLS, $protoMask);
+      curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, $protoMask);
+      curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+      curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $connectTimeout);
+      curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+      curl_setopt($ch, CURLOPT_USERAGENT, $userAgent);
+      curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+      curl_setopt($ch, CURLOPT_HEADERFUNCTION, self::createHeaderGuard(128, 8192, 32768, $capturedHeaders, $headerAborted));
+
+      if ($allowInsecureSsl) {
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+      } else {
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
+          $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
+          if ($caBundle && file_exists($caBundle)) {
+            curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
+          }
+        }
+      }
+
+      curl_setopt($ch, CURLOPT_WRITEFUNCTION, static function ($curlHandle, string $chunk) use ($fp, &$writtenBytes, &$sizeExceeded, $maxBytes): int {
+        $len = strlen($chunk);
+        if ($writtenBytes + $len > $maxBytes) {
+          $sizeExceeded = true;
+          return 0;
+        }
+        $w = fwrite($fp, $chunk);
+        if ($w !== $len) {
+          return 0;
+        }
+        $writtenBytes += $len;
+        return $len;
+      });
+
+      curl_exec($ch);
+      $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+      $curlError = curl_error($ch);
+      curl_close($ch);
+
+      @fflush($fp);
+      @fclose($fp);
+
+      if ($headerAborted) {
+        @unlink($tmpFile);
+        return [
+          'success' => false,
+          'httpCode' => $httpCode,
+          'bytes' => 0,
+          'finalUrl' => $targetUrl,
+          'error' => 'Cabeceras HTTP remotas inválidas o excesivas (posible obs-fold)',
+          'status' => 502,
+        ];
+      }
+
+      if ($sizeExceeded) {
+        @unlink($tmpFile);
+        return [
+          'success' => false,
+          'httpCode' => $httpCode,
+          'bytes' => 0,
+          'finalUrl' => $targetUrl,
+          'error' => 'La descarga excede el tamaño máximo permitido',
+          'status' => 413,
+        ];
+      }
+
+      if (in_array($httpCode, [301, 302, 303, 307, 308], true) && isset($capturedHeaders['location'])) {
+        @unlink($tmpFile);
+        if ($hop >= $maxRedirects) {
+          return [
+            'success' => false,
+            'httpCode' => $httpCode,
+            'bytes' => 0,
+            'finalUrl' => $targetUrl,
+            'error' => 'Se superó el número máximo de redirecciones permitidas',
+            'status' => 502,
+          ];
+        }
+        $nextUrl = self::resolveRedirectTarget($targetUrl, (string)$capturedHeaders['location']);
+        if ($nextUrl === null) {
+          return [
+            'success' => false,
+            'httpCode' => $httpCode,
+            'bytes' => 0,
+            'finalUrl' => $targetUrl,
+            'error' => 'Redirección HTTP inválida o bloqueada',
+            'status' => 502,
+          ];
+        }
+        // Impedir cualquier degradación de HTTPS hacia HTTP en redirecciones (CVE-2026-128064)
+        $normalizedNext = self::normalizeUrl($nextUrl, $mustStayHttps);
+        if ($normalizedNext === null) {
+          return [
+            'success' => false,
+            'httpCode' => $httpCode,
+            'bytes' => 0,
+            'finalUrl' => $targetUrl,
+            'error' => 'Redirección bloqueada: degradación TLS o esquema no permitido (CVE-2026-128064)',
+            'status' => 403,
+          ];
+        }
+        $currentUrl = $normalizedNext;
+        continue;
+      }
+
+      if ($curlError !== '' || $httpCode < 200 || $httpCode >= 300 || $writtenBytes === 0) {
+        @unlink($tmpFile);
+        return [
+          'success' => false,
+          'httpCode' => $httpCode,
+          'bytes' => 0,
+          'finalUrl' => $targetUrl,
+          'error' => $curlError ?: "Fallo en la descarga remota (HTTP {$httpCode})",
+          'status' => $httpCode >= 400 ? $httpCode : 502,
+        ];
+      }
+
+      $destDir = dirname($destPath);
+      if (!is_dir($destDir)) {
+        @mkdir($destDir, 0755, true);
+      }
+
+      if (!@rename($tmpFile, $destPath)) {
+        @unlink($tmpFile);
+        return [
+          'success' => false,
+          'httpCode' => $httpCode,
+          'bytes' => 0,
+          'finalUrl' => $targetUrl,
+          'error' => 'No se pudo mover el archivo descargado al destino final',
+          'status' => 500,
+        ];
+      }
+
+      return [
+        'success' => true,
+        'httpCode' => $httpCode,
+        'bytes' => $writtenBytes,
+        'finalUrl' => $targetUrl,
+        'error' => null,
+        'status' => 200,
+      ];
+    }
+
+    return [
+      'success' => false,
+      'httpCode' => 0,
+      'bytes' => 0,
+      'finalUrl' => $currentUrl,
+      'error' => 'Bucle de redirecciones inesperado',
+      'status' => 502,
     ];
   }
 }

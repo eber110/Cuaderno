@@ -230,6 +230,13 @@ class FrameCli
       'usage'    => 'frame key:rotate [--seed] [--token] [--master-key] [--force]',
       'aliases'  => ['key:generate', 'rotate:keys', 'rotate-seed'],
     ],
+    'security:audit' => [
+      'script'   => 'SecurityAudit.php',
+      'desc'     => 'Audita la versión PHP, php.ini y código fuente frente a CVEs (Oct–Nov 2026)',
+      'category' => 'Seguridad y Servicios',
+      'usage'    => 'frame security:audit [--json] [--strict] [--no-scan]',
+      'aliases'  => ['audit', 'php:audit'],
+    ],
 
     // --- Generadores (make) ---
     'make:controller' => [

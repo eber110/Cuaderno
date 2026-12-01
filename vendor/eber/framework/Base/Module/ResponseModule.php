@@ -29,6 +29,8 @@ class ResponseModule
    */
   public static function json(mixed $data, int $status = 200, array $headers = []): never
   {
+    Session::safeClose();
+
     while (ob_get_level() > 0) {
       ob_end_clean();
     }
@@ -83,6 +85,8 @@ class ResponseModule
       $route = '/' . ltrim($route, '/');
       $route = preg_replace('#(?<!:)//+#', '/', $route);
     }
+
+    Session::safeClose();
 
     if ($message === null) {
       header('Location: ' . $route);
@@ -150,6 +154,7 @@ class ResponseModule
 
     // Manejar preflight
     if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+      Session::safeClose();
       http_response_code(204);
       exit;
     }
@@ -164,6 +169,7 @@ class ResponseModule
    */
   public static function text(string $content, int $status = 200): never
   {
+    Session::safeClose();
     http_response_code($status);
     header('Content-Type: text/plain; charset=utf-8');
     echo $content;
@@ -229,9 +235,10 @@ class ResponseModule
     // Renderizamos el JSON
     $json = json_encode($data, JSON_UNESCAPED_UNICODE);
 
-    // Liberar bloqueo de sesión y limpiar estado antes de finalizar la petición (mitigación CVE-2026-109619)
-    if (session_status() === PHP_SESSION_ACTIVE) {
-      session_write_close();
+    // Liberar bloqueo de sesión y drenar entrada antes de finalizar la petición (mitigación CVE-2026-109619 / CVE-2026-129481 / CVE-2026-129289)
+    Session::safeClose();
+    if (class_exists(\Base\Module\Security\PhpRuntimeHardener::class)) {
+      \Base\Module\Security\PhpRuntimeHardener::drainRequestInput();
     }
 
     // Forzamos el envío y cierre de conexión
@@ -268,9 +275,10 @@ class ResponseModule
     http_response_code($status);
     header("Content-Type: $contentType; charset=utf-8");
 
-    // Liberar bloqueo de sesión y limpiar estado antes de finalizar la petición (mitigación CVE-2026-109619)
-    if (session_status() === PHP_SESSION_ACTIVE) {
-      session_write_close();
+    // Liberar bloqueo de sesión y drenar entrada antes de finalizar la petición (mitigación CVE-2026-109619 / CVE-2026-129481 / CVE-2026-129289)
+    Session::safeClose();
+    if (class_exists(\Base\Module\Security\PhpRuntimeHardener::class)) {
+      \Base\Module\Security\PhpRuntimeHardener::drainRequestInput();
     }
 
     // Forzamos el envío y cierre de conexión

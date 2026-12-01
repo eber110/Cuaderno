@@ -3,6 +3,7 @@
 namespace Base\Module;
 
 use Base\Builder\Builder;
+use Base\Module\Security\SessionRegistry;
 
 /**
  * Clase de manejo de sesiones con seguridad mejorada y JWT persistente.
@@ -22,6 +23,16 @@ class Session
   private static bool $started = false;
 
   /**
+   * Serializador de sesión observado al inicio para detectar mutaciones en runtime (CVE-2026-115560).
+   */
+  private static ?string $initialSerializeHandler = null;
+
+  /**
+   * Indica si SafeSessionHandler quedó registrado para la petición actual.
+   */
+  private static bool $safeHandlerRegistered = false;
+
+  /**
    * Inicia la sesión con configuración de seguridad mejorada.
    */
   public static function start(): void
@@ -30,6 +41,13 @@ class Session
       self::$started = true;
       self::checkJwtSession();
       return;
+    }
+
+    $currentSerializeHandler = (string)ini_get('session.serialize_handler');
+    if (self::$initialSerializeHandler === null) {
+      self::$initialSerializeHandler = $currentSerializeHandler;
+    } elseif ($currentSerializeHandler !== self::$initialSerializeHandler) {
+      error_log("[Session::start] Alerta CVE-2026-115560: session.serialize_handler cambió de '" . self::$initialSerializeHandler . "' a '{$currentSerializeHandler}'.");
     }
 
     $timeSession = defined('TIME_SESSION') ? TIME_SESSION : (defined('TIME_MONTH_S') ? TIME_MONTH_S : 2592000);
@@ -45,6 +63,17 @@ class Session
     ini_set('session.use_only_cookies', '1');
     ini_set('session.cookie_httponly', '1');
     @ini_set('session.upload_progress.enabled', '0');
+
+    // Registrar SafeSessionHandler cuando el manejador es 'files' (mitigación CVE-2026-126714 / phpAfterShell)
+    $useSafeHandler = !defined('SESSION_SAFE_HANDLER') || SESSION_SAFE_HANDLER === true;
+    $saveHandler = strtolower((string)ini_get('session.save_handler'));
+    if ($useSafeHandler && $saveHandler === 'files' && !self::$safeHandlerRegistered && class_exists(\Base\Module\Security\SafeSessionHandler::class)) {
+      $maxSessBytes = defined('MAX_SESSION_BYTES') ? (int)MAX_SESSION_BYTES : 1048576;
+      $safeHandler = new \Base\Module\Security\SafeSessionHandler(null, null, $maxSessBytes);
+      if (@session_set_save_handler($safeHandler, true)) {
+        self::$safeHandlerRegistered = true;
+      }
+    }
 
     // Habilitar SameSite para protección CSRF adicional
     if (PHP_VERSION_ID >= 70300) {
@@ -71,17 +100,68 @@ class Session
     session_start();
     self::$started = true;
 
-    // Purgar cualquier clave residual de upload_progress en la sesión activa (mitigación CVE-2026-109619)
-    $uploadPrefix = (string)(ini_get('session.upload_progress.prefix') ?: 'upload_progress_');
-    if ($uploadPrefix !== '' && !empty($_SESSION)) {
+    // Purgar cualquier clave residual de upload_progress en la sesión activa (mitigación CVE-2026-109619 / CVE-2026-115560)
+    $prefixes = ['upload_progress_'];
+    $iniPrefix = (string)ini_get('session.upload_progress.prefix');
+    if ($iniPrefix !== '' && !in_array($iniPrefix, $prefixes, true)) {
+      $prefixes[] = $iniPrefix;
+    }
+    if (!empty($_SESSION)) {
       foreach (array_keys($_SESSION) as $sessionKey) {
-        if (is_string($sessionKey) && str_starts_with($sessionKey, $uploadPrefix)) {
-          unset($_SESSION[$sessionKey]);
+        if (!is_string($sessionKey)) {
+          continue;
+        }
+        foreach ($prefixes as $prefix) {
+          if (str_starts_with($sessionKey, $prefix)) {
+            unset($_SESSION[$sessionKey]);
+            break;
+          }
         }
       }
     }
 
     self::checkJwtSession();
+  }
+
+  /**
+   * Cierra la escritura de la sesión de forma segura antes de finalizar la petición (mitigación CVE-2026-129481).
+   *
+   * @return void
+   */
+  public static function safeClose(): void
+  {
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+      return;
+    }
+
+    try {
+      @session_write_close();
+    } catch (\Throwable $e) {
+      error_log('[Session::safeClose] Error cerrando sesión, abortando de forma segura: ' . $e->getMessage());
+      @session_abort();
+    }
+  }
+
+  /**
+   * Aborta la sesión activa sin persistir cambios (uso en errores fatales / RSHUTDOWN; CVE-2026-129481).
+   *
+   * @return void
+   */
+  public static function safeAbort(): void
+  {
+    if (session_status() === PHP_SESSION_ACTIVE) {
+      @session_abort();
+    }
+  }
+
+  /**
+   * Indica si el manejador atómico HMAC SafeSessionHandler está activo en la petición actual.
+   *
+   * @return bool
+   */
+  public static function isSafeHandlerActive(): bool
+  {
+    return self::$safeHandlerRegistered;
   }
 
   /**
@@ -119,18 +199,78 @@ class Session
   }
 
   /**
+   * Destruye inmediatamente la sesión y cookies locales cuando el `sid` fue revocado o es inválido,
+   * sin sobrescribir el estado `'revoked'` almacenado en la base de datos.
+   */
+  private static function terminateRevokedSession(): void
+  {
+    $_SESSION = [];
+
+    if (class_exists('\Base\Module\CookieModule')) {
+      $path = defined('PATH_SESSION') ? PATH_SESSION : '/';
+      $domain = defined('DOMAIN_SESSION') ? DOMAIN_SESSION : '';
+      CookieModule::delete('auth_token', $path, $domain);
+    }
+
+    if (session_status() === PHP_SESSION_ACTIVE) {
+      if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(
+          session_name(),
+          '',
+          time() - 42000,
+          $params['path'],
+          $params['domain'],
+          $params['secure'],
+          $params['httponly']
+        );
+      }
+      @session_unset();
+      @session_destroy();
+    }
+
+    self::$started = false;
+  }
+
+  /**
+   * En modo estricto, valida que la sesión activa en memoria posea un `sid` vigente en SessionRegistry.
+   */
+  private static function validateActiveSessionSid(): void
+  {
+    if (empty($_SESSION['user'])) {
+      return;
+    }
+    if (!class_exists(SessionRegistry::class) || !SessionRegistry::isStrictMode() || !SessionRegistry::isAvailable()) {
+      return;
+    }
+
+    $sid = (string)($_SESSION['_frame_sid'] ?? '');
+    if ($sid === '' || !SessionRegistry::isSessionActive($sid)) {
+      self::terminateRevokedSession();
+    }
+  }
+
+  /**
    * Verifica si $_SESSION['user'] está vacía y la restaura usando el JWT firmado con SEED.
+   * Si la sesión ya está cargada, valida en modo estricto que su `sid` siga activo.
    */
   private static function checkJwtSession(): void
   {
-    if (empty($_SESSION['user']) && class_exists('\Base\Module\CookieModule') && class_exists('\Base\Module\TokenModule')) {
+    if (!empty($_SESSION['user'])) {
+      self::validateActiveSessionSid();
+      return;
+    }
+
+    if (class_exists('\Base\Module\CookieModule') && class_exists('\Base\Module\TokenModule')) {
       $jwtToken = CookieModule::get('auth_token');
       if ($jwtToken) {
+        $path = defined('PATH_SESSION') ? PATH_SESSION : '/';
+        $domain = defined('DOMAIN_SESSION') ? DOMAIN_SESSION : '';
         try {
           $userData = TokenModule::validateJWT((string)$jwtToken);
         } catch (\Throwable $e) {
           // Si falta SEED o el token está corrupto, limpiar cookie de forma segura sin interrumpir la carga
-          CookieModule::delete('auth_token');
+          CookieModule::delete('auth_token', $path, $domain);
           error_log('[Session::checkJwtSession] Error validando auth_token: ' . $e->getMessage());
           return;
         }
@@ -139,26 +279,38 @@ class Session
           if (isset($userData['user_status']) || isset($userData['status'])) {
             $status = $userData['user_status'] ?? $userData['status'] ?? '';
             if (!in_array($status, ['active', '1', 1, true], true)) {
-              CookieModule::delete('auth_token');
+              CookieModule::delete('auth_token', $path, $domain);
               return;
             }
           } elseif (empty($userData['user_id']) && empty($userData['id']) && empty($userData['id_user'])) {
-            CookieModule::delete('auth_token');
+            CookieModule::delete('auth_token', $path, $domain);
             return;
+          }
+
+          $sid = (string)($userData['sid'] ?? '');
+          if (class_exists(SessionRegistry::class) && SessionRegistry::isStrictMode() && SessionRegistry::isAvailable()) {
+            if ($sid === '' || !SessionRegistry::isSessionActive($sid)) {
+              CookieModule::delete('auth_token', $path, $domain);
+              return;
+            }
           }
 
           if (is_callable(self::$userRevalidator)) {
             $revalidated = call_user_func(self::$userRevalidator, $userData);
             if ($revalidated === false || !is_array($revalidated)) {
-              CookieModule::delete('auth_token');
+              CookieModule::delete('auth_token', $path, $domain);
               return;
             }
             $userData = array_diff_key($revalidated, array_flip(self::DEFAULT_SENSITIVE_FIELDS));
           }
 
+          unset($userData['sid']);
           $_SESSION['user'] = $userData;
+          if ($sid !== '') {
+            $_SESSION['_frame_sid'] = $sid;
+          }
         } else {
-          CookieModule::delete('auth_token');
+          CookieModule::delete('auth_token', $path, $domain);
         }
       }
     }
@@ -203,9 +355,16 @@ class Session
     }
     $data = array_diff_key((array)$data, array_flip($excluded));
 
+    $sid = SessionRegistry::generateSid();
     $_SESSION['user'] = $data;
+    $_SESSION['_frame_sid'] = $sid;
 
-    // Crear cookie JWT con payload mínimo seguro para persistencia (evitar volcar filas completas en cookie)
+    $ttl = class_exists('\Base\Module\TokenModule')
+      ? TokenModule::getJwtExpiration()
+      : (defined('TIME_MONTH_S') ? TIME_MONTH_S : (86400 * 30));
+    SessionRegistry::registerSession($data, $sid, $ttl, session_id() ?: null);
+
+    // Crear cookie JWT con payload mínimo seguro + sid revocable
     if (class_exists('\Base\Module\TokenModule') && class_exists('\Base\Module\CookieModule')) {
       try {
         $jwtPayload = $data;
@@ -218,9 +377,10 @@ class Session
             'status' => $data['status'] ?? $data['user_status'] ?? 'active',
           ], static fn($v): bool => $v !== null);
         }
+        $jwtPayload['sid'] = $sid;
 
-        $jwtToken = TokenModule::configJWT($jwtPayload);
-        $expiration = defined('TIME_MONTH_S') ? TIME_MONTH_S : (86400 * 30);
+        $jwtToken = TokenModule::configJWT($jwtPayload, $ttl);
+        $expiration = $ttl;
         $path = defined('PATH_SESSION') ? PATH_SESSION : '/';
         $domain = defined('DOMAIN_SESSION') ? DOMAIN_SESSION : '';
         $secure = defined('SSL_SESSION') ? SSL_SESSION : SecurityModule::isHttpsRequest();
@@ -313,6 +473,25 @@ class Session
    */
   public static function session_end_all(): void
   {
+    $sid = (string)($_SESSION['_frame_sid'] ?? '');
+    if ($sid === '' && class_exists('\Base\Module\CookieModule') && class_exists('\Base\Module\TokenModule')) {
+      $jwtToken = CookieModule::get('auth_token');
+      if (!empty($jwtToken)) {
+        try {
+          $claims = TokenModule::validateJWT((string)$jwtToken);
+          if (is_array($claims) && !empty($claims['sid'])) {
+            $sid = (string)$claims['sid'];
+          }
+        } catch (\Throwable $e) {
+          // Ignorar token inválido o SEED ausente en cierre de sesión
+        }
+      }
+    }
+
+    if ($sid !== '' && class_exists(SessionRegistry::class) && SessionRegistry::isAvailable()) {
+      SessionRegistry::markLoggedOut($sid);
+    }
+
     // Limpiar todas las variables de sesión
     $_SESSION = [];
 

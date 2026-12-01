@@ -391,6 +391,7 @@ frame db:pgsql                       # Inicializar tablas BD PostgreSQL (compose
 
 # Seguridad y Servicios
 frame routes:scan                    # Escanear y cachear mapa de rutas (composer scan-routes)
+frame security:audit [--json] [--strict] # Auditar versión PHP, php.ini y código fuente (composer security:audit)
 frame geoip:update                   # Descargar GeoLite2 actualizado (composer update-geoip)
 frame key:rotate [--seed] [--token] [--master-key]  # Rotar claves SEED, DEPLOY_TOKEN y/o clave maestra del Vault (composer key:rotate)
 

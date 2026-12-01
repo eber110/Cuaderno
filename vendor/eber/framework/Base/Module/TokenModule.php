@@ -126,6 +126,19 @@ class TokenModule
   // =========================================================================
 
   /**
+   * Obtiene el tiempo de vida configurado para tokens JWT en segundos.
+   *
+   * @return int Segundos de vigencia del JWT (por defecto 7 días).
+   */
+  public static function getJwtExpiration(): int
+  {
+    $config = self::loadConfig();
+    $jwtConfig = $config['jwt'] ?? [];
+    $exp = (int)($jwtConfig['expiration'] ?? (86400 * 7));
+    return $exp > 0 ? $exp : (86400 * 7);
+  }
+
+  /**
    * Crea un JSON Web Token (JWT) estándar firmado usando HS256.
    * 
    * @param array $dataSession Datos del usuario o sesión.
@@ -134,9 +147,7 @@ class TokenModule
    */
   public static function configJWT(array $dataSession, ?int $expiration = null): string
   {
-    $config = self::loadConfig();
-    $jwtConfig = $config['jwt'] ?? [];
-    $ttl = $expiration ?? ($jwtConfig['expiration'] ?? (86400 * 7));
+    $ttl = $expiration ?? self::getJwtExpiration();
 
     $header = [
       'alg' => 'HS256',

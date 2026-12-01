@@ -247,7 +247,7 @@ class ThemeStudioController extends Control
       return;
     }
 
-    $rawInput = (string)file_get_contents('php://input');
+    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
     if (trim($rawInput) === '') {
       $this->json([
         'success' => false,
@@ -299,7 +299,7 @@ class ThemeStudioController extends Control
       return;
     }
 
-    $rawInput = (string)file_get_contents('php://input');
+    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
     $data = json_decode($rawInput, true) ?: [];
     $slug = trim((string)($data['slug'] ?? 'default'));
 
@@ -352,7 +352,7 @@ class ThemeStudioController extends Control
       return;
     }
 
-    $rawInput = (string)file_get_contents('php://input');
+    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
     $data = json_decode($rawInput, true) ?: [];
     $slug = trim((string)($data['slug'] ?? ''));
 
@@ -1129,7 +1129,7 @@ class ThemeStudioController extends Control
       return;
     }
 
-    $rawInput = (string)file_get_contents('php://input');
+    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
     $data = [];
     if (trim($rawInput) !== '') {
       $decoded = json_decode($rawInput, true);
@@ -1818,7 +1818,7 @@ JS;
       return;
     }
 
-    $rawInput = (string)file_get_contents('php://input');
+    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
     $data = [];
     if (trim($rawInput) !== '') {
       $decoded = json_decode($rawInput, true);
@@ -1846,7 +1846,7 @@ JS;
       return;
     }
 
-    $rawInput = (string)file_get_contents('php://input');
+    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
     $data = [];
     if (trim($rawInput) !== '') {
       $decoded = json_decode($rawInput, true);

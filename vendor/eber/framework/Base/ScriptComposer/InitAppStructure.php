@@ -988,46 +988,72 @@ ENV;
       $updated = $content;
       $changed = false;
 
-      // 1. Inyectar mitigación php_flag session.upload_progress.enabled Off (CVE-2026-109618 / CVE-2026-109619) si falta
+      // 1. Inyectar mitigación php_flag session.upload_progress.enabled Off y zend.exception_ignore_args On si falta
       if (!str_contains($updated, 'session.upload_progress.enabled')) {
         $phpFlagBlock = <<<'HTACCESS'
 DirectoryIndex index.php
 
-# Mitigación contra CVE-2026-109618 y CVE-2026-109619 (PHP2Shell)
+# Mitigación contra CVE-2026-109618, CVE-2026-109619, CVE-2026-115560 y CVE-2026-129474
 <IfModule mod_php.c>
   php_flag session.upload_progress.enabled Off
+  php_flag zend.exception_ignore_args On
 </IfModule>
 <IfModule mod_php8.c>
   php_flag session.upload_progress.enabled Off
+  php_flag zend.exception_ignore_args On
 </IfModule>
 HTACCESS;
         if (str_contains($updated, 'DirectoryIndex index.php')) {
           $updated = (string)preg_replace('/^DirectoryIndex\s+index\.php\r?$/m', $phpFlagBlock, $updated, 1);
           $changed = true;
         }
+      } elseif (!str_contains($updated, 'zend.exception_ignore_args')) {
+        $updated = (string)preg_replace(
+          '/(php_flag\s+session\.upload_progress\.enabled\s+Off)/',
+          "$1\n  php_flag zend.exception_ignore_args On",
+          $updated
+        );
+        $changed = true;
       }
 
-      // 2. Inyectar bloqueo RewriteCond contra PHP_SESSION_UPLOAD_PROGRESS (CVE-2026-109619) si falta
+      // 2. Inyectar bloqueo RewriteCond contra PHP_SESSION_UPLOAD_PROGRESS y PATH_INFO .php/ si faltan
       if (!str_contains($updated, 'PHP_SESSION_UPLOAD_PROGRESS')) {
         $rewriteBlock = <<<'HTACCESS'
 RewriteEngine On
 
-# Bloquear vectores de inyección de estado de progreso de sesión (CVE-2026-109619)
+# Bloquear vectores de inyección de estado de progreso de sesión (CVE-2026-109619 / CVE-2026-115560)
 RewriteCond %{QUERY_STRING} PHP_SESSION_UPLOAD_PROGRESS [NC,OR]
 RewriteCond %{HTTP_COOKIE} PHP_SESSION_UPLOAD_PROGRESS [NC]
+RewriteRule ^ - [F,L]
+
+# Bloquear encadenamiento PATH_INFO sobre scripts PHP (CVE-2026-129538)
+RewriteCond %{REQUEST_URI} \.php[0-9]?/ [NC]
 RewriteRule ^ - [F,L]
 HTACCESS;
         if (str_contains($updated, 'RewriteEngine On')) {
           $updated = (string)preg_replace('/^RewriteEngine\s+On\r?$/m', $rewriteBlock, $updated, 1);
           $changed = true;
         }
+      } elseif (!str_contains($updated, '\\.php[0-9]?/')) {
+        $pathInfoBlock = <<<'HTACCESS'
+# Bloquear encadenamiento PATH_INFO sobre scripts PHP (CVE-2026-129538)
+RewriteCond %{REQUEST_URI} \.php[0-9]?/ [NC]
+RewriteRule ^ - [F,L]
+HTACCESS;
+        if (preg_match('/^RewriteRule\s+\^\s+-\s+\[F,L\]\r?$/m', $updated)) {
+          $updated = (string)preg_replace('/^(RewriteRule\s+\^\s+-\s+\[F,L\]\r?)$/m', "$1\n\n{$pathInfoBlock}", $updated, 1);
+          $changed = true;
+        } elseif (str_contains($updated, 'RewriteEngine On')) {
+          $updated = (string)preg_replace('/^(RewriteEngine\s+On\r?)$/m', "$1\n\n{$pathInfoBlock}", $updated, 1);
+          $changed = true;
+        }
       }
 
-      // 3. Asegurar bloqueo de archivos de configuración JSON del proyecto
-      if (!str_contains($updated, 'jsConfig\\.json') || !str_contains($updated, 'providers\\.json')) {
+      // 3. Asegurar bloqueo de archivos de configuración JSON, .user.ini y .phar del proyecto
+      if (!str_contains($updated, 'jsConfig\\.json') || !str_contains($updated, 'providers\\.json') || !str_contains($updated, '\\.user\\.ini') || !str_contains($updated, '.*\\.phar')) {
         $legacyFilesMatch = '#<FilesMatch\s+"[^"]*\\\\\.env[^"]*">\s*.*?\s*</FilesMatch>#s';
         $hardenedFilesMatch = <<<'HTACCESS'
-<FilesMatch "^(\.env|\.env\..*|\.git.*|composer\.(json|lock)|jsConfig\.json|providers\.json|preloadFonts\.json|\.htaccess|.*\.sql|.*\.sqlite|.*\.log|.*\.cache)$">
+<FilesMatch "^(\.env|\.env\..*|\.user\.ini|\.git.*|composer\.(json|lock)|jsConfig\.json|providers\.json|preloadFonts\.json|deploy\.json|\.htaccess|.*\.vault\.php|.*\.key\.php|.*\.local\.json|.*\.sql|.*\.sqlite|.*\.log|.*\.cache|.*\.phar)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

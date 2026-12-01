@@ -15,10 +15,17 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
 
-    # Bloquear archivos ocultos, variables de entorno, backups, logs y configuraciones raíz
-    location ~* ^/(\.env(\..*)?|\.git.*|composer\.(json|lock)|jsConfig\.json|providers\.json|preloadFonts\.json|deploy\.json|\.htaccess|.*\.(vault\.php|key\.php|local\.json|sql|sqlite|sqlite-wal|sqlite-shm|log|cache))$ {
+    # Bloquear archivos ocultos, variables de entorno, backups, logs, phar y configuraciones raíz
+    location ~* ^/(\.env(\..*)?|\.user\.ini|\.git.*|composer\.(json|lock)|jsConfig\.json|providers\.json|preloadFonts\.json|deploy\.json|\.htaccess|.*\.(vault\.php|key\.php|local\.json|sql|sqlite|sqlite-wal|sqlite-shm|log|cache|phar))$ {
         deny all;
         return 403;
+    }
+
+    # Bloquear acceso público a páginas de estado de PHP-FPM (mitigación XSS CVE-2026-129292)
+    location ~* ^/(fpm-status|fpm-ping|php-fpm-status)$ {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
     }
 
     # Bloquear acceso directo HTTP a código fuente, almacenamiento interno y configuración
@@ -58,6 +65,10 @@ server {
     location ~ ^/(index|deploy)\.php$ {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        # Desactivar reutilización de conexiones FastCGI (mitigación Request Smuggling CVE-2026-129289)
+        fastcgi_keep_conn off;
+        # Anular PATH_INFO arbitrario (complementa cgi.fix_pathinfo = 0; CVE-2026-129538)
+        fastcgi_param PATH_INFO "";
         fastcgi_pass unix:/run/php/php8.3-fpm.sock;
     }
 

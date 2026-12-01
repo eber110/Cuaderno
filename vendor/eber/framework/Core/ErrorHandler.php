@@ -89,6 +89,10 @@ class ErrorHandler
             \Base\Module\SeoModule::setMetaDescription($description);
             \Base\Module\SeoModule::setTitle($title);
         }
+        if (class_exists(\Base\Module\Session::class)) {
+            \Base\Module\Session::safeClose();
+        }
+
         $control = new Control();
         echo $control->pag_error($errorFile, $data);
 

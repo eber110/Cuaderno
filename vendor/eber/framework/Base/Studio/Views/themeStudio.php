@@ -176,6 +176,13 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     .ts-btn-secondary:hover {
       background: #475569;
     }
+    .ts-btn-danger {
+      background: var(--ts-danger);
+      color: #fff;
+    }
+    .ts-btn-danger:hover {
+      background: #dc2626;
+    }
 
     /* Dedicated Canvas Navigation & Viewport Bar */
     .ts-canvas-bar {
@@ -417,6 +424,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     .ts-tab-content,
     #jsModulesSandboxView,
     #configSandboxView,
+    #logsSandboxView,
+    #logsConsoleBox,
+    #sessionsSandboxView,
     #chartSandboxStage,
     #fontSandboxStage,
     #iconSandboxStage,
@@ -430,6 +440,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     .ts-tab-content::-webkit-scrollbar,
     #jsModulesSandboxView::-webkit-scrollbar,
     #configSandboxView::-webkit-scrollbar,
+    #logsSandboxView::-webkit-scrollbar,
+    #logsConsoleBox::-webkit-scrollbar,
+    #sessionsSandboxView::-webkit-scrollbar,
     #chartSandboxStage::-webkit-scrollbar,
     #fontSandboxStage::-webkit-scrollbar,
     #iconSandboxStage::-webkit-scrollbar,
@@ -2812,6 +2825,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         <button type="button" class="ts-tab-btn" data-tab-id="gradients" onclick="switchTab('gradients', this)">🌈 Gradientes</button>
         <button type="button" class="ts-tab-btn" id="tabBtnJsModules" data-tab-id="jsmodules" onclick="switchTab('jsmodules', this)">📦 Módulos JS</button>
         <button type="button" class="ts-tab-btn" id="tabBtnConfig" data-tab-id="config" onclick="switchTab('config', this)">⚙️ Config</button>
+        <button type="button" class="ts-tab-btn" id="tabBtnLogs" data-tab-id="logs" onclick="switchTab('logs', this)">📜 Logs</button>
+        <button type="button" class="ts-tab-btn" id="tabBtnSessions" data-tab-id="sessions" onclick="switchTab('sessions', this)">🔐 Sesiones</button>
         <button type="button" class="ts-tab-btn" data-tab-id="json" onclick="switchTab('json', this)">📋 JSON</button>
       </div>
 
@@ -4219,6 +4234,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <?php require __DIR__ . '/partials/tab_fonts.php'; ?>
       <?php require __DIR__ . '/partials/tab_js_modules.php'; ?>
       <?php require __DIR__ . '/partials/tab_config.php'; ?>
+      <?php require __DIR__ . '/partials/tab_logs.php'; ?>
+      <?php require __DIR__ . '/partials/tab_sessions.php'; ?>
 
     </aside>
 
@@ -4254,6 +4271,12 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
             </button>
             <button type="button" class="ts-stage-btn" id="btnStageConfig" onclick="setStageMode('config')">
               ⚙️ <span>Config</span>
+            </button>
+            <button type="button" class="ts-stage-btn" id="btnStageLogs" onclick="setStageMode('logs')">
+              📜 <span>Logs</span>
+            </button>
+            <button type="button" class="ts-stage-btn" id="btnStageSessions" onclick="setStageMode('sessions')">
+              🔐 <span>Sesiones</span>
             </button>
           </div>
 
@@ -4295,6 +4318,12 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           </div>
           <div id="configBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
             <span>⚙️ Configuración &amp; Vault</span>
+          </div>
+          <div id="logsBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
+            <span>📜 Logs en Vivo (5s)</span>
+          </div>
+          <div id="sessionsBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
+            <span>🔐 Consultor de Sesiones</span>
           </div>
         </div>
 
@@ -4580,6 +4609,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
       <?php require __DIR__ . '/partials/stage_js_modules.php'; ?>
       <?php require __DIR__ . '/partials/stage_config.php'; ?>
+      <?php require __DIR__ . '/partials/stage_logs.php'; ?>
+      <?php require __DIR__ . '/partials/stage_sessions.php'; ?>
     </main>
 
   </div>
@@ -4871,7 +4902,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     function getStudioScrollContainers() {
       const list = [];
       document.querySelectorAll('.ts-tab-content').forEach((el) => list.push(el));
-      ['jsModulesSandboxView', 'configSandboxView', 'chartSandboxStage', 'fontSandboxStage', 'iconSandboxStage', 'inputSandboxStage', 'jsonViewer'].forEach((id) => {
+      ['jsModulesSandboxView', 'configSandboxView', 'logsSandboxView', 'logsConsoleBox', 'sessionsSandboxView', 'chartSandboxStage', 'fontSandboxStage', 'iconSandboxStage', 'inputSandboxStage', 'jsonViewer'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) list.push(el);
       });
@@ -6582,7 +6613,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
       if (currentTabId === 'json') {
         updateJsonViewer();
-        if (currentStageMode === 'jsmodules' || currentStageMode === 'config') {
+        if (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions') {
           setStageMode('site');
         }
       } else if (currentTabId === 'charts') {
@@ -6597,7 +6628,11 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         setStageMode('jsmodules');
       } else if (currentTabId === 'config') {
         setStageMode('config');
-      } else if (currentStageMode === 'jsmodules' || currentStageMode === 'config') {
+      } else if (currentTabId === 'logs') {
+        setStageMode('logs');
+      } else if (currentTabId === 'sessions') {
+        setStageMode('sessions');
+      } else if (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions') {
         setStageMode('site');
       }
       if (typeof syncStudioFloatingScrolls === 'function') {
@@ -7516,8 +7551,11 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     }
 
     function setStageMode(mode) {
-      currentStageMode = (mode === 'charts' || mode === 'inputs' || mode === 'icons' || mode === 'fonts' || mode === 'jsmodules' || mode === 'config') ? mode : 'site';
-      const isToolStage = (currentStageMode === 'jsmodules' || currentStageMode === 'config');
+      currentStageMode = (mode === 'charts' || mode === 'inputs' || mode === 'icons' || mode === 'fonts' || mode === 'jsmodules' || mode === 'config' || mode === 'logs' || mode === 'sessions') ? mode : 'site';
+      const isToolStage = (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions');
+      if (currentStageMode !== 'logs' && typeof pauseLogsPolling === 'function') {
+        pauseLogsPolling();
+      }
       const btnSite = document.getElementById('btnStageSite');
       const btnCharts = document.getElementById('btnStageCharts');
       const btnInputs = document.getElementById('btnStageInputs');
@@ -7525,6 +7563,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const btnFonts = document.getElementById('btnStageFonts');
       const btnJsMod = document.getElementById('btnStageJsModules');
       const btnConfig = document.getElementById('btnStageConfig');
+      const btnLogs = document.getElementById('btnStageLogs');
+      const btnSessions = document.getElementById('btnStageSessions');
       const sandboxWindow = document.getElementById('sandboxWindow');
       const viewportBar = document.getElementById('viewportBar');
       const iframe = document.getElementById('projectPreviewFrame');
@@ -7534,6 +7574,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const fontView = document.getElementById('fontSandboxView');
       const jsModView = document.getElementById('jsModulesSandboxView');
       const cfgView = document.getElementById('configSandboxView');
+      const logsView = document.getElementById('logsSandboxView');
+      const sessionsView = document.getElementById('sessionsSandboxView');
       const routeBar = document.getElementById('projectRouteBar');
       const chartStatus = document.getElementById('chartBarStatus');
       const inputStatus = document.getElementById('inputBarStatus');
@@ -7541,6 +7583,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const fontStatus = document.getElementById('fontBarStatus');
       const jsModStatus = document.getElementById('jsModulesBarStatus');
       const cfgStatus = document.getElementById('configBarStatus');
+      const logsStatus = document.getElementById('logsBarStatus');
+      const sessionsStatus = document.getElementById('sessionsBarStatus');
 
       if (btnSite) btnSite.classList.toggle('active', currentStageMode === 'site');
       if (btnCharts) btnCharts.classList.toggle('active', currentStageMode === 'charts');
@@ -7549,6 +7593,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (btnFonts) btnFonts.classList.toggle('active', currentStageMode === 'fonts');
       if (btnJsMod) btnJsMod.classList.toggle('active', currentStageMode === 'jsmodules');
       if (btnConfig) btnConfig.classList.toggle('active', currentStageMode === 'config');
+      if (btnLogs) btnLogs.classList.toggle('active', currentStageMode === 'logs');
+      if (btnSessions) btnSessions.classList.toggle('active', currentStageMode === 'sessions');
 
       if (sandboxWindow) sandboxWindow.style.display = isToolStage ? 'none' : '';
       if (viewportBar) viewportBar.style.display = isToolStage ? 'none' : 'flex';
@@ -7559,6 +7605,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (fontView) fontView.style.display = currentStageMode === 'fonts' ? 'flex' : 'none';
       if (jsModView) jsModView.style.display = currentStageMode === 'jsmodules' ? 'flex' : 'none';
       if (cfgView) cfgView.style.display = currentStageMode === 'config' ? 'flex' : 'none';
+      if (logsView) logsView.style.display = currentStageMode === 'logs' ? 'flex' : 'none';
+      if (sessionsView) sessionsView.style.display = currentStageMode === 'sessions' ? 'flex' : 'none';
       if (routeBar) routeBar.style.display = currentStageMode === 'site' ? 'flex' : 'none';
       if (chartStatus) chartStatus.style.display = currentStageMode === 'charts' ? 'flex' : 'none';
       if (inputStatus) inputStatus.style.display = currentStageMode === 'inputs' ? 'flex' : 'none';
@@ -7566,6 +7614,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (fontStatus) fontStatus.style.display = currentStageMode === 'fonts' ? 'flex' : 'none';
       if (jsModStatus) jsModStatus.style.display = currentStageMode === 'jsmodules' ? 'flex' : 'none';
       if (cfgStatus) cfgStatus.style.display = currentStageMode === 'config' ? 'flex' : 'none';
+      if (logsStatus) logsStatus.style.display = currentStageMode === 'logs' ? 'flex' : 'none';
+      if (sessionsStatus) sessionsStatus.style.display = currentStageMode === 'sessions' ? 'flex' : 'none';
 
       if (isToolStage && currentTabId !== currentStageMode) {
         currentTabId = currentStageMode;
@@ -7608,6 +7658,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         loadJsModulesCatalog(false);
       } else if (currentStageMode === 'config' && typeof loadConfigState === 'function') {
         loadConfigState(false);
+      } else if (currentStageMode === 'logs' && typeof loadLogsCatalog === 'function') {
+        loadLogsCatalog(false);
+      } else if (currentStageMode === 'sessions' && typeof initSessionsViewIfNeeded === 'function') {
+        initSessionsViewIfNeeded();
       }
       if (typeof syncStudioFloatingScrolls === 'function') {
         requestAnimationFrame(syncStudioFloatingScrolls);
@@ -11974,7 +12028,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         const targetTab = (urlTab && document.getElementById('tab-' + urlTab))
           ? urlTab
           : ((saved?.tab && document.getElementById('tab-' + saved.tab)) ? saved.tab : 'themes');
-        const validStages = ['site', 'charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config'];
+        const validStages = ['site', 'charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config', 'logs', 'sessions'];
         const targetStage = (urlStage && validStages.includes(urlStage))
           ? urlStage
           : ((saved?.stage && validStages.includes(saved.stage)) ? saved.stage : null);

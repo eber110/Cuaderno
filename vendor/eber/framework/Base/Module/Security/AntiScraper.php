@@ -56,8 +56,12 @@ class AntiScraper
     'rar://',
     'bzip2://',
     'zlib://',
+    'compress.zlib://',
+    'compress.bzip2://',
     'ogg://',
-    'ftp://'
+    'ftp://',
+    'ftps://',
+    'ssh2.'
   ];
 
   /**

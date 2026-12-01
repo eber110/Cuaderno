@@ -276,19 +276,32 @@ class VisitModule
    */
   private static function queryGeoApi(string $ip, string $apiUrl): ?array
   {
+    $rawUrl = $apiUrl . rawurlencode($ip);
+    $targetUrl = class_exists(\Base\Module\Security\SafeHttpClient::class)
+      ? \Base\Module\Security\SafeHttpClient::normalizeUrl($rawUrl, false)
+      : $rawUrl;
+    if ($targetUrl === null) {
+      return null;
+    }
+
     $ch = curl_init();
 
     $curlOpts = [
-      CURLOPT_URL => $apiUrl . rawurlencode($ip),
+      CURLOPT_URL => $targetUrl,
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_CONNECTTIMEOUT => self::getConnectTimeout(),
       CURLOPT_TIMEOUT => self::getRequestTimeout(),
       CURLOPT_FOLLOWLOCATION => false,
       CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+      CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
       CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; FrameGeoClient/1.0)',
       CURLOPT_SSL_VERIFYPEER => true,
       CURLOPT_SSL_VERIFYHOST => 2
     ];
+
+    if (class_exists(\Base\Module\Security\SafeHttpClient::class)) {
+      $curlOpts[CURLOPT_HEADERFUNCTION] = \Base\Module\Security\SafeHttpClient::createHeaderGuard();
+    }
 
     if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
       $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();

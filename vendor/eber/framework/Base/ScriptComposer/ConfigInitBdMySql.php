@@ -527,7 +527,31 @@ function configInitBd()
         `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX `idx_visited_user` (`visited_user`),
         INDEX `idx_visited_at` (`visited_at`)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;"
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;",
+
+      "FrameUserSessions" => "CREATE TABLE IF NOT EXISTS `frame_user_sessions` (
+        `sid` VARCHAR(64) NOT NULL,
+        `user_id` VARCHAR(128) NOT NULL,
+        `username` VARCHAR(191) NULL DEFAULT NULL,
+        `user_email` VARCHAR(255) NULL DEFAULT NULL,
+        `user_role` VARCHAR(64) NULL DEFAULT NULL,
+        `php_session_id` VARCHAR(128) NULL DEFAULT NULL,
+        `ip_address` VARCHAR(64) NULL DEFAULT NULL,
+        `user_agent` VARCHAR(512) NULL DEFAULT NULL,
+        `status` VARCHAR(20) NOT NULL DEFAULT 'active',
+        `logged_in_at` DATETIME NOT NULL,
+        `last_activity_at` DATETIME NOT NULL,
+        `expires_at` DATETIME NOT NULL,
+        `logged_out_at` DATETIME NULL DEFAULT NULL,
+        `revoked_at` DATETIME NULL DEFAULT NULL,
+        `revoked_reason` VARCHAR(255) NULL DEFAULT NULL,
+        PRIMARY KEY (`sid`),
+        INDEX `idx_fus_user_id` (`user_id`),
+        INDEX `idx_fus_user_email` (`user_email`(191)),
+        INDEX `idx_fus_username` (`username`),
+        INDEX `idx_fus_status` (`status`),
+        INDEX `idx_fus_logged_in` (`logged_in_at`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
     ];
 
     echo "--- Creando Tablas ---\n";

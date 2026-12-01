@@ -98,10 +98,6 @@ if (in_array($rawEnv, ['testing', 'test'], true)) {
 if (!defined('ENVIRONMENT')) define('ENVIRONMENT', $normalizedEnv);
 if (!defined('APP_ENV')) define('APP_ENV', $normalizedEnv);
 
-if (class_exists('\Base\Module\SecurityModule')) {
-    \Base\Module\SecurityModule::configureErrorHandling();
-}
-
 if (!defined('CSRF_PROTECTION')) define('CSRF_PROTECTION', $envBool('CSRF_PROTECTION', true));
 if (!defined('DB_POOLING')) define('DB_POOLING', $envBool('DB_POOLING', true));
 if (!defined('USE_CACHE')) define('USE_CACHE', $envBool('USE_CACHE', true));
@@ -110,6 +106,28 @@ if (!defined('CSS_INLINE')) define('CSS_INLINE', $envBool('CSS_INLINE', false));
 // Límite de lectura para cuerpos crudos JSON/PUT/PATCH/DELETE en php://input (10 MB por defecto; no afecta $_FILES)
 if (!defined('MAX_INPUT_BYTES')) {
     define('MAX_INPUT_BYTES', $envInt('MAX_INPUT_BYTES', 10485760));
+}
+
+// Blindaje de runtime PHP (Oct/Nov 2026: timezone, sesiones atómicas HMAC, wrapper phar://, backtraces)
+if (!defined('APP_TIMEZONE')) {
+    define('APP_TIMEZONE', trim($envStr('APP_TIMEZONE', '')));
+}
+if (!defined('SESSION_SAFE_HANDLER')) {
+    define('SESSION_SAFE_HANDLER', $envBool('SESSION_SAFE_HANDLER', true));
+}
+if (!defined('MAX_SESSION_BYTES')) {
+    define('MAX_SESSION_BYTES', max(1024, $envInt('MAX_SESSION_BYTES', 1048576)));
+}
+if (!defined('DISABLE_PHAR_WRAPPER')) {
+    define('DISABLE_PHAR_WRAPPER', $envBool('DISABLE_PHAR_WRAPPER', true));
+}
+
+if (class_exists('\Base\Module\Security\PhpRuntimeHardener')) {
+    \Base\Module\Security\PhpRuntimeHardener::boot();
+}
+
+if (class_exists('\Base\Module\SecurityModule')) {
+    \Base\Module\SecurityModule::configureErrorHandling();
 }
 
 // Whitelist de tablas SQL y proxies/hosts confiables

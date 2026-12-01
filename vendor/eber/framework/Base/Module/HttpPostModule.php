@@ -77,9 +77,21 @@ class HttpPostModule
     }
 
     $base = !empty($options['baseUrl']) ? rtrim((string)$options['baseUrl'], '/') : self::getBaseUrl();
-    $url = $base . '/' . ltrim($cleanRoute, '/');
+    $rawUrl = $base . '/' . ltrim($cleanRoute, '/');
+    $url = class_exists(\Base\Module\Security\SafeHttpClient::class)
+      ? \Base\Module\Security\SafeHttpClient::normalizeUrl($rawUrl, false)
+      : $rawUrl;
 
-    // Inicializar cURL con verificación TLS activa
+    if ($url === null) {
+      return [
+        'success' => false,
+        'response' => false,
+        'httpCode' => 0,
+        'error' => 'URL destino inválida tras normalización de seguridad'
+      ];
+    }
+
+    // Inicializar cURL con verificación TLS activa y protección contra cabeceras plegadas
     $ch = curl_init();
 
     $curlOpts = [
@@ -97,6 +109,10 @@ class HttpPostModule
       CURLOPT_SSL_VERIFYPEER => true,
       CURLOPT_SSL_VERIFYHOST => 2,
     ];
+
+    if (class_exists(\Base\Module\Security\SafeHttpClient::class)) {
+      $curlOpts[CURLOPT_HEADERFUNCTION] = \Base\Module\Security\SafeHttpClient::createHeaderGuard();
+    }
 
     if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
       $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();

@@ -61,28 +61,39 @@ class UpdateGeoIp
             @file_put_contents($gitkeep, "");
         }
 
-        $url = "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-City&license_key={$licenseKey}&suffix=tar.gz";
+        $url = "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-City&license_key=" . urlencode((string)$licenseKey) . "&suffix=tar.gz";
         $tmpTarGz = $databaseDir . '/GeoLite2-City.tar.gz';
         $tmpTar = $databaseDir . '/GeoLite2-City.tar';
         $finalMmdbPath = $databaseDir . '/GeoLite2-City.mmdb';
 
-        echo "Descargando la base de datos (esto puede tardar unos segundos)...\n";
-        
-        $context = stream_context_create([
-            "http" => [
-                "method" => "GET",
-                "header" => "User-Agent: PHP Script\r\n"
-            ]
+        echo "Descargando la base de datos de forma segura (HTTPS estricto + cURL)...\n";
+
+        $dlResult = \Base\Module\Security\SafeHttpClient::downloadToFile($url, $tmpTarGz, [
+            'requireHttps' => true,
+            'allowedPorts' => [443],
+            'maxRedirects' => 5,
+            'maxBytes' => 268435456,
+            'timeout' => 120,
+            'userAgent' => 'EberFrame-CLI/1.0',
         ]);
-        
-        $tarGzContent = file_get_contents($url, false, $context);
-        
-        if ($tarGzContent === false) {
-            echo "ERROR: Falló la descarga desde MaxMind. Verifica tu License Key o conexión a internet.\n";
+
+        if (empty($dlResult['success']) || !is_file($tmpTarGz)) {
+            echo "ERROR: Falló la descarga desde MaxMind (" . ($dlResult['error'] ?? 'Error desconocido') . "). Verifica tu License Key o conexión a internet.\n";
             exit(1);
         }
 
-        file_put_contents($tmpTarGz, $tarGzContent);
+        // Validar cabecera mágica GZIP (\x1f\x8b) antes de invocar PharData
+        $gzCheckFp = @fopen($tmpTarGz, 'rb');
+        $gzMagic = $gzCheckFp ? fread($gzCheckFp, 2) : '';
+        if ($gzCheckFp) {
+            fclose($gzCheckFp);
+        }
+        if ($gzMagic !== "\x1f\x8b") {
+            @unlink($tmpTarGz);
+            echo "ERROR: El paquete descargado no es un archivo GZIP válido.\n";
+            exit(1);
+        }
+
         echo "Descarga completada. Extrayendo archivos...\n";
 
         try {
@@ -100,15 +111,19 @@ class UpdateGeoIp
                 mkdir($extractPath, 0755, true);
             }
             $tar->extractTo($extractPath, null, true);
+            $extractReal = rtrim(str_replace('\\', '/', (string)realpath($extractPath)), '/');
             
-            // Buscar el archivo .mmdb dentro de la carpeta extraída
+            // Buscar el archivo .mmdb dentro de la carpeta extraída validando anti-traversal
             $mmdbFound = false;
             $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($extractPath));
             foreach ($iterator as $file) {
-                if ($file->isFile() && $file->getExtension() === 'mmdb') {
-                    copy($file->getRealPath(), $finalMmdbPath);
-                    $mmdbFound = true;
-                    break;
+                if ($file->isFile() && !$file->isLink() && $file->getExtension() === 'mmdb') {
+                    $realEntry = str_replace('\\', '/', (string)$file->getRealPath());
+                    if ($extractReal !== '' && str_starts_with($realEntry, $extractReal . '/')) {
+                        copy($realEntry, $finalMmdbPath);
+                        $mmdbFound = true;
+                        break;
+                    }
                 }
             }
 

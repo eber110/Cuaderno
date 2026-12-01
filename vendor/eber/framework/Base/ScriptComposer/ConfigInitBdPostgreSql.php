@@ -497,6 +497,24 @@ function configInitBdPostgreSql()
         visited_at TIMESTAMP DEFAULT NULL,
         timestamp INT DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );",
+
+      "FrameUserSessions" => "CREATE TABLE IF NOT EXISTS frame_user_sessions (
+        sid VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(128) NOT NULL,
+        username VARCHAR(191) NULL,
+        user_email VARCHAR(255) NULL,
+        user_role VARCHAR(64) NULL,
+        php_session_id VARCHAR(128) NULL,
+        ip_address VARCHAR(64) NULL,
+        user_agent VARCHAR(512) NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'active',
+        logged_in_at TIMESTAMP NOT NULL,
+        last_activity_at TIMESTAMP NOT NULL,
+        expires_at TIMESTAMP NOT NULL,
+        logged_out_at TIMESTAMP NULL,
+        revoked_at TIMESTAMP NULL,
+        revoked_reason VARCHAR(255) NULL
       );"
     ];
 
@@ -560,7 +578,13 @@ function configInitBdPostgreSql()
       // --- Índices para la tabla Interactions ---
       "idx_post_id_interaction" => "CREATE INDEX IF NOT EXISTS idx_post_id_interaction ON interactions (post_id);",
       "idx_user_id_interaction" => "CREATE INDEX IF NOT EXISTS idx_user_id_interaction ON interactions (user_id);",
-      "idx_interaction_type" => "CREATE INDEX IF NOT EXISTS idx_interaction_type ON interactions (interaction_type);"
+      "idx_interaction_type" => "CREATE INDEX IF NOT EXISTS idx_interaction_type ON interactions (interaction_type);",
+
+      "idx_fus_user_id" => "CREATE INDEX IF NOT EXISTS idx_fus_user_id ON frame_user_sessions (user_id);",
+      "idx_fus_user_email" => "CREATE INDEX IF NOT EXISTS idx_fus_user_email ON frame_user_sessions (user_email);",
+      "idx_fus_username" => "CREATE INDEX IF NOT EXISTS idx_fus_username ON frame_user_sessions (username);",
+      "idx_fus_status" => "CREATE INDEX IF NOT EXISTS idx_fus_status ON frame_user_sessions (status);",
+      "idx_fus_logged_in" => "CREATE INDEX IF NOT EXISTS idx_fus_logged_in ON frame_user_sessions (logged_in_at);"
     ];
 
     echo "--- Creando Índices ---\n";

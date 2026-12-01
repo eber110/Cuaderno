@@ -46,7 +46,14 @@ class GeminiModule
     $model = $options['model'] ?? $this->defaultModel;
     $temperature = $options['temperature'] ?? 0.7;
 
-    $apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . $this->apiKey;
+    $rawApiUrl = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . $this->apiKey;
+    $apiUrl = class_exists(\Base\Module\Security\SafeHttpClient::class)
+      ? (\Base\Module\Security\SafeHttpClient::normalizeUrl($rawApiUrl, true) ?? '')
+      : $rawApiUrl;
+    if ($apiUrl === '') {
+      error_log("GeminiModule: URL de API inválida");
+      return '';
+    }
 
     $generationConfig = [
       "temperature" => $temperature
@@ -83,9 +90,14 @@ class GeminiModule
     ]);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
     curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+    if (class_exists(\Base\Module\Security\SafeHttpClient::class)) {
+      curl_setopt($ch, CURLOPT_HEADERFUNCTION, \Base\Module\Security\SafeHttpClient::createHeaderGuard());
+    }
 
     if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
       $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();

@@ -247,12 +247,25 @@ class Route
    */
   public static function run()
   {
-    // Defensa temprana contra bloqueo de IPs y vectores de inyección de progreso de sesión (CVE-2026-109619)
+    // Defensa temprana contra bloqueo de IPs y vectores PHP 2026 (upload_progress, request smuggling, PATH_INFO)
     if (class_exists('\Base\Module\Security\AccessBlocker')) {
       \Base\Module\Security\AccessBlocker::checkAndBlockRequest();
     }
 
-    if (
+    if (class_exists('\Base\Module\Security\PhpRuntimeHardener')) {
+      $reqCheck = \Base\Module\Security\PhpRuntimeHardener::validateIncomingRequest();
+      if (empty($reqCheck['ok'])) {
+        unset($_POST['PHP_SESSION_UPLOAD_PROGRESS'], $_GET['PHP_SESSION_UPLOAD_PROGRESS'], $_REQUEST['PHP_SESSION_UPLOAD_PROGRESS']);
+        if (!headers_sent()) {
+          header('Connection: close');
+        }
+        if (class_exists('\Base\Module\SecurityModule')) {
+          \Base\Module\SecurityModule::logIntrusion("Solicitud bloqueada ({$reqCheck['cve']}): {$reqCheck['reason']}");
+        }
+        $blockCode = (int)($reqCheck['code'] ?? 403);
+        ErrorHandler::handleCode($blockCode, $blockCode, function_exists('__') ? __('global.errors.403_security') : 'Solicitud bloqueada por política de seguridad.');
+      }
+    } elseif (
       isset($_POST['PHP_SESSION_UPLOAD_PROGRESS']) ||
       isset($_GET['PHP_SESSION_UPLOAD_PROGRESS']) ||
       isset($_COOKIE['PHP_SESSION_UPLOAD_PROGRESS'])
@@ -377,12 +390,10 @@ class Route
 
         $requestData = ($method === self::METHOD_GET) ? $_GET : self::getInputData();
         return $next($requestData);
-      } catch (Exception $e) {
-        // En un entorno real, aquí registrarías el error y mostrarías una página amigable.
-        //http_response_code(500);
-        //echo "<h1>Error 500: Error Interno del Servidor</h1>";
-        // Descomenta la siguiente línea solo en desarrollo para ver el detalle del error.
-        // echo "<p>" . $e->getMessage() . "</p>";
+      } catch (\Throwable $e) {
+        if (class_exists(\Base\Module\Session::class)) {
+          \Base\Module\Session::safeClose();
+        }
         ErrorHandler::handle_code(500, 500, function_exists('__') ? __('global.errors.500_desc') : "Error Interno del Servidor");
       }
     } else {
@@ -497,10 +508,13 @@ class Route
       return $_POST;
     }
 
-    // Limitar lectura de php://input (solo afecta JSON/PUT/PATCH/DELETE crudos, no $_FILES) para prevenir OOM (CVE-2026-109618)
+    // Limitar lectura de php://input (solo afecta JSON/PUT/PATCH/DELETE crudos, no $_FILES) para prevenir OOM (CVE-2026-109618 / CVE-2026-129289)
     $maxBytes = defined('MAX_INPUT_BYTES') ? (int)MAX_INPUT_BYTES : 10485760;
     $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
     if ($maxBytes > 0 && $contentLength > $maxBytes) {
+      if (!headers_sent()) {
+        header('Connection: close');
+      }
       ErrorHandler::handle_code(413, 413, function_exists('__') ? __('global.errors.413_desc') : 'El cuerpo de la solicitud excede el tamaño máximo permitido.');
       return null;
     }
@@ -514,6 +528,9 @@ class Route
     }
 
     if ($maxBytes > 0 && strlen($dataJS) > $maxBytes) {
+      if (!headers_sent()) {
+        header('Connection: close');
+      }
       ErrorHandler::handle_code(413, 413, function_exists('__') ? __('global.errors.413_desc') : 'El cuerpo de la solicitud excede el tamaño máximo permitido.');
       return null;
     }

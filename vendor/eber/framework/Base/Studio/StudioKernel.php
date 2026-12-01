@@ -119,5 +119,21 @@ class StudioKernel
       \Core\Route::post('/_frame/studio/config-test-db', [$cfgCtrl, 'testDatabase']);
       \Core\Route::post('/_frame/studio/config-compile', [$cfgCtrl, 'compileProduction']);
     }
+
+    $logsCtrl = \Base\Studio\Controllers\LogsController::class;
+    if (class_exists($logsCtrl)) {
+      \Core\Route::get('/_frame/studio/logs-list', [$logsCtrl, 'list']);
+      \Core\Route::post('/_frame/studio/logs-tail', [$logsCtrl, 'tail']);
+      \Core\Route::post('/_frame/studio/logs-clear', [$logsCtrl, 'clear']);
+      \Core\Route::post('/_frame/studio/logs-extra-paths', [$logsCtrl, 'saveExtraPaths']);
+    }
+
+    $sessCtrl = \Base\Studio\Controllers\SessionsController::class;
+    if (class_exists($sessCtrl)) {
+      \Core\Route::post('/_frame/studio/sessions-search', [$sessCtrl, 'search']);
+      \Core\Route::post('/_frame/studio/sessions-user', [$sessCtrl, 'userDetail']);
+      \Core\Route::post('/_frame/studio/sessions-revoke', [$sessCtrl, 'revoke']);
+      \Core\Route::post('/_frame/studio/sessions-delete', [$sessCtrl, 'deleteToken']);
+    }
   }
 }

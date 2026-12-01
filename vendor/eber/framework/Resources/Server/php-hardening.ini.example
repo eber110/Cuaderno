@@ -1,0 +1,56 @@
+; =============================================================================
+; Plantilla de Endurecimiento PHP — Eber Framework (Mitigación Oct–Nov 2026)
+; =============================================================================
+; Copiar o incluir en /etc/php/<rama>/fpm/conf.d/99-frame-hardening.ini
+; y /etc/php/<rama>/cli/conf.d/99-frame-hardening.ini (ajustar según entorno),
+; o aplicar mediante php_admin_value / php_admin_flag en el pool PHP-FPM.
+; Tras aplicar, reiniciar el servicio php-fpm o Apache.
+; =============================================================================
+
+; 1. Sesiones: desactivar upload_progress a nivel servidor/pool (PHP_INI_PERDIR)
+; Mitiga CVE-2026-109619 y CVE-2026-115560
+session.upload_progress.enabled = 0
+session.use_strict_mode = 1
+session.use_only_cookies = 1
+session.cookie_httponly = 1
+
+; 2. Zona horaria IANA válida en arranque (bloquea UAF en advertencias tempranas)
+; Mitiga CVE-2026-129496 (ajustar a tu zona real, p. ej. America/Santiago, Europe/Madrid o UTC)
+date.timezone = "UTC"
+
+; 3. Backtraces y excepciones sin fuga ni UAF en PHP 8.5
+; Mitiga CVE-2026-129474 y CVE-2026-129182
+zend.exception_ignore_args = 1
+; Descomentar en PHP 8.5 (antes de 8.5.13):
+; fatal_error_backtraces = 0
+
+; 4. PHP-CGI / PATH_INFO seguro
+; Mitiga CVE-2026-129538
+cgi.fix_pathinfo = 0
+
+; 5. Stream wrappers y Phar
+; Mitiga CVE-2026-128064, CVE-2026-127960 y CVE-2026-128090
+allow_url_include = 0
+; Si tu aplicación no usa file_get_contents/fopen sobre URLs externas (el framework usa cURL),
+; descomenta la siguiente línea para defensa en profundidad:
+; allow_url_fopen = 0
+phar.readonly = 1
+phar.require_hash = 1
+
+; 6. Ocultar huella y errores en producción (fail-closed)
+expose_php = Off
+display_errors = Off
+display_startup_errors = Off
+log_errors = On
+
+; =============================================================================
+; NOTAS PARA SERVIDORES WEB (CVE-2026-129289 y CVE-2026-129292)
+; =============================================================================
+; Nginx:
+;   - Incluir `fastcgi_keep_conn off;` y `fastcgi_param PATH_INFO "";` (ver nginx.conf.example)
+;   - Bloquear acceso público a /fpm-status y /fpm-ping
+;
+; Apache (mod_proxy_fcgi):
+;   - Evitar reutilización de conexiones FastCGI hacia PHP-FPM:
+;     ProxyPassMatch "^/(.*\.php(/.*)?)$" "unix:/run/php/php8.3-fpm.sock|fcgi://localhost/var/www/tu-proyecto" enablereuse=off
+; =============================================================================

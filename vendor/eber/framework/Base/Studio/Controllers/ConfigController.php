@@ -44,7 +44,7 @@ class ConfigController extends Control
       return;
     }
 
-    $data = json_decode((string)file_get_contents('php://input'), true);
+    $data = json_decode(\Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'], true);
     if (!is_array($data)) {
       $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
       return;
@@ -78,7 +78,7 @@ class ConfigController extends Control
       return;
     }
 
-    $data = json_decode((string)file_get_contents('php://input'), true);
+    $data = json_decode(\Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'], true);
     $type = strtolower((string)($data['type'] ?? 'seed'));
     $key = EnvConfigService::generateCryptoKey($type);
 
@@ -98,7 +98,7 @@ class ConfigController extends Control
       return;
     }
 
-    $data = json_decode((string)file_get_contents('php://input'), true);
+    $data = json_decode(\Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'], true);
     if (!is_array($data)) {
       $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
       return;
@@ -118,7 +118,7 @@ class ConfigController extends Control
       return;
     }
 
-    $data = json_decode((string)file_get_contents('php://input'), true);
+    $data = json_decode(\Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'], true);
     $override = is_array($data['values'] ?? null) ? $data['values'] : null;
     $rotateKey = !empty($data['rotateKey']);
 

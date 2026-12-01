@@ -416,6 +416,33 @@ class RemoteCli
     } else {
       echo "   ⚠️  No instalado en {$geoip['path']}\n";
     }
+
+    $sec = (array)($res['security'] ?? []);
+    if (!empty($sec)) {
+      echo "\n🛡️  Seguridad PHP (CVE-2026):\n";
+      $branch = (string)($sec['php_branch'] ?? '?');
+      $patchedMin = $sec['patched_version'] ?? null;
+      if (!empty($sec['is_patched'])) {
+        echo "   ✅ Versión PHP parcheada para oleada Oct–Nov 2026 (rama {$branch})\n";
+      } elseif (!empty($sec['is_eol'])) {
+        echo "   ⛔ Rama PHP {$branch} en Fin de Vida (EOL) — sin parches oficiales, migrar a PHP 8.3+/8.4+\n";
+      } else {
+        echo "   ⚠️  PHP {$res['php_version']} vulnerable — actualizar a >= " . ($patchedMin ?? '8.3.37/8.4.28/8.5.13') . "\n";
+      }
+      echo "   " . (empty($sec['upload_progress_enabled']) ? '✅' : '🔴') . " session.upload_progress.enabled = " . (!empty($sec['upload_progress_enabled']) ? 'On (riesgo CVE-2026-115560/109619)' : 'Off') . "\n";
+      echo "   " . (!empty($sec['date_timezone_valid']) ? '✅' : '🔴') . " date.timezone (php.ini) = '" . ($sec['date_timezone_ini'] ?? '') . "'\n";
+      echo "   " . (!empty($sec['zend_exception_ignore_args']) ? '✅' : '🟡') . " zend.exception_ignore_args = " . (!empty($sec['zend_exception_ignore_args']) ? 'On' : 'Off') . "\n";
+      if (isset($sec['fatal_error_backtraces']) && $sec['fatal_error_backtraces'] !== null) {
+        echo "   " . (empty($sec['fatal_error_backtraces']) ? '✅' : '🔴') . " fatal_error_backtraces (PHP 8.5) = " . (!empty($sec['fatal_error_backtraces']) ? 'On' : 'Off') . "\n";
+      }
+      echo "   " . (empty($sec['cgi_fix_pathinfo']) ? '✅' : '🟠') . " cgi.fix_pathinfo = " . (!empty($sec['cgi_fix_pathinfo']) ? 'On' : 'Off') . "\n";
+      if (!empty($sec['soap_loaded'])) {
+        echo "   🟡 Extensión SOAP cargada (CVE-2026-15353 / CVE-2026-129506)\n";
+      }
+      if (!empty($sec['expose_php']) || !empty($sec['display_errors'])) {
+        echo "   🟡 expose_php=" . (!empty($sec['expose_php']) ? 'On' : 'Off') . ", display_errors=" . (!empty($sec['display_errors']) ? 'On' : 'Off') . "\n";
+      }
+    }
     echo "\n";
   }
 
@@ -462,27 +489,46 @@ class RemoteCli
 
         $url = 'https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-City&license_key='
           . urlencode($config['maxmindKey']) . '&suffix=tar.gz';
-        $ctx = stream_context_create(['http' => ['method' => 'GET', 'header' => "User-Agent: EberFrame-CLI/1.0\r\n", 'timeout' => 120]]);
-        $rawTarGz = @file_get_contents($url, false, $ctx);
-        if ($rawTarGz === false || $rawTarGz === '') {
-          echo "❌ Error: No se pudo descargar GeoLite2-City desde MaxMind. Verifica MAXMIND_LICENSE_KEY.\n\n";
+        $dl = \Base\Module\Security\SafeHttpClient::downloadToFile($url, $tarGz, [
+          'requireHttps' => true,
+          'allowedPorts' => [443],
+          'maxRedirects' => 5,
+          'maxBytes' => 268435456,
+          'timeout' => 120,
+          'userAgent' => 'EberFrame-CLI/1.0',
+          'allowInsecureSsl' => $allowInsecureSsl,
+        ]);
+        if (empty($dl['success']) || !is_file($tarGz)) {
+          echo "❌ Error: No se pudo descargar GeoLite2-City desde MaxMind (" . ($dl['error'] ?? 'Error desconocido') . "). Verifica MAXMIND_LICENSE_KEY.\n\n";
           exit(1);
         }
-        file_put_contents($tarGz, $rawTarGz);
-        unset($rawTarGz);
+
+        $gzFpCheck = @fopen($tarGz, 'rb');
+        $gzMagic = $gzFpCheck ? fread($gzFpCheck, 2) : '';
+        if ($gzFpCheck) {
+          fclose($gzFpCheck);
+        }
+        if ($gzMagic !== "\x1f\x8b") {
+          echo "❌ Error: El archivo descargado de MaxMind no tiene cabecera GZIP válida.\n\n";
+          exit(1);
+        }
 
         $phar = new \PharData($tarGz);
         $phar->decompress();
         $tar = new \PharData($tarFile);
         @mkdir($extractDir, 0755, true);
         $tar->extractTo($extractDir, null, true);
+        $extractReal = rtrim(str_replace('\\', '/', (string)realpath($extractDir)), '/');
 
         $found = '';
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($extractDir, \RecursiveDirectoryIterator::SKIP_DOTS));
         foreach ($it as $entry) {
-          if ($entry->isFile() && strtolower($entry->getExtension()) === 'mmdb') {
-            $found = $entry->getRealPath() ?: '';
-            break;
+          if ($entry->isFile() && !$entry->isLink() && strtolower($entry->getExtension()) === 'mmdb') {
+            $realEntry = str_replace('\\', '/', (string)$entry->getRealPath());
+            if ($extractReal !== '' && str_starts_with($realEntry, $extractReal . '/')) {
+              $found = $realEntry;
+              break;
+            }
           }
         }
         if ($found === '' || !is_file($found)) {

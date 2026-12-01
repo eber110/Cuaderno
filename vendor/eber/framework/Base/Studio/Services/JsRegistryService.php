@@ -69,7 +69,7 @@ class JsRegistryService
     'ratingInput' => ['fme-rating', 'ratingInput'],
     'fileDropzone' => ['fme-dropzone', 'fileDropzone'],
     'remoteContent' => ['data-remote', 'remoteContent'],
-    'backgroundMotionText' => ['background-motion-text', 'backgroundMotionText'],
+    'backgroundMotionText' => ['background-motion-text', 'data-bmt', 'data-bmt-content', 'backgroundMotionText'],
     'loadImgModern' => ['data-src', 'lazy-img', 'loadImgModern'],
     'protectedMenuImage' => ['protected-img', 'protectedMenuImage'],
     'hideNavigationPath' => ['hideNavigationPath', 'data-hide-nav'],

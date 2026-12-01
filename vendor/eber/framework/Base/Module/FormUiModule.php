@@ -1058,7 +1058,8 @@ class FormUiModule
   public static function render(string $type, array $params = []): string
   {
     if (!in_array($type, self::COMPONENT_TYPES, true)) {
-      return "<!-- FormUiModule: Component '{$type}' not supported -->";
+      $safeType = htmlspecialchars($type, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+      return "<!-- FormUiModule: Component '{$safeType}' not supported -->";
     }
 
     self::ensureThemeConfigLoaded();
@@ -1972,8 +1973,18 @@ class FormUiModule
    */
   public static function __callStatic(string $name, array $arguments): string
   {
-    $params = is_array($arguments[0] ?? null) ? $arguments[0] : [];
-    return self::render($name, $params);
+    if (!in_array($name, self::COMPONENT_TYPES, true)) {
+      $safeName = htmlspecialchars($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+      return "<!-- FormUiModule: Component '{$safeName}' not supported -->";
+    }
+
+    try {
+      $params = is_array($arguments[0] ?? null) ? $arguments[0] : [];
+      return self::render($name, $params);
+    } catch (\Throwable $e) {
+      error_log('[FormUiModule::__callStatic] Error renderizando componente: ' . $e->getMessage());
+      return '';
+    }
   }
 
   private static function defaultNameForType(string $type): string

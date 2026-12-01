@@ -3,6 +3,7 @@
 namespace Base\Module;
 
 use Base\Builder\Builder;
+use Base\Module\Security\SessionRegistry;
 use Exception;
 
 /**
@@ -130,9 +131,14 @@ class AuthModule
       $userData['user_id'] = $userId;
     }
 
+    $sid = SessionRegistry::generateSid();
     $_SESSION['user'] = $userData;
+    $_SESSION['_frame_sid'] = $sid;
 
-    // Sincronizar token JWT persistente con claims mínimos y compatibles con Session::checkJwtSession()
+    $ttl = class_exists(TokenModule::class) ? TokenModule::getJwtExpiration() : (86400 * 7);
+    SessionRegistry::registerSession($userData, $sid, $ttl, session_id() ?: null);
+
+    // Sincronizar token JWT persistente con claims mínimos + sid revocable
     if (class_exists(TokenModule::class) && !empty($userId)) {
       try {
         $jwtClaims = array_filter([
@@ -140,12 +146,14 @@ class AuthModule
           'id' => $userData['id'] ?? $userId,
           'username' => $userData['username'] ?? null,
           'status' => $userData['status'] ?? $userData['user_status'] ?? 'active',
+          'sid' => $sid,
         ], static fn($v): bool => $v !== null);
 
-        $jwt = TokenModule::configJWT($jwtClaims);
+        $jwt = TokenModule::configJWT($jwtClaims, $ttl);
         if ($jwt) {
           CookieModule::set('auth_token', [
             'value'    => $jwt,
+            'expired'  => $ttl,
             'httponly' => true,
             'secure'   => defined('SSL_SESSION') ? SSL_SESSION : SecurityModule::isHttpsRequest(),
             'samesite' => 'Lax',

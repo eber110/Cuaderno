@@ -3,34 +3,38 @@
  *
  * Clase y módulo para generar fondos dinámicos en patrón (texto, símbolos o iconos SVG)
  * renderizados mediante un único Tile Canvas offscreen + Pattern de hardware (O(1) por frame).
+ * Incluye rotación continua 360°, desplazamiento diagonal configurable por dirección (`tl`, `tr`, `bl`, `br`),
+ * opción `stagger` (desfase del 50% en el eje X para patrón en rombo/tresbolillo) y sincronización reactiva
+ * con cambio de tema (`data-theme` / `--bmt-opacity` / `--bmt-color`).
  * Ejecución 100% local en el cliente con consumo mínimo de CPU/GPU y cero impacto en el servidor.
  *
  * @function backgroundMotionText
- * @description Inicializa un fondo dinámico en patrón configurable globalmente (desde jsConfig.json)
- *              o por contenedor HTML (mediante la clase `.background-motion-text`).
+ * @description Genera fondos dinámicos en patrón (texto o iconos SVG) con rotación, movimiento diagonal
+ *              (`tl`/`tr`/`bl`/`br`), filas en rombo (`stagger`) y soporte de tema claro/oscuro.
  *
- * @param {string} [content] - Imagen SVG o texto del patrón (nombre de icono en App/Rsc/Ico/,
+ * @param {string} [content='•'] - Imagen SVG o texto del patrón (nombre de icono en App/Rsc/Ico/,
  *                             markup `<svg>...</svg>`, ruta `.svg` o texto plano como `'•'`).
  * @param {boolean} [rotate=false] - Si es `true`, el SVG o texto rota continuamente (360°).
- * @param {boolean} [moveBg=false] - Si es `true`, el patrón se mueve en diagonal desde la
- *                                   esquina inferior derecha hacia la esquina superior izquierda.
+ * @param {boolean} [moveBg=false] - Si es `true`, el patrón se desplaza en diagonal hacia la dirección indicada en `options.direction` (por defecto `tl`).
  * @param {Object} [options={}] - Opciones adicionales de personalización:
  * @param {string|HTMLElement} [options.target=document.body] - Contenedor destino.
  * @param {number} [options.gap] - Separación entre elementos en px (default: 28 en puntos, 36 en iconos/texto).
  * @param {number} [options.size] - Tamaño del icono o fuente en px (default: 6 en puntos, 16 en iconos/texto).
- * @param {number} [options.opacity=0.15] - Opacidad de cada elemento del patrón (0 a 1).
- * @param {string} [options.color] - Color CSS del elemento (por defecto usa `--bmt-color` o `currentColor`).
+ * @param {number} [options.opacity=0.15] - Opacidad de cada elemento del patrón (0.01 a 1); si se omite usa `--bmt-opacity` del tema activo.
+ * @param {string} [options.color] - Color CSS del elemento (soporta variables CSS; por defecto usa `--bmt-color` o `currentColor`).
  * @param {number} [options.rotateSpeed=35] - Velocidad de rotación en grados/segundo.
  * @param {number} [options.moveSpeed=18] - Velocidad del desplazamiento diagonal en px/segundo.
+ * @param {string} [options.direction='tl'] - Dirección hacia donde se desplaza el fondo: `'tl'` (top-left), `'tr'` (top-right), `'bl'` (bottom-left) o `'br'` (bottom-right).
  * @param {number} [options.angle=0] - Ángulo inicial en grados cuando `rotate` es `false`.
+ * @param {boolean} [options.stagger=false] - Si es `true`, desfasa 50% en el eje X cada fila contigua formando un patrón de rombo (tresbolillo).
  * @param {string} [options.type='auto'] - Forzar tipo de contenido: `'auto' | 'text' | 'svg' | 'icon' | 'image'`.
  * @param {number} [options.zIndex] - z-index personalizado para el lienzo del fondo.
  *
  * @example
  * // 1. En jsConfig.json (global en body)
  * "backgroundMotionText": ["•", false, true]
- * // o con icono SVG rotando y moviéndose + opciones:
- * "backgroundMotionText": ["asterisk", true, true, { "gap": 40, "size": 18, "opacity": 0.12 }]
+ * // o con icono SVG rotando, patrón en rombo y dirección hacia arriba-derecha (tr):
+ * "backgroundMotionText": ["asterisk", true, true, { "gap": 40, "size": 18, "opacity": 0.12, "stagger": true, "direction": "tr" }]
  *
  * @example
  * // 2. En HTML sobre cualquier contenedor
@@ -38,18 +42,36 @@
  *       data-bmt-content="asterisk"
  *       data-bmt-rotate="true"
  *       data-bmt-move="true"
+ *       data-bmt-direction="tr"
  *       data-bmt-move-speed="20"
  *       data-bmt-rotate-speed="35"
  *       data-bmt-gap="36"
  *       data-bmt-size="16"
  *       data-bmt-opacity="0.15"
+ *       data-bmt-stagger="true"
  *       data-bmt-color="currentColor">
  *   <h2>Contenido sobre fondo dinámico</h2>
- * </section>
+ * </div>
  *
  * @example
  * // 3. Instanciación directa en JavaScript
- * const bg = new BackgroundMotionText("•", true, true, { gap: 28, size: 8 });
+ * const bg = new BackgroundMotionText("•", true, true, { gap: 28, size: 8, stagger: true, direction: "tr" });
+ *
+ * @attribute data-bmt - Opcional. Activa el componente declarativamente sin necesidad de agregar la clase `.background-motion-text`.
+ * @attribute data-bmt-content - Opcional. Texto, símbolo, nombre de icono SVG o ruta de imagen del patrón (default: `•`).
+ * @attribute data-bmt-rotate - Opcional. Activa (`true`/`false`) la rotación continua 360° de cada elemento.
+ * @attribute data-bmt-move - Opcional. Activa (`true`/`false`) el desplazamiento diagonal del fondo.
+ * @attribute data-bmt-direction - Opcional. Dirección hacia donde se mueve el fondo: `tl` (arriba-izquierda), `tr` (arriba-derecha), `bl` (abajo-izquierda) o `br` (abajo-derecha). Por defecto `tl`.
+ * @attribute data-bmt-stagger - Opcional. Activa (`true`/`false`) el desfase del 50% en el eje X en filas contiguas formando un patrón en rombo (tresbolillo).
+ * @attribute data-bmt-gap - Opcional. Separación entre elementos en píxeles.
+ * @attribute data-bmt-size - Opcional. Tamaño del icono o fuente en píxeles.
+ * @attribute data-bmt-opacity - Opcional. Opacidad fija del patrón (`0.01` a `1`); si se omite usa `--bmt-opacity` del tema activo.
+ * @attribute data-bmt-color - Opcional. Color CSS explícito del patrón (soporta variables CSS y `currentColor`).
+ * @attribute data-bmt-rotate-speed - Opcional. Velocidad de rotación en grados por segundo.
+ * @attribute data-bmt-move-speed - Opcional. Velocidad del desplazamiento diagonal en píxeles por segundo.
+ * @attribute data-bmt-angle - Opcional. Ángulo fijo inicial en grados cuando la rotación está desactivada.
+ * @attribute data-bmt-type - Opcional. Fuerza el tipo de contenido (`auto`, `text`, `svg`, `icon`, `image`).
+ * @attribute data-bmt-z-index - Opcional. Define un `z-index` personalizado para el lienzo `<canvas>`.
  *
  * @css .background-motion-text - Contenedor con patrón de fondo dinámico
  * @css .bmt-canvas - Lienzo Canvas generado automáticamente
@@ -59,6 +81,10 @@
  * @css --bmt-size - Variable CSS opcional para el tamaño en px
  * @css --bmt-rotate-speed - Variable CSS opcional para velocidad de giro (deg/s)
  * @css --bmt-move-speed - Variable CSS opcional para velocidad diagonal (px/s)
+ * @css --bmt-direction - Variable CSS opcional para la dirección del movimiento diagonal (tl, tr, bl, br)
+ * @css --bmt-angle - Variable CSS opcional para el ángulo inicial en grados
+ * @css --bmt-stagger - Variable CSS opcional para activar el desfase 50% en filas alternas (true/1)
+ * @css --bmt-font - Variable CSS opcional para la familia tipográfica en modo texto
  *
  * @returns {BackgroundMotionText|BackgroundMotionText[]|null}
  */
@@ -94,6 +120,37 @@ function parseNum(val, fallback) {
   if (val === undefined || val === null || val === "") return fallback;
   const n = parseFloat(val);
   return Number.isFinite(n) ? n : fallback;
+}
+
+const DIRECTION_VECTORS = {
+  tl: { x: -1, y: -1 }, // desde bottom-right hacia top-left (default)
+  tr: { x: 1, y: -1 },  // desde bottom-left hacia top-right
+  bl: { x: -1, y: 1 },  // desde top-right hacia bottom-left
+  br: { x: 1, y: 1 }    // desde top-left hacia bottom-right
+};
+
+const DIRECTION_ALIASES = {
+  tl: "tl",
+  "top-left": "tl",
+  tr: "tr",
+  "top-right": "tr",
+  bl: "bl",
+  "bottom-left": "bl",
+  br: "br",
+  "bottom-right": "br"
+};
+
+/**
+ * Normaliza la dirección del movimiento diagonal a uno de los valores soportados (`tl`, `tr`, `bl`, `br`).
+ *
+ * @param {*} val Dirección recibida.
+ * @param {string} [fallback='tl'] Valor por defecto si es inválido o vacío.
+ * @returns {'tl'|'tr'|'bl'|'br'}
+ */
+function parseDirection(val, fallback = "tl") {
+  if (val === undefined || val === null || val === "") return fallback;
+  const norm = String(val).trim().toLowerCase().replace(/^["']|["']$/g, "");
+  return DIRECTION_ALIASES[norm] || fallback;
 }
 
 /**
@@ -172,10 +229,11 @@ export class BackgroundMotionText {
     const cssGap = computed.getPropertyValue("--bmt-gap").trim();
     const cssSize = computed.getPropertyValue("--bmt-size").trim();
     const cssOpacity = computed.getPropertyValue("--bmt-opacity").trim();
-    const cssColor = computed.getPropertyValue("--bmt-color").trim();
     const cssRotateSpeed = computed.getPropertyValue("--bmt-rotate-speed").trim();
     const cssMoveSpeed = computed.getPropertyValue("--bmt-move-speed").trim();
+    const cssDirection = computed.getPropertyValue("--bmt-direction").trim();
     const cssAngle = computed.getPropertyValue("--bmt-angle").trim();
+    const cssStagger = computed.getPropertyValue("--bmt-stagger").trim();
 
     this.content = String(
       rawContent !== undefined && rawContent !== null && rawContent !== ""
@@ -197,15 +255,25 @@ export class BackgroundMotionText {
     const defaultSize = isDot ? 6 : 16;
     const defaultGap = isDot ? 28 : 36;
 
+    this._explicitOpacity = rawOptions.opacity ?? ds.bmtOpacity ?? ds.opacity ?? null;
+
     this.options = {
       type: rawOptions.type || ds.bmtType || ds.type || "auto",
       size: Math.max(2, parseNum(rawOptions.size ?? ds.bmtSize ?? ds.size ?? cssSize, defaultSize)),
       gap: Math.max(4, parseNum(rawOptions.gap ?? ds.bmtGap ?? ds.gap ?? cssGap, defaultGap)),
-      opacity: Math.min(1, Math.max(0.01, parseNum(rawOptions.opacity ?? ds.bmtOpacity ?? ds.opacity ?? cssOpacity, 0.15))),
-      color: rawOptions.color || ds.bmtColor || ds.color || cssColor || "",
+      opacity: Math.min(1, Math.max(0.01, parseNum(this._explicitOpacity ?? cssOpacity, 0.15))),
+      color: rawOptions.color || ds.bmtColor || ds.color || "",
       rotateSpeed: parseNum(rawOptions.rotateSpeed ?? ds.bmtRotateSpeed ?? ds.rotateSpeed ?? cssRotateSpeed, 35),
       moveSpeed: parseNum(rawOptions.moveSpeed ?? ds.bmtMoveSpeed ?? ds.moveSpeed ?? cssMoveSpeed, 18),
+      direction: parseDirection(
+        rawOptions.direction ?? ds.bmtDirection ?? ds.direction ?? cssDirection,
+        "tl"
+      ),
       angle: parseNum(rawOptions.angle ?? ds.bmtAngle ?? ds.angle ?? cssAngle, 0),
+      stagger: parseBool(
+        rawOptions.stagger ?? ds.bmtStagger ?? ds.stagger ?? cssStagger,
+        false
+      ),
       fontFamily: rawOptions.fontFamily || ds.bmtFont || "",
       fontWeight: rawOptions.fontWeight || ds.bmtFontWeight || "600",
       zIndex: rawOptions.zIndex ?? (ds.bmtZIndex !== undefined ? parseInt(ds.bmtZIndex, 10) : null)
@@ -340,7 +408,7 @@ export class BackgroundMotionText {
       });
       this._themeObserver.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ["data-theme", "class"]
+        attributeFilter: ["data-theme", "data-theme-name", "class"]
       });
     }
   }
@@ -392,6 +460,21 @@ export class BackgroundMotionText {
     }
 
     return comp.color || "#8899aa";
+  }
+
+  /**
+   * Resuelve la opacidad efectiva del patrón respetando opciones explícitas o `--bmt-opacity` del tema activo.
+   *
+   * @private
+   * @returns {number} Opacidad entre 0.01 y 1.
+   */
+  _getResolvedOpacity() {
+    if (this._explicitOpacity !== null && this._explicitOpacity !== undefined && this._explicitOpacity !== "") {
+      return Math.min(1, Math.max(0.01, parseNum(this.options.opacity, 0.15)));
+    }
+    const comp = window.getComputedStyle(this.container);
+    const cssOpacity = comp.getPropertyValue("--bmt-opacity").trim();
+    return Math.min(1, Math.max(0.01, parseNum(cssOpacity, 0.15)));
   }
 
   /**
@@ -675,7 +758,7 @@ export class BackgroundMotionText {
     const sCtx = this.spriteCtx;
     sCtx.clearRect(0, 0, spritePhysW, spritePhysH);
     sCtx.save();
-    sCtx.globalAlpha = this.options.opacity;
+    sCtx.globalAlpha = this._getResolvedOpacity();
 
     if (this.resolvedKind === "image" && this.loadedImage) {
       // Mantener relación de aspecto del SVG/imagen centrado dentro del sprite
@@ -706,24 +789,42 @@ export class BackgroundMotionText {
     }
     sCtx.restore();
 
-    // Calcular el tamaño de la celda repetible (Tile) garantizando que al rotar 360° no se recorten esquinas
+    // Calcular el tamaño de la celda base garantizando que al rotar 360° no se recorten esquinas
+    let cellW;
+    let cellH;
     if (this.rotate) {
       const diag = Math.ceil(Math.hypot(itemW, itemH));
-      this.tileWidth = Math.max(diag + 4, itemW + gap);
-      this.tileHeight = Math.max(diag + 4, itemH + gap);
+      cellW = Math.max(diag + 4, itemW + gap);
+      cellH = Math.max(diag + 4, itemH + gap);
     } else {
-      this.tileWidth = itemW + gap;
-      this.tileHeight = itemH + gap;
+      cellW = itemW + gap;
+      cellH = itemH + gap;
     }
 
-    this.tileCanvas.width = Math.max(4, Math.round(this.tileWidth * dpr));
-    this.tileCanvas.height = Math.max(4, Math.round(this.tileHeight * dpr));
+    const cellPhysW = Math.max(4, Math.round(cellW * dpr));
+    const cellPhysH = Math.max(4, Math.round(cellH * dpr));
+
+    if (this.options.stagger) {
+      // Dos filas por tile: fila 0 normal, fila 1 desfasada 50% en el eje X (patrón rombo / tresbolillo)
+      this.tileWidth = cellW;
+      this.tileHeight = cellH * 2;
+      this.tileCanvas.width = cellPhysW;
+      this.tileCanvas.height = cellPhysH * 2;
+    } else {
+      this.tileWidth = cellW;
+      this.tileHeight = cellH;
+      this.tileCanvas.width = cellPhysW;
+      this.tileCanvas.height = cellPhysH;
+    }
+
+    if (this.tileWidth > 0) this.offsetX = ((this.offsetX % this.tileWidth) + this.tileWidth) % this.tileWidth;
+    if (this.tileHeight > 0) this.offsetY = ((this.offsetY % this.tileHeight) + this.tileHeight) % this.tileHeight;
 
     this._updateTile((this.angle * Math.PI) / 180);
   }
 
   /**
-   * Actualiza la celda única `this.tileCanvas` rotando el Sprite pre-rasterizado
+   * Actualiza la celda `this.tileCanvas` rotando el Sprite pre-rasterizado
    * y regenera el `CanvasPattern` repetible.
    *
    * @private
@@ -733,19 +834,29 @@ export class BackgroundMotionText {
     const tW = this.tileCanvas.width;
     const tH = this.tileCanvas.height;
     const tCtx = this.tileCtx;
-
-    tCtx.clearRect(0, 0, tW, tH);
-    tCtx.save();
-    tCtx.translate(tW * 0.5, tH * 0.5);
-
-    if (angleRad !== 0) {
-      tCtx.rotate(angleRad);
-    }
-
     const sW = this.spriteCanvas.width;
     const sH = this.spriteCanvas.height;
-    tCtx.drawImage(this.spriteCanvas, -sW * 0.5, -sH * 0.5, sW, sH);
-    tCtx.restore();
+
+    const drawAt = (cx, cy) => {
+      tCtx.save();
+      tCtx.translate(cx, cy);
+      if (angleRad !== 0) {
+        tCtx.rotate(angleRad);
+      }
+      tCtx.drawImage(this.spriteCanvas, -sW * 0.5, -sH * 0.5, sW, sH);
+      tCtx.restore();
+    };
+
+    tCtx.clearRect(0, 0, tW, tH);
+
+    if (this.options.stagger) {
+      // Fila 0 centrada en la mitad superior; fila 1 desfasada 50% en X envolviendo ambos bordes
+      drawAt(tW * 0.5, tH * 0.25);
+      drawAt(0, tH * 0.75);
+      drawAt(tW, tH * 0.75);
+    } else {
+      drawAt(tW * 0.5, tH * 0.5);
+    }
 
     if (this.ctx) {
       this.pattern = this.ctx.createPattern(this.tileCanvas, "repeat");
@@ -766,8 +877,8 @@ export class BackgroundMotionText {
 
     ctx.clearRect(0, 0, cW, cH);
 
-    const shiftX = -this.offsetX * this.dpr;
-    const shiftY = -this.offsetY * this.dpr;
+    const shiftX = this.offsetX * this.dpr;
+    const shiftY = this.offsetY * this.dpr;
 
     if (this.pattern.setTransform && this.patternMatrix) {
       this.patternMatrix.a = 1;
@@ -813,7 +924,7 @@ export class BackgroundMotionText {
   /**
    * Ciclo de animación por frame.
    * - Si `rotate` es `true`, rota el elemento continuamente (360°).
-   * - Si `moveBg` es `true`, desplaza el fondo desde la esquina inferior derecha hacia la superior izquierda.
+   * - Si `moveBg` es `true`, desplaza el fondo hacia la dirección configurada (`tl`, `tr`, `bl`, `br`).
    *
    * @private
    * @param {number} timestamp Marca de tiempo de alta precisión.
@@ -833,10 +944,10 @@ export class BackgroundMotionText {
     }
 
     if (this.moveBg) {
-      // Incrementar offset positivo que en _drawFrame se traduce como (-offsetX, -offsetY):
-      // movimiento diagonal desde la esquina inferior derecha hacia la esquina superior izquierda
-      this.offsetX = (this.offsetX + this.options.moveSpeed * dt) % this.tileWidth;
-      this.offsetY = (this.offsetY + this.options.moveSpeed * dt) % this.tileHeight;
+      const dir = DIRECTION_VECTORS[this.options.direction] || DIRECTION_VECTORS.tl;
+      const step = this.options.moveSpeed * dt;
+      this.offsetX = (((this.offsetX + dir.x * step) % this.tileWidth) + this.tileWidth) % this.tileWidth;
+      this.offsetY = (((this.offsetY + dir.y * step) % this.tileHeight) + this.tileHeight) % this.tileHeight;
     }
 
     this._drawFrame();
@@ -875,7 +986,7 @@ export class BackgroundMotionText {
   }
 
   /**
-   * Activa o desactiva el movimiento diagonal del fondo (esquina baja derecha a alta izquierda).
+   * Activa o desactiva el movimiento diagonal del fondo hacia la dirección configurada (`tl`, `tr`, `bl`, `br`).
    *
    * @param {boolean} moveBg `true` para activar el movimiento diagonal, `false` para detener.
    * @returns {this}
@@ -887,14 +998,51 @@ export class BackgroundMotionText {
   }
 
   /**
+   * Cambia la dirección diagonal hacia donde se desplaza el fondo (`tl`, `tr`, `bl`, `br`).
+   *
+   * @param {'tl'|'tr'|'bl'|'br'} direction Destino del movimiento (`tl`: arriba-izquierda, `tr`: arriba-derecha, `bl`: abajo-izquierda, `br`: abajo-derecha).
+   * @returns {this}
+   */
+  setDirection(direction) {
+    this.options.direction = parseDirection(direction, this.options.direction || "tl");
+    return this;
+  }
+
+  /**
+   * Activa o desactiva el desfase del 50% en el eje X para filas alternas (patrón rombo / tresbolillo).
+   *
+   * @param {boolean} stagger `true` para desfasar filas contiguas en 50%, `false` para cuadrícula normal.
+   * @returns {this}
+   */
+  setStagger(stagger) {
+    const next = parseBool(stagger, false);
+    if (this.options.stagger !== next) {
+      this.options.stagger = next;
+      this._rebuildSpriteAndTile();
+      this._drawFrame();
+    }
+    return this;
+  }
+
+  /**
    * Actualiza opciones de estilo y velocidad en caliente.
    *
-   * @param {Object} newOptions Nuevas opciones (`gap`, `size`, `opacity`, `color`, `rotateSpeed`, `moveSpeed`).
+   * @param {Object} newOptions Nuevas opciones (`gap`, `size`, `opacity`, `color`, `rotateSpeed`, `moveSpeed`, `direction`, `stagger`).
    * @returns {this}
    */
   setOptions(newOptions = {}) {
     if (!newOptions || typeof newOptions !== "object") return this;
-    Object.assign(this.options, newOptions);
+    const normalized = { ...newOptions };
+    if ("opacity" in normalized) {
+      this._explicitOpacity = normalized.opacity;
+    }
+    if ("direction" in normalized) {
+      normalized.direction = parseDirection(normalized.direction, this.options.direction || "tl");
+    }
+    if ("stagger" in normalized) {
+      normalized.stagger = parseBool(normalized.stagger, false);
+    }
+    Object.assign(this.options, normalized);
     this._loadAndRender();
     return this;
   }
@@ -962,8 +1110,8 @@ export class BackgroundMotionText {
  *
  * @param {string} [content] - Imagen SVG o texto del patrón (1er parámetro).
  * @param {boolean} [rotate=false] - Rotación continua del SVG o texto (`true` / `false`) (2do parámetro).
- * @param {boolean} [moveBg=false] - Movimiento del fondo desde esquina baja derecha a alta izquierda (`true` / `false`) (3er parámetro).
- * @param {Object} [options={}] - Opciones adicionales (`gap`, `size`, `opacity`, `color`, `rotateSpeed`, `moveSpeed`, `target`).
+ * @param {boolean} [moveBg=false] - Movimiento diagonal del fondo hacia la dirección indicada (`tl` por defecto) (3er parámetro).
+ * @param {Object} [options={}] - Opciones adicionales (`gap`, `size`, `opacity`, `color`, `rotateSpeed`, `moveSpeed`, `direction`, `stagger`, `target`).
  * @returns {BackgroundMotionText|BackgroundMotionText[]|null}
  */
 export function backgroundMotionText(content, rotate = false, moveBg = false, options = {}) {

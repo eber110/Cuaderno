@@ -113,6 +113,7 @@ class ConfigSchema
       ['key' => 'ALLOWED_HOSTS', 'section' => 'app', 'label' => 'Hosts Permitidos', 'help' => 'Lista separada por comas anti Host Header Poisoning.', 'type' => 'string', 'default' => '', 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'TRUSTED_PROXIES', 'section' => 'app', 'label' => 'Proxies Confiables (IP/CIDR)', 'help' => 'IPs/CIDRs de proxies o CDN autorizados para X-Forwarded-*.', 'type' => 'string', 'default' => '', 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'DEFAULT_THEME', 'section' => 'app', 'label' => 'Tema Visual por Defecto', 'help' => 'Preferencia inicial en navegador.', 'type' => 'enum', 'options' => ['system', 'light', 'dark'], 'default' => 'system', 'storage' => 'compiled', 'target' => 'env'],
+      ['key' => 'APP_TIMEZONE', 'section' => 'app', 'label' => 'Zona Horaria (IANA)', 'help' => 'Zona horaria validada en arranque (ej: UTC, America/Santiago; mitigación CVE-2026-129496).', 'type' => 'string', 'default' => 'UTC', 'storage' => 'compiled', 'target' => 'env'],
 
       // --- Base de Datos ---
       ['key' => 'DB_CONNECTION', 'section' => 'database', 'label' => 'Driver BD', 'help' => 'Motor de base de datos utilizado.', 'type' => 'enum', 'options' => ['mysql', 'pgsql', 'sqlite'], 'default' => 'mysql', 'storage' => 'vault', 'target' => 'env'],
@@ -127,10 +128,14 @@ class ConfigSchema
       // --- Seguridad y Caché ---
       ['key' => 'SEED', 'section' => 'security', 'label' => 'Semilla Criptográfica (SEED)', 'help' => 'Clave secreta para JWT, cookies firmadas y TokenModule (mín. 32 caracteres).', 'type' => 'secret', 'default' => '', 'storage' => 'vault', 'target' => 'env', 'generatable' => 'seed'],
       ['key' => 'CSRF_PROTECTION', 'section' => 'security', 'label' => 'Protección CSRF Global', 'help' => 'Valida token CSRF automáticamente en rutas POST/PUT/PATCH/DELETE.', 'type' => 'bool', 'default' => true, 'storage' => 'compiled', 'target' => 'env'],
+      ['key' => 'SESSION_SAFE_HANDLER', 'section' => 'security', 'label' => 'Sesiones Atómicas HMAC', 'help' => 'Activa SafeSessionHandler para bloquear escrituras parciales en sesiones (CVE-2026-126714).', 'type' => 'bool', 'default' => true, 'storage' => 'compiled', 'target' => 'env'],
+      ['key' => 'MAX_SESSION_BYTES', 'section' => 'security', 'label' => 'Tamaño Máximo de Sesión (bytes)', 'help' => 'Límite de tamaño por archivo de sesión (defecto 1 MB = 1048576).', 'type' => 'int', 'min' => 1024, 'max' => 16777216, 'default' => 1048576, 'storage' => 'compiled', 'target' => 'env'],
+      ['key' => 'DISABLE_PHAR_WRAPPER', 'section' => 'security', 'label' => 'Deshabilitar Wrapper phar:// en Web', 'help' => 'Desregistra phar:// en peticiones web (mitigación CVE-2026-128090).', 'type' => 'bool', 'default' => true, 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'USE_CACHE', 'section' => 'security', 'label' => 'Caché del Sistema', 'help' => 'Activa caché de vistas y consultas del framework.', 'type' => 'bool', 'default' => true, 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'CSS_INLINE', 'section' => 'security', 'label' => 'Inyectar CSS Inline', 'help' => 'Incrusta el CSS minificado directo en <style> dentro del <head>.', 'type' => 'bool', 'default' => false, 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'MAX_INPUT_BYTES', 'section' => 'security', 'label' => 'Límite Input JSON/Raw (bytes)', 'help' => 'Tamaño máximo aceptado en php://input (defecto 10 MB = 10485760).', 'type' => 'int', 'min' => 1024, 'max' => 104857600, 'default' => 10485760, 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'ALLOWED_TABLES', 'section' => 'security', 'label' => 'Whitelist Estricta de Tablas SQL', 'help' => 'Separadas por coma. Vacío = modo Zero-Config (validación sintáctica estricta).', 'type' => 'list', 'default' => [], 'storage' => 'compiled', 'target' => 'const'],
+      ['key' => 'EXTRA_LOG_PATHS', 'section' => 'security', 'label' => 'Rutas Extra de Logs del Servidor', 'help' => 'Rutas relativas permitidas además de /Logs (ej: error_log, error_log.txt). Separadas por coma.', 'type' => 'string', 'default' => 'error_log', 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'TAGS_VALID_TEXT_INPUT', 'section' => 'security', 'label' => 'Etiquetas HTML Permitidas (Editor)', 'help' => 'Whitelist usada por text_editor.js y sanitización.', 'type' => 'string', 'default' => '<h1><h2><h3><h4><strong><p><blockquote><ul><ol><li>', 'storage' => 'compiled', 'target' => 'const'],
 
       // --- Idiomas (i18n) ---

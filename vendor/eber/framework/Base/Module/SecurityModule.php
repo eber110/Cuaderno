@@ -743,12 +743,55 @@ class SecurityModule
     if (self::isProduction()) {
       @ini_set('display_errors', '0');
       @ini_set('display_startup_errors', '0');
+      @ini_set('zend.exception_ignore_args', '1');
+      if (PHP_VERSION_ID >= 80500) {
+        @ini_set('fatal_error_backtraces', '0');
+      }
       error_reporting(0);
     } else {
       @ini_set('display_errors', '1');
       @ini_set('display_startup_errors', '1');
+      if (PHP_VERSION_ID >= 80500 && PHP_VERSION_ID < 80513) {
+        @ini_set('zend.exception_ignore_args', '1');
+        @ini_set('fatal_error_backtraces', '0');
+      }
       error_reporting(E_ALL);
     }
+  }
+
+  /**
+   * Normaliza una URL HTTP/HTTPS forzando esquema/host en minúsculas (mitigación CVE-2026-128064).
+   *
+   * @param string $url URL de entrada.
+   * @param bool $requireHttps Si es true, exige https://.
+   * @return string|null
+   */
+  public static function normalizeHttpUrl(string $url, bool $requireHttps = false): ?string
+  {
+    return \Base\Module\Security\SafeHttpClient::normalizeUrl($url, $requireHttps);
+  }
+
+  /**
+   * Audita el entorno PHP activo y su configuración frente a los CVEs de octubre–noviembre 2026.
+   *
+   * @param array|null $overrides Overrides opcionales para pruebas.
+   * @return array<string, mixed>
+   */
+  public static function auditPhpSecurity(?array $overrides = null): array
+  {
+    return \Base\Module\Security\PhpRuntimeHardener::auditEnvironment($overrides);
+  }
+
+  /**
+   * Verifica la firma OpenSSL de un archivo PHAR rechazando hashes simples (mitigación CVE-2026-128090).
+   *
+   * @param string $pharPath Ruta al archivo .phar.
+   * @param string|null $expectedSha256 SHA-256 esperado opcional.
+   * @return array{valid: bool, hash_type: string, error: ?string}
+   */
+  public static function verifyPharSignature(string $pharPath, ?string $expectedSha256 = null): array
+  {
+    return \Base\Module\Security\PhpRuntimeHardener::verifyPharOpenSslSignature($pharPath, $expectedSha256);
   }
 
   public static function hashPassword(string $password): string
