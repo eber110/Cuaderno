@@ -135,7 +135,8 @@ class RemoteCli
     $allowInsecureSsl = !empty($opts['allow-insecure-ssl']);
 
     if ($rawAction === 'sync-receiver') {
-      $this->handleSyncReceiver();
+      $pushRemote = !empty($opts['push']) || !empty($opts['upload']);
+      $this->handleSyncReceiver($pushRemote, $allowInsecureHttp, $allowInsecureSsl);
       return;
     }
 
@@ -1013,12 +1014,19 @@ class RemoteCli
   }
 
   /**
-   * Ejecuta frame remote:sync-receiver: regenera deploy.php local conservando DEPLOY_TOKEN.
+   * Ejecuta frame remote:sync-receiver [--push]: regenera deploy.php local conservando DEPLOY_TOKEN
+   * y opcionalmente lo sube al servidor remoto mediante receiver_update firmado con HMAC-SHA256.
    */
-  private function handleSyncReceiver(): void
-  {
+  private function handleSyncReceiver(
+    bool $pushRemote = false,
+    bool $allowInsecureHttp = false,
+    bool $allowInsecureSsl = false
+  ): void {
     $deployFile = $this->basePath . '/deploy.php';
-    if (!$this->confirmRemoteOperation('Regenerar deploy.php local con soporte para frame remote:* conservando DEPLOY_TOKEN', $deployFile)) {
+    $summary = $pushRemote
+      ? 'Regenerar deploy.php local conservando DEPLOY_TOKEN y actualizarlo remotamente en producción (--push)'
+      : 'Regenerar deploy.php local con soporte para frame remote:* conservando DEPLOY_TOKEN';
+    if (!$this->confirmRemoteOperation($summary, $deployFile)) {
       return;
     }
 
@@ -1046,9 +1054,39 @@ class RemoteCli
       exit(1);
     }
 
-    echo "\n✅ Archivo 'deploy.php' regenerado correctamente conservando DEPLOY_TOKEN.\n";
-    echo "👉 Paso único: sube este 'deploy.php' actualizado por cPanel/FTP a la raíz de tu hosting.\n";
-    echo "   Asegúrate también de que producción tenga tu SEED (en App/Config/secrets.vault.php o .env).\n\n";
+    echo "\n✅ Archivo 'deploy.php' local regenerado correctamente conservando DEPLOY_TOKEN.\n";
+
+    if (!$pushRemote) {
+      echo "👉 Puedes subirlo por cPanel/FTP o enviarlo automáticamente (si el servidor ya tiene receiver_update) con:\n";
+      echo "   frame remote:sync-receiver --push\n";
+      echo "   Asegúrate también de que producción tenga tu SEED (en App/Config/secrets.vault.php o .env).\n\n";
+      return;
+    }
+
+    $this->assertRemoteConfig($config, $allowInsecureHttp);
+    echo "🚀 Enviando actualización atómica de deploy.php hacia {$config['url']}...\n";
+
+    $res = $this->sendJsonAction($config, 'receiver_update', [
+      'content_b64'    => base64_encode($template),
+      'content_sha256' => hash('sha256', $template),
+    ], $allowInsecureSsl);
+
+    if (!empty($res['success'])) {
+      echo "✅ deploy.php actualizado atómicamente en producción ("
+        . $this->formatBytes((int)($res['bytes'] ?? strlen($template)))
+        . ", SHA-256: " . ($res['sha256'] ?? hash('sha256', $template)) . ").\n\n";
+      return;
+    }
+
+    $httpCode = (int)($res['http_code'] ?? 0);
+    if ($httpCode === 400) {
+      echo "\n⚠️  El receptor actual en producción aún no soporta auto-actualización (receiver_update).\n";
+      echo "   'deploy.php' local ya quedó regenerado: súbelo esta única vez por cPanel/FTP y en futuras ocasiones\n";
+      echo "   podrás actualizarlo directamente con 'frame remote:sync-receiver --push' o desde Frame Studio.\n\n";
+      exit(2);
+    }
+
+    $this->assertSuccessResponse($res);
   }
 
   /**
@@ -1442,7 +1480,7 @@ class RemoteCli
     echo "  cache-clear                     Limpia Cache/Views/* e invalida OPcache en producción\n";
     echo "  logs [archivo] [lineas]         Lista logs o muestra últimas N líneas dentro de Logs/\n";
     echo "  logs-clear [archivo]            Vacía archivos dentro de Logs/ conservando subcarpetas\n";
-    echo "  sync-receiver                   Regenera deploy.php local conservando DEPLOY_TOKEN\n\n";
+    echo "  sync-receiver [--push]          Regenera deploy.php local conservando DEPLOY_TOKEN (--push actualiza el remoto)\n\n";
     echo "Opciones globales de red:\n";
     echo "  --allow-insecure-http           Permite URL http:// únicamente en pruebas locales\n";
     echo "  --allow-insecure-ssl            Omite verificación de certificado TLS\n\n";

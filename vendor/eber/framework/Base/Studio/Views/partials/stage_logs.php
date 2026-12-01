@@ -145,9 +145,11 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const btnLocal = document.getElementById('btnLogsTargetLocal');
       const btnRemote = document.getElementById('btnLogsTargetRemote');
       const badge = document.getElementById('logsTargetBadge');
+      const opsBox = document.getElementById('logsRemoteOpsBox');
       if (btnLocal) btnLocal.className = 'ts-btn ' + (state.target === 'local' ? 'ts-btn-primary' : 'ts-btn-secondary');
       if (btnRemote) btnRemote.className = 'ts-btn ' + (state.target === 'remote' ? 'ts-btn-primary' : 'ts-btn-secondary');
       if (badge) badge.textContent = state.target === 'remote' ? 'Producción' : 'Local';
+      if (opsBox) opsBox.style.display = state.target === 'remote' ? 'flex' : 'none';
 
       resetConsolePlaceholder('Cargando catálogo de logs (' + (state.target === 'remote' ? 'Producción' : 'Local') + ')…');
       window.loadLogsCatalog(true);
@@ -205,6 +207,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
         const hintBox = document.getElementById('logsRemoteHintBox');
         const hintMsg = document.getElementById('logsRemoteHintMsg');
+        const opsBox = document.getElementById('logsRemoteOpsBox');
+        if (opsBox) {
+          opsBox.style.display = state.target === 'remote' ? 'flex' : 'none';
+        }
         if (hintBox && hintMsg) {
           if (state.target === 'remote' && data.remote_status && !data.remote_status.configured) {
             hintBox.style.display = 'block';

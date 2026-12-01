@@ -158,7 +158,7 @@ frame remote:db-truncate [--tables=t1,t2]         # Respalda y trunca tablas SQL
 frame remote:cache-clear                          # Limpia Cache/Views/* e invalida OPcache en producción
 frame remote:logs [archivo] [lineas]              # Lista logs o muestra últimas N líneas dentro de Logs/
 frame remote:logs-clear [archivo]                 # Vacía archivos en Logs/ conservando subcarpetas
-frame remote:sync-receiver                        # Regenera deploy.php local conservando DEPLOY_TOKEN
+frame remote:sync-receiver [--push]                 # Regenera deploy.php local conservando DEPLOY_TOKEN (--push actualiza el remoto)
 
 # Optimización y Assets
 frame theme:build [--force]          # Compila theme.json a _configTheme.css (composer theme:build)

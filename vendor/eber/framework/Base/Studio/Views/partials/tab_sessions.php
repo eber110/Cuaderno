@@ -21,6 +21,19 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <div id="sessRemoteHintMsg">Configura DEPLOY_URL, DEPLOY_TOKEN y SEED para consultar producción.</div>
       <button type="button" class="ts-btn ts-btn-secondary" style="margin-top:6px; padding:4px 8px; font-size:0.72rem;" onclick="switchTab('config')">⚙️ Ir a Config</button>
     </div>
+
+    <div id="sessRemoteOpsBox" style="display:none; background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:9px 10px; margin-bottom:10px; flex-direction:column; gap:7px;">
+      <div style="font-size:0.72rem; font-weight:700; color:#cbd5e1;">🚀 Despliegue y Receptor Remoto</div>
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.73rem; color:var(--ts-muted); cursor:pointer;">
+        <input type="checkbox" id="sessDeployIncludeConfig">
+        <span>Incluir Config / Vault (--config)</span>
+      </label>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <button type="button" class="ts-btn ts-btn-secondary" id="sessBtnSyncReceiver" style="width:100%; justify-content:center; padding:6px 8px; font-size:0.74rem;" onclick="studioTriggerSyncReceiver('sessions')">🔄 1. Sync deploy.php (--push)</button>
+        <button type="button" class="ts-btn ts-btn-primary" id="sessBtnRunDeploy" style="width:100%; justify-content:center; padding:6px 8px; font-size:0.74rem;" onclick="studioTriggerDeploy('sessions')">🚀 2. Ejecutar frame deploy</button>
+      </div>
+      <div id="sessDeployResultBox" style="display:none; font-size:0.72rem; line-height:1.45; border-radius:6px; padding:7px 8px; border:1px solid var(--ts-border);"></div>
+    </div>
   </div>
 
   <div class="ts-section">

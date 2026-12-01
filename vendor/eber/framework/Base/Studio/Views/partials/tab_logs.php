@@ -22,6 +22,19 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <button type="button" class="ts-btn ts-btn-secondary" style="margin-top:6px; padding:4px 8px; font-size:0.72rem;" onclick="switchTab('config')">⚙️ Ir a Config</button>
     </div>
 
+    <div id="logsRemoteOpsBox" style="display:none; background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:9px 10px; margin-bottom:10px; flex-direction:column; gap:7px;">
+      <div style="font-size:0.72rem; font-weight:700; color:#cbd5e1;">🚀 Despliegue y Receptor Remoto</div>
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.73rem; color:var(--ts-muted); cursor:pointer;">
+        <input type="checkbox" id="logsDeployIncludeConfig">
+        <span>Incluir Config / Vault (--config)</span>
+      </label>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <button type="button" class="ts-btn ts-btn-secondary" id="logsBtnSyncReceiver" style="width:100%; justify-content:center; padding:6px 8px; font-size:0.74rem;" onclick="studioTriggerSyncReceiver('logs')">🔄 1. Sync deploy.php (--push)</button>
+        <button type="button" class="ts-btn ts-btn-primary" id="logsBtnRunDeploy" style="width:100%; justify-content:center; padding:6px 8px; font-size:0.74rem;" onclick="studioTriggerDeploy('logs')">🚀 2. Ejecutar frame deploy</button>
+      </div>
+      <div id="logsDeployResultBox" style="display:none; font-size:0.72rem; line-height:1.45; border-radius:6px; padding:7px 8px; border:1px solid var(--ts-border);"></div>
+    </div>
+
     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:8px 10px; margin-bottom:8px;">
       <label style="display:flex; align-items:center; gap:7px; cursor:pointer; font-size:0.8rem; font-weight:600; color:#fff;">
         <input type="checkbox" id="logsLiveToggle" checked onchange="onLogsLiveToggleChange(this.checked)">

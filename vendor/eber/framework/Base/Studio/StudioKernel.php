@@ -135,5 +135,12 @@ class StudioKernel
       \Core\Route::post('/_frame/studio/sessions-revoke', [$sessCtrl, 'revoke']);
       \Core\Route::post('/_frame/studio/sessions-delete', [$sessCtrl, 'deleteToken']);
     }
+
+    $deployCtrl = \Base\Studio\Controllers\DeployController::class;
+    if (class_exists($deployCtrl)) {
+      \Core\Route::get('/_frame/studio/deploy-status', [$deployCtrl, 'status']);
+      \Core\Route::post('/_frame/studio/deploy-sync-receiver', [$deployCtrl, 'syncReceiver']);
+      \Core\Route::post('/_frame/studio/deploy-run', [$deployCtrl, 'runDeploy']);
+    }
   }
 }

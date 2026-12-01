@@ -851,6 +851,8 @@ if ($remoteAction !== '') {
 
         echo json_encode([
           'success' => true,
+          'receiver_version' => '2.1',
+          'capabilities' => ['logs_incremental', 'server_logs', 'sessions', 'receiver_update'],
           'php_version' => PHP_VERSION,
           'sapi' => PHP_SAPI,
           'os' => PHP_OS_FAMILY,
@@ -2118,6 +2120,116 @@ if ($remoteAction !== '') {
           'success'               => true,
           'affected'              => $affected,
           'session_files_removed' => $removedFiles,
+        ]);
+        return;
+
+      case 'receiver_update':
+        $contentB64 = (string)($payload['content_b64'] ?? '');
+        $expectedSha = strtolower(trim((string)($payload['content_sha256'] ?? '')));
+        $isValidSha = preg_match('/^[a-f0-9]{64}$/', $expectedSha) === 1;
+        if ($contentB64 === '' || !$isValidSha) {
+          http_response_code(400);
+          echo json_encode(['error' => 'Parámetros de actualización de receptor inválidos (content_b64 / content_sha256).']);
+          return;
+        }
+
+        $decoded = base64_decode($contentB64, true);
+        if (!is_string($decoded)) {
+          http_response_code(422);
+          echo json_encode(['error' => 'Contenido Base64 inválido para deploy.php.']);
+          return;
+        }
+
+        $decodedLen = strlen($decoded);
+        if ($decodedLen < 1024 || $decodedLen > 1048576) {
+          http_response_code(422);
+          echo json_encode(['error' => 'Tamaño fuera de rango permitido para deploy.php.']);
+          return;
+        }
+
+        $actualSha = strtolower(hash('sha256', $decoded));
+        if (!hash_equals($expectedSha, $actualSha)) {
+          http_response_code(422);
+          echo json_encode(['error' => 'Integridad SHA-256 de deploy.php no coincide.']);
+          return;
+        }
+
+        $placeholderToken = '###' . 'DEPLOY_TOKEN' . '###';
+        if (
+          !str_starts_with(ltrim($decoded), '<?php') ||
+          !str_contains($decoded, 'RECEPTOR DE DESPLIEGUE Y ADMINISTRACIÓN REMOTA') ||
+          str_contains($decoded, $placeholderToken)
+        ) {
+          http_response_code(422);
+          echo json_encode(['error' => 'El archivo enviado no es un receptor deploy.php válido con token configurado.']);
+          return;
+        }
+
+        if (function_exists('token_get_all')) {
+          try {
+            token_get_all($decoded, TOKEN_PARSE);
+          } catch (ParseError $pe) {
+            http_response_code(422);
+            echo json_encode(['error' => 'Error de sintaxis PHP en el receptor enviado: ' . $pe->getMessage()]);
+            return;
+          }
+        }
+
+        $targetSelf = __FILE__;
+        $tmpSelf = $targetSelf . '.tmp.' . bin2hex(random_bytes(6));
+        $fpSelf = @fopen($tmpSelf, 'wb');
+        if ($fpSelf === false) {
+          http_response_code(500);
+          echo json_encode(['error' => 'No se pudo crear archivo temporal para actualizar deploy.php.']);
+          return;
+        }
+        $writtenSelf = @fwrite($fpSelf, $decoded);
+        $flushedSelf = @fflush($fpSelf);
+        @fclose($fpSelf);
+
+        if ($writtenSelf !== $decodedLen || $flushedSelf === false) {
+          @unlink($tmpSelf);
+          http_response_code(500);
+          echo json_encode(['error' => 'Escritura incompleta al actualizar deploy.php.']);
+          return;
+        }
+
+        @chmod($tmpSelf, 0644);
+        if (!@rename($tmpSelf, $targetSelf)) {
+          if (!@copy($tmpSelf, $targetSelf)) {
+            @unlink($tmpSelf);
+            http_response_code(500);
+            echo json_encode(['error' => 'No se pudo reemplazar deploy.php en el servidor.']);
+            return;
+          }
+          @unlink($tmpSelf);
+        }
+
+        $opInv = function_exists('opcache_invalidate') ? (bool)@opcache_invalidate($targetSelf, true) : false;
+
+        $secDir = __DIR__ . '/Logs/security';
+        if (!is_dir($secDir)) {
+          @mkdir($secDir, 0755, true);
+        }
+        if (is_dir($secDir)) {
+          $updLog = $secDir . '/receiver_updates_' . date('d-m-Y') . '.json';
+          $updEntry = json_encode([
+            'timestamp'           => date('c'),
+            'action'              => 'receiver_update',
+            'bytes'               => $decodedLen,
+            'sha256'              => $actualSha,
+            'opcache_invalidated' => $opInv,
+            'actor_ip'            => (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'),
+          ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+          @file_put_contents($updLog, $updEntry, FILE_APPEND | LOCK_EX);
+        }
+
+        echo json_encode([
+          'success'             => true,
+          'bytes'               => $decodedLen,
+          'sha256'              => $actualSha,
+          'opcache_invalidated' => $opInv,
+          'message'             => 'Receptor deploy.php actualizado atómicamente en producción.',
         ]);
         return;
 

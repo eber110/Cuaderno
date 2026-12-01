@@ -321,4 +321,138 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       showToast('❌ Error probando conexión BD');
     }
   }
+
+  function renderStudioDeployResult(ctx, res) {
+    const box = document.getElementById(ctx + 'DeployResultBox');
+    if (!box) return;
+    box.style.display = 'block';
+    box.textContent = '';
+
+    if (res && res.success) {
+      box.style.background = 'rgba(34,197,94,0.12)';
+      box.style.borderColor = 'rgba(34,197,94,0.35)';
+      box.style.color = '#86efac';
+    } else if (res && res.needs_manual_first_upload) {
+      box.style.background = 'rgba(245,158,11,0.12)';
+      box.style.borderColor = 'rgba(245,158,11,0.4)';
+      box.style.color = '#fcd34d';
+    } else {
+      box.style.background = 'rgba(239,68,68,0.12)';
+      box.style.borderColor = 'rgba(239,68,68,0.35)';
+      box.style.color = '#fca5a5';
+    }
+
+    const msgEl = document.createElement('div');
+    msgEl.style.fontWeight = '600';
+    msgEl.textContent = (res && res.message) ? res.message : 'Operación finalizada.';
+    box.appendChild(msgEl);
+
+    if (res && res.output) {
+      const det = document.createElement('details');
+      det.style.marginTop = '6px';
+      const sum = document.createElement('summary');
+      sum.style.cssText = 'cursor:pointer; font-size:0.7rem; opacity:0.9;';
+      sum.textContent = 'Ver salida de consola';
+      const pre = document.createElement('pre');
+      pre.style.cssText = 'margin-top:5px; white-space:pre-wrap; word-break:break-word; font-family:monospace; font-size:0.68rem; color:#e2e8f0; background:#090d16; padding:6px; border-radius:5px; max-height:180px; overflow:auto;';
+      pre.textContent = res.output;
+      det.appendChild(sum);
+      det.appendChild(pre);
+      box.appendChild(det);
+    }
+  }
+
+  window.studioTriggerSyncReceiver = function (ctx) {
+    openConfirmModal({
+      icon: '🔄',
+      title: 'Sincronizar deploy.php (--push)',
+      message: 'Se regenerará el deploy.php local conservando DEPLOY_TOKEN y se intentará actualizar automáticamente el deploy.php en producción mediante firma HMAC-SHA256.',
+      acceptText: 'Sincronizar y subir',
+      acceptClass: 'ts-btn-primary',
+      onAccept: async () => {
+        const btn = document.getElementById(ctx + 'BtnSyncReceiver');
+        const prevTxt = btn ? btn.textContent : '';
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = '⏳ Sincronizando…';
+        }
+        try {
+          const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+          const res = await fetch('/_frame/studio/deploy-sync-receiver', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-TOKEN': csrfMeta ? csrfMeta.content : ''
+            },
+            body: JSON.stringify({ push: true })
+          });
+          const data = await res.json();
+          renderStudioDeployResult(ctx, data);
+          if (data.success) {
+            showToast('✅ deploy.php actualizado en producción');
+            if (ctx === 'logs' && typeof loadLogsCatalog === 'function') loadLogsCatalog(true);
+            if (ctx === 'sessions' && typeof searchUserSessions === 'function') searchUserSessions();
+          } else if (data.needs_manual_first_upload) {
+            showToast('⚠️ deploy.php local listo; súbelo 1 vez por cPanel/FTP');
+          } else {
+            showToast('❌ ' + (data.message || 'Error en sync-receiver'));
+          }
+        } catch (e) {
+          showToast('❌ Error de red ejecutando sync-receiver');
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = prevTxt || '🔄 1. Sync deploy.php (--push)';
+          }
+        }
+      }
+    });
+  };
+
+  window.studioTriggerDeploy = function (ctx) {
+    const chk = document.getElementById(ctx + 'DeployIncludeConfig');
+    const includeConfig = chk ? !!chk.checked : false;
+    openConfirmModal({
+      icon: '🚀',
+      title: 'Ejecutar frame deploy',
+      message: 'Se compilarán los assets locales y se desplegará el código actualizado hacia producción' + (includeConfig ? ' (incluyendo Config/Vault)' : '') + '.',
+      acceptText: 'Desplegar ahora',
+      acceptClass: 'ts-btn-primary',
+      onAccept: async () => {
+        const btn = document.getElementById(ctx + 'BtnRunDeploy');
+        const prevTxt = btn ? btn.textContent : '';
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = '⏳ Desplegando…';
+        }
+        try {
+          const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+          const res = await fetch('/_frame/studio/deploy-run', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-TOKEN': csrfMeta ? csrfMeta.content : ''
+            },
+            body: JSON.stringify({ include_config: includeConfig })
+          });
+          const data = await res.json();
+          renderStudioDeployResult(ctx, data);
+          if (data.success) {
+            showToast('🚀 Despliegue completado con éxito');
+            if (ctx === 'logs' && typeof loadLogsCatalog === 'function') loadLogsCatalog(true);
+            if (ctx === 'sessions' && typeof searchUserSessions === 'function') searchUserSessions();
+          } else {
+            showToast('❌ ' + (data.message || 'Error ejecutando deploy'));
+          }
+        } catch (e) {
+          showToast('❌ Error de red ejecutando deploy');
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = prevTxt || '🚀 2. Ejecutar frame deploy';
+          }
+        }
+      }
+    });
+  };
 </script>

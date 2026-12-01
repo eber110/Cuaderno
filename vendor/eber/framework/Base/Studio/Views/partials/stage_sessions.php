@@ -96,8 +96,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
       const btnLocal = document.getElementById('btnSessTargetLocal');
       const btnRemote = document.getElementById('btnSessTargetRemote');
+      const opsBox = document.getElementById('sessRemoteOpsBox');
       if (btnLocal) btnLocal.className = 'ts-btn ' + (sessState.target === 'local' ? 'ts-btn-primary' : 'ts-btn-secondary');
       if (btnRemote) btnRemote.className = 'ts-btn ' + (sessState.target === 'remote' ? 'ts-btn-primary' : 'ts-btn-secondary');
+      if (opsBox) opsBox.style.display = sessState.target === 'remote' ? 'flex' : 'none';
 
       const detailBox = document.getElementById('sessUserDetailBox');
       const emptyBox = document.getElementById('sessEmptyState');
@@ -122,6 +124,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const driverEl = document.getElementById('sessDriverBadge');
       const hintBox = document.getElementById('sessRemoteHintBox');
       const hintMsg = document.getElementById('sessRemoteHintMsg');
+      const opsBox = document.getElementById('sessRemoteOpsBox');
+      if (opsBox) opsBox.style.display = sessState.target === 'remote' ? 'flex' : 'none';
 
       const query = qEl ? qEl.value.trim() : '';
       const status = stEl ? stEl.value : 'all';
@@ -356,7 +360,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
             delBtn.type = 'button';
             delBtn.className = 'ts-btn ts-btn-secondary';
             delBtn.style.cssText = 'padding:6px 10px; font-size:0.75rem; background:rgba(239,68,68,0.16); color:#fca5a5; border:1px solid rgba(239,68,68,0.4);';
-            delBtn.textContent = '🗑️ Borrar token';
+            delBtn.textContent = '🗑️ Borrar sesión';
             delBtn.onclick = () => confirmDeleteToken(s);
 
             actions.appendChild(revokeBtn);
@@ -413,7 +417,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           delBtn.type = 'button';
           delBtn.className = 'ts-btn ts-btn-secondary';
           delBtn.style.cssText = 'padding:4px 8px; font-size:0.7rem; color:#fca5a5;';
-          delBtn.textContent = '🗑️ Borrar';
+          delBtn.textContent = '🗑️ Borrar sesión';
           delBtn.onclick = () => confirmDeleteToken(s);
           tdAction.appendChild(delBtn);
 
@@ -495,9 +499,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     function confirmDeleteToken(session) {
       openConfirmModal({
         icon: '🗑️',
-        title: 'Borrar registro de token',
-        message: 'Se eliminará el registro ' + session.sid_preview + ' de la base de datos y su archivo de sesión PHP. En modo estricto, esto fuerza el deslogueo inmediato.',
-        acceptText: 'Borrar token',
+        title: 'Borrar sesión',
+        message: 'Se eliminará únicamente esta sesión (' + session.sid_preview + ') de frame_user_sessions y su archivo de sesión PHP. No elimina la cuenta del usuario. En modo estricto, fuerza el deslogueo inmediato si estaba activa.',
+        acceptText: 'Borrar sesión',
         acceptClass: 'ts-btn-danger',
         onAccept: async () => {
           try {
