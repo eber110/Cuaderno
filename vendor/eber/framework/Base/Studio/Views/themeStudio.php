@@ -6819,44 +6819,39 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       saveWorkspaceState();
     }
 
-    function switchTab(tabId, btnEl) {
+    const DEDICATED_STAGE_TABS = ['charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config', 'logs', 'sessions', 'workflow'];
+    const SITE_THEME_TABS = ['themes', 'colors', 'dark', 'layout', 'wcag', 'gradients', 'json'];
+    let lastSiteThemeTabId = 'themes';
+
+    function activateSidebarTabDom(tabId, btnEl = null) {
       currentTabId = tabId || 'themes';
+      if (SITE_THEME_TABS.includes(currentTabId)) {
+        lastSiteThemeTabId = currentTabId;
+      }
       document.querySelectorAll('.ts-tab-btn').forEach(btn => btn.classList.remove('active'));
       document.querySelectorAll('.ts-tab-content').forEach(c => c.classList.remove('active'));
 
-      const resolvedBtn = btnEl || document.querySelector(`.ts-tab-btn[data-tab-id="${currentTabId}"]`) || (typeof event !== 'undefined' && event ? event.target : null);
+      const resolvedBtn = btnEl || document.querySelector(`.ts-tab-btn[data-tab-id="${currentTabId}"]`);
       if (resolvedBtn && resolvedBtn.classList) {
         resolvedBtn.classList.add('active');
       }
       const target = document.getElementById('tab-' + currentTabId);
       if (target) target.classList.add('active');
+    }
+
+    function switchTab(tabId, btnEl) {
+      activateSidebarTabDom(tabId || 'themes', btnEl);
 
       if (currentTabId === 'json') {
         updateJsonViewer();
-        if (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions' || currentStageMode === 'workflow') {
-          setStageMode('site');
-        }
-      } else if (currentTabId === 'charts') {
-        setStageMode('charts');
-      } else if (currentTabId === 'inputs') {
-        setStageMode('inputs');
-      } else if (currentTabId === 'icons') {
-        setStageMode('icons');
-      } else if (currentTabId === 'fonts') {
-        setStageMode('fonts');
-      } else if (currentTabId === 'jsmodules') {
-        setStageMode('jsmodules');
-      } else if (currentTabId === 'config') {
-        setStageMode('config');
-      } else if (currentTabId === 'logs') {
-        setStageMode('logs');
-      } else if (currentTabId === 'sessions') {
-        setStageMode('sessions');
-      } else if (currentTabId === 'workflow') {
-        setStageMode('workflow');
-      } else if (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions' || currentStageMode === 'workflow') {
+      }
+
+      if (DEDICATED_STAGE_TABS.includes(currentTabId)) {
+        setStageMode(currentTabId);
+      } else if (currentStageMode !== 'site') {
         setStageMode('site');
       }
+
       if (typeof syncTopbarForContext === 'function') {
         syncTopbarForContext(currentTabId, currentStageMode);
       }
@@ -7991,14 +7986,15 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (sessionsStatus) sessionsStatus.style.display = currentStageMode === 'sessions' ? 'flex' : 'none';
       if (workflowStatus) workflowStatus.style.display = currentStageMode === 'workflow' ? 'flex' : 'none';
 
-      if (isToolStage && currentTabId !== currentStageMode) {
-        currentTabId = currentStageMode;
-        document.querySelectorAll('.ts-tab-btn').forEach(btn => btn.classList.remove('active'));
-        document.querySelectorAll('.ts-tab-content').forEach(c => c.classList.remove('active'));
-        const sideBtn = document.querySelector(`.ts-tab-btn[data-tab-id="${currentStageMode}"]`);
-        if (sideBtn) sideBtn.classList.add('active');
-        const sideTab = document.getElementById('tab-' + currentStageMode);
-        if (sideTab) sideTab.classList.add('active');
+      if (DEDICATED_STAGE_TABS.includes(currentStageMode)) {
+        if (currentTabId !== currentStageMode) {
+          activateSidebarTabDom(currentStageMode);
+        }
+      } else if (currentStageMode === 'site' && !SITE_THEME_TABS.includes(currentTabId)) {
+        activateSidebarTabDom(lastSiteThemeTabId || 'themes');
+        if (currentTabId === 'json') {
+          updateJsonViewer();
+        }
       }
 
       document.body.classList.toggle('is-touch-simulated', currentStageMode === 'inputs' && !!inputSandboxTouchSim);
