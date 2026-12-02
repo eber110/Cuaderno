@@ -300,6 +300,444 @@ class SafeHttpClient
   }
 
   /**
+   * Resuelve la ruta al archivo CA bundle (certificados raíz) si está disponible.
+   *
+   * @param string|null $basePath Ruta raíz opcional del proyecto.
+   * @return string|null Ruta al archivo cacert.pem o null si no se encontró.
+   */
+  public static function resolveCaBundle(?string $basePath = null): ?string
+  {
+    if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
+      $path = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
+      if (is_string($path) && $path !== '' && is_file($path)) {
+        return $path;
+      }
+    }
+
+    $candidates = [];
+    if ($basePath !== null && $basePath !== '') {
+      $root = rtrim(str_replace('\\', '/', $basePath), '/');
+      $candidates[] = $root . '/vendor/composer/ca-bundle/res/cacert.pem';
+    }
+    $candidates[] = str_replace('\\', '/', dirname(__DIR__, 3)) . '/vendor/composer/ca-bundle/res/cacert.pem';
+    if (defined('ROOT_PATH')) {
+      $candidates[] = rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/') . '/vendor/composer/ca-bundle/res/cacert.pem';
+    }
+
+    foreach (array_unique($candidates) as $cand) {
+      if (is_file($cand)) {
+        return $cand;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Realiza una petición HTTP/HTTPS segura (GET/POST/PUT/PATCH/DELETE) con validación SSRF/DNS pinning,
+   * protección contra cabeceras plegadas (obs-fold), límite de tamaño y soporte JSON/multipart/streaming.
+   *
+   * @param string $method Método HTTP: GET, POST, PUT, PATCH o DELETE.
+   * @param string $url URL de destino.
+   * @param array $options Opciones:
+   *   - headers: array<int|string, string>
+   *   - body: string|array|null
+   *   - json: mixed
+   *   - multipart: array<string, mixed>
+   *   - timeout: int (default: 30)
+   *   - connectTimeout: int (default: 10)
+   *   - maxBytes: int (default: 10485760, o 268435456 si se usa sink)
+   *   - userAgent: string
+   *   - requireHttps: bool (default: false)
+   *   - allowedDomains: array<int, string>
+   *   - allowedPorts: array<int, int>
+   *   - allowPrivateHosts: bool (default: false)
+   *   - allowInsecureSsl: bool (default: false)
+   *   - caBundle: string|null
+   *   - basePath: string|null
+   *   - sink: string|null (ruta de archivo destino para streaming)
+   * @return array{success: bool, httpCode: int, contentType: string, headers: array<string, string>, body: string, bytes: int, error: string|null, status: int}
+   */
+  public static function request(string $method, string $url, array $options = []): array
+  {
+    $normalizedMethod = strtoupper(trim($method));
+    if (!in_array($normalizedMethod, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+      return [
+        'success' => false,
+        'httpCode' => 0,
+        'contentType' => '',
+        'headers' => [],
+        'body' => '',
+        'bytes' => 0,
+        'error' => "Método HTTP no soportado: {$normalizedMethod}",
+        'status' => 400,
+      ];
+    }
+
+    if (!function_exists('curl_init')) {
+      return [
+        'success' => false,
+        'httpCode' => 0,
+        'contentType' => '',
+        'headers' => [],
+        'body' => '',
+        'bytes' => 0,
+        'error' => 'La extensión cURL de PHP es requerida para realizar peticiones HTTP.',
+        'status' => 500,
+      ];
+    }
+
+    $requireHttps = (bool)($options['requireHttps'] ?? false);
+    $allowPrivateHosts = (bool)($options['allowPrivateHosts'] ?? false);
+    $allowInsecureSsl = (bool)($options['allowInsecureSsl'] ?? false);
+    $allowedDomains = (array)($options['allowedDomains'] ?? []);
+    $hasExplicitPorts = array_key_exists('allowedPorts', $options);
+    $allowedPorts = $hasExplicitPorts
+      ? array_map('intval', (array)$options['allowedPorts'])
+      : ($requireHttps ? [443] : [80, 443]);
+    $timeout = max(1, (int)($options['timeout'] ?? 30));
+    $connectTimeout = max(1, (int)($options['connectTimeout'] ?? 10));
+    $sinkPath = isset($options['sink']) && is_string($options['sink']) && $options['sink'] !== ''
+      ? $options['sink']
+      : null;
+    $defaultMaxBytes = $sinkPath !== null ? 268435456 : 10485760;
+    $maxBytes = max(1024, (int)($options['maxBytes'] ?? $defaultMaxBytes));
+    $userAgent = (string)($options['userAgent'] ?? 'EberFrame-SafeClient/1.0');
+    $basePath = isset($options['basePath']) && is_string($options['basePath']) ? $options['basePath'] : null;
+    $caBundle = isset($options['caBundle']) && is_string($options['caBundle']) && $options['caBundle'] !== ''
+      ? $options['caBundle']
+      : self::resolveCaBundle($basePath);
+
+    $resolveEntries = null;
+    if (!$allowPrivateHosts) {
+      $validation = self::validateUrlAndResolve($url, $allowedDomains, $allowedPorts, $requireHttps);
+      if (empty($validation['ok'])) {
+        return [
+          'success' => false,
+          'httpCode' => 0,
+          'contentType' => '',
+          'headers' => [],
+          'body' => '',
+          'bytes' => 0,
+          'error' => (string)($validation['error'] ?? 'URL rechazada'),
+          'status' => (int)($validation['status'] ?? 403),
+        ];
+      }
+      $targetUrl = (string)$validation['url'];
+      $resolveEntries = $validation['resolve'] ?? null;
+    } else {
+      $targetUrl = self::normalizeUrl($url, $requireHttps);
+      if ($targetUrl === null) {
+        return [
+          'success' => false,
+          'httpCode' => 0,
+          'contentType' => '',
+          'headers' => [],
+          'body' => '',
+          'bytes' => 0,
+          'error' => 'URL o esquema no permitido',
+          'status' => 400,
+        ];
+      }
+
+      $parsed = parse_url($targetUrl);
+      $scheme = strtolower((string)($parsed['scheme'] ?? ''));
+      $host = strtolower(trim((string)($parsed['host'] ?? ''), '[]'));
+      $port = isset($parsed['port']) ? (int)$parsed['port'] : ($scheme === 'https' ? 443 : 80);
+
+      if ($hasExplicitPorts && !in_array($port, $allowedPorts, true)) {
+        return [
+          'success' => false,
+          'httpCode' => 0,
+          'contentType' => '',
+          'headers' => [],
+          'body' => '',
+          'bytes' => 0,
+          'error' => 'Puerto destino no permitido',
+          'status' => 403,
+        ];
+      }
+
+      if (!empty($allowedDomains)) {
+        $domainAllowed = false;
+        foreach ($allowedDomains as $domain) {
+          $d = strtolower(trim((string)$domain));
+          if ($d !== '' && ($host === $d || str_ends_with($host, '.' . $d))) {
+            $domainAllowed = true;
+            break;
+          }
+        }
+        if (!$domainAllowed) {
+          return [
+            'success' => false,
+            'httpCode' => 0,
+            'contentType' => '',
+            'headers' => [],
+            'body' => '',
+            'bytes' => 0,
+            'error' => 'Dominio no permitido',
+            'status' => 403,
+          ];
+        }
+      }
+    }
+
+    $headerMap = [];
+    foreach ((array)($options['headers'] ?? []) as $hKey => $hVal) {
+      if (is_int($hKey)) {
+        $line = str_replace(["\r", "\n", "\0"], '', (string)$hVal);
+        if (str_contains($line, ':')) {
+          [$name, $val] = explode(':', $line, 2);
+          $cleanName = trim($name);
+          if ($cleanName !== '') {
+            $headerMap[strtolower($cleanName)] = $cleanName . ': ' . trim($val);
+          }
+        }
+      } else {
+        $cleanName = trim(str_replace(["\r", "\n", "\0"], '', (string)$hKey));
+        $cleanVal = trim(str_replace(["\r", "\n", "\0"], '', (string)$hVal));
+        if ($cleanName !== '') {
+          $headerMap[strtolower($cleanName)] = $cleanName . ': ' . $cleanVal;
+        }
+      }
+    }
+
+    $postFields = null;
+    if (array_key_exists('multipart', $options) && is_array($options['multipart'])) {
+      $postFields = $options['multipart'];
+      unset($headerMap['content-type']);
+    } elseif (array_key_exists('json', $options) && $options['json'] !== null) {
+      $encoded = json_encode($options['json'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+      if ($encoded === false) {
+        return [
+          'success' => false,
+          'httpCode' => 0,
+          'contentType' => '',
+          'headers' => [],
+          'body' => '',
+          'bytes' => 0,
+          'error' => 'No se pudo serializar el payload JSON',
+          'status' => 400,
+        ];
+      }
+      $postFields = $encoded;
+      if (!isset($headerMap['content-type'])) {
+        $headerMap['content-type'] = 'Content-Type: application/json';
+      }
+    } elseif (array_key_exists('body', $options) && $options['body'] !== null) {
+      if (is_array($options['body'])) {
+        $postFields = http_build_query($options['body']);
+        if (!isset($headerMap['content-type'])) {
+          $headerMap['content-type'] = 'Content-Type: application/x-www-form-urlencoded';
+        }
+      } else {
+        $postFields = (string)$options['body'];
+      }
+    }
+
+    $sinkFp = null;
+    if ($sinkPath !== null) {
+      $sinkDir = dirname($sinkPath);
+      if (!is_dir($sinkDir)) {
+        @mkdir($sinkDir, 0755, true);
+      }
+      $sinkFp = @fopen($sinkPath, 'wb');
+      if ($sinkFp === false) {
+        return [
+          'success' => false,
+          'httpCode' => 0,
+          'contentType' => '',
+          'headers' => [],
+          'body' => '',
+          'bytes' => 0,
+          'error' => 'No se pudo abrir el archivo destino para streaming',
+          'status' => 500,
+        ];
+      }
+    }
+
+    $body = '';
+    $writtenBytes = 0;
+    $sizeExceeded = false;
+    $headerAborted = false;
+    $capturedHeaders = [];
+    $allowedProtoMask = $requireHttps ? CURLPROTO_HTTPS : (CURLPROTO_HTTP | CURLPROTO_HTTPS);
+
+    $ch = curl_init();
+    curl_setopt($ch, CURLOPT_URL, $targetUrl);
+    if (!empty($resolveEntries)) {
+      curl_setopt($ch, CURLOPT_RESOLVE, $resolveEntries);
+    }
+    curl_setopt($ch, CURLOPT_PROTOCOLS, $allowedProtoMask);
+    curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, $allowedProtoMask);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $connectTimeout);
+    curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+    curl_setopt($ch, CURLOPT_USERAGENT, $userAgent);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+    curl_setopt($ch, CURLOPT_HEADERFUNCTION, self::createHeaderGuard(128, 8192, 32768, $capturedHeaders, $headerAborted));
+
+    if ($normalizedMethod === 'GET') {
+      curl_setopt($ch, CURLOPT_HTTPGET, true);
+    } elseif ($normalizedMethod === 'POST') {
+      curl_setopt($ch, CURLOPT_POST, true);
+      curl_setopt($ch, CURLOPT_POSTFIELDS, $postFields ?? '');
+    } else {
+      curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $normalizedMethod);
+      if ($postFields !== null) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $postFields);
+      }
+    }
+
+    if (!empty($headerMap)) {
+      curl_setopt($ch, CURLOPT_HTTPHEADER, array_values($headerMap));
+    }
+
+    if ($allowInsecureSsl) {
+      curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+      curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+    } else {
+      curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+      curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+      if ($caBundle !== null && is_file($caBundle)) {
+        curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
+      }
+    }
+
+    if ($sinkFp !== null) {
+      curl_setopt($ch, CURLOPT_WRITEFUNCTION, static function ($curlHandle, string $chunk) use ($sinkFp, &$body, &$writtenBytes, &$sizeExceeded, $maxBytes): int {
+        $len = strlen($chunk);
+        $codeNow = (int)curl_getinfo($curlHandle, CURLINFO_HTTP_CODE);
+        if ($codeNow >= 200 && $codeNow < 300) {
+          if ($writtenBytes + $len > $maxBytes) {
+            $sizeExceeded = true;
+            return 0;
+          }
+          $w = fwrite($sinkFp, $chunk);
+          if ($w !== $len) {
+            return 0;
+          }
+          $writtenBytes += $len;
+          return $len;
+        }
+
+        if (strlen($body) < 65536) {
+          $body .= substr($chunk, 0, 65536 - strlen($body));
+        }
+        return $len;
+      });
+    } else {
+      curl_setopt($ch, CURLOPT_WRITEFUNCTION, static function ($curlHandle, string $chunk) use (&$body, &$sizeExceeded, $maxBytes): int {
+        $len = strlen($chunk);
+        if (strlen($body) + $len > $maxBytes) {
+          $sizeExceeded = true;
+          return 0;
+        }
+        $body .= $chunk;
+        return $len;
+      });
+    }
+
+    curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $contentType = (string)(curl_getinfo($ch, CURLINFO_CONTENT_TYPE) ?: '');
+    $curlError = curl_error($ch);
+    curl_close($ch);
+
+    if ($sinkFp !== null) {
+      @fflush($sinkFp);
+      @fclose($sinkFp);
+    }
+
+    if ($headerAborted) {
+      if ($sinkPath !== null && is_file($sinkPath)) {
+        @unlink($sinkPath);
+      }
+      return [
+        'success' => false,
+        'httpCode' => $httpCode,
+        'contentType' => $contentType,
+        'headers' => $capturedHeaders,
+        'body' => '',
+        'bytes' => 0,
+        'error' => 'Cabeceras HTTP remotas inválidas o excesivas (posible obs-fold)',
+        'status' => 502,
+      ];
+    }
+
+    if ($sizeExceeded) {
+      if ($sinkPath !== null && is_file($sinkPath)) {
+        @unlink($sinkPath);
+      }
+      return [
+        'success' => false,
+        'httpCode' => $httpCode,
+        'contentType' => $contentType,
+        'headers' => $capturedHeaders,
+        'body' => '',
+        'bytes' => 0,
+        'error' => 'El recurso remoto excede el tamaño máximo permitido',
+        'status' => 413,
+      ];
+    }
+
+    if ($curlError !== '' || $httpCode < 200 || $httpCode >= 300) {
+      if ($sinkPath !== null && is_file($sinkPath)) {
+        @unlink($sinkPath);
+      }
+      return [
+        'success' => false,
+        'httpCode' => $httpCode,
+        'contentType' => $contentType,
+        'headers' => $capturedHeaders,
+        'body' => $body,
+        'bytes' => 0,
+        'error' => $curlError !== '' ? $curlError : "El servidor respondió con código HTTP {$httpCode}",
+        'status' => $httpCode >= 400 ? $httpCode : ($curlError !== '' ? 0 : 502),
+      ];
+    }
+
+    return [
+      'success' => true,
+      'httpCode' => $httpCode,
+      'contentType' => $contentType,
+      'headers' => $capturedHeaders,
+      'body' => $body,
+      'bytes' => $sinkPath !== null ? $writtenBytes : strlen($body),
+      'error' => null,
+      'status' => $httpCode,
+    ];
+  }
+
+  /**
+   * Envía una petición POST con cuerpo JSON serializado de forma segura.
+   *
+   * @param string $url URL destino.
+   * @param array $payload Datos a codificar en JSON.
+   * @param array $options Opciones adicionales compatibles con SafeHttpClient::request().
+   * @return array{success: bool, httpCode: int, contentType: string, headers: array<string, string>, body: string, bytes: int, error: string|null, status: int}
+   */
+  public static function postJson(string $url, array $payload, array $options = []): array
+  {
+    $options['json'] = $payload;
+    return self::request('POST', $url, $options);
+  }
+
+  /**
+   * Envía una petición POST multipart/form-data de forma segura (archivos CURLFile y campos).
+   *
+   * @param string $url URL destino.
+   * @param array $fields Campos multipart (incluyendo instancias de \CURLFile).
+   * @param array $options Opciones adicionales compatibles con SafeHttpClient::request().
+   * @return array{success: bool, httpCode: int, contentType: string, headers: array<string, string>, body: string, bytes: int, error: string|null, status: int}
+   */
+  public static function postMultipart(string $url, array $fields, array $options = []): array
+  {
+    $options['multipart'] = $fields;
+    return self::request('POST', $url, $options);
+  }
+
+  /**
    * Realiza una petición GET segura con DNS pinning (CURLOPT_RESOLVE), TLS estricto,
    * normalización de esquema/redirecciones y protección contra cabeceras plegadas (CVE-2026-128064 / CVE-2026-127960).
    *
@@ -352,11 +790,9 @@ class SafeHttpClient
       curl_setopt($ch, CURLOPT_MAXFILESIZE, $maxBytes);
     }
 
-    if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
-      $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
-      if ($caBundle && file_exists($caBundle)) {
-        curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
-      }
+    $caBundle = self::resolveCaBundle(isset($options['basePath']) ? (string)$options['basePath'] : null);
+    if ($caBundle !== null && is_file($caBundle)) {
+      curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
     }
 
     curl_setopt($ch, CURLOPT_WRITEFUNCTION, static function ($curlHandle, string $chunk) use (&$body, &$sizeExceeded, $maxBytes): int {
@@ -494,11 +930,9 @@ class SafeHttpClient
       } else {
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-        if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
-          $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
-          if ($caBundle && file_exists($caBundle)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
-          }
+        $caBundle = self::resolveCaBundle(isset($options['basePath']) ? (string)$options['basePath'] : null);
+        if ($caBundle !== null && is_file($caBundle)) {
+          curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
         }
       }
 

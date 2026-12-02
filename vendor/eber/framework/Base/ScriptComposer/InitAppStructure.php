@@ -95,6 +95,9 @@ class InitAppStructure
     if (file_exists($this->basePath . '/vendor/autoload.php')) {
       require_once $this->basePath . '/vendor/autoload.php';
     }
+    if (!class_exists(\Base\Module\EnvModule::class) && is_file(__DIR__ . '/../Module/EnvModule.php')) {
+      require_once __DIR__ . '/../Module/EnvModule.php';
+    }
 
     // Detectar si estamos en el repositorio del framework mismo
     $composerJsonPath = $this->basePath . '/composer.json';
@@ -651,122 +654,78 @@ class InitAppStructure
       }
     }
 
-    // Si no es el repositorio del framework, asegurar que SEED y DEPLOY_TOKEN estén generados
+    // Si no es el repositorio del framework, asegurar que SEED, DEPLOY_TOKEN y variables base estén sincronizados vía EnvModule
     if (!$this->isFrameworkRepo && file_exists($envPath)) {
-      $envContent = (string)file_get_contents($envPath);
-      $modified = false;
+      if (!class_exists(\Base\Module\EnvModule::class) && is_file(__DIR__ . '/../Module/EnvModule.php')) {
+        require_once __DIR__ . '/../Module/EnvModule.php';
+      }
 
-      // 1. Generar SEED si está vacía
-      if (preg_match('/^SEED\s*=\s*["\']?["\']?\s*$/m', $envContent)) {
-        $seed = bin2hex(random_bytes(32));
-        $envContent = preg_replace('/^SEED\s*=\s*["\']?["\']?\s*$/m', 'SEED="' . $seed . '"', $envContent);
-        $modified = true;
+      $envVars = \Base\Module\EnvModule::read($envPath);
+      $envUpdates = [];
+
+      // 1. Generar SEED si está vacía o no existe
+      if (trim((string)($envVars['SEED'] ?? '')) === '') {
+        $envUpdates['SEED'] = bin2hex(random_bytes(32));
         echo "🔑 Semilla de seguridad (SEED) generada automáticamente en .env\n";
       }
 
       // 2. Generar DEPLOY_TOKEN si no existe o está vacío
-      if (!str_contains($envContent, 'DEPLOY_TOKEN')) {
-        $deployToken = bin2hex(random_bytes(16));
-        $envContent .= "\n# ==================== DEPLOYMENT ====================\nDEPLOY_URL=\"\"\nDEPLOY_TOKEN=\"{$deployToken}\"\n";
-        $modified = true;
-        echo "🚀 Clave de despliegue (DEPLOY_TOKEN) generada automáticamente en .env\n";
-      } elseif (preg_match('/^DEPLOY_TOKEN\s*=\s*["\']?["\']?\s*$/m', $envContent)) {
-        $deployToken = bin2hex(random_bytes(16));
-        $envContent = preg_replace('/^DEPLOY_TOKEN\s*=\s*["\']?["\']?\s*$/m', 'DEPLOY_TOKEN="' . $deployToken . '"', $envContent);
-        $modified = true;
+      if (!array_key_exists('DEPLOY_TOKEN', $envVars) || trim((string)$envVars['DEPLOY_TOKEN']) === '') {
+        if (!array_key_exists('DEPLOY_URL', $envVars)) {
+          $envUpdates['DEPLOY_URL'] = '';
+        }
+        $envUpdates['DEPLOY_TOKEN'] = bin2hex(random_bytes(16));
         echo "🚀 Clave de despliegue (DEPLOY_TOKEN) generada automáticamente en .env\n";
       }
 
       // 3. Agregar bloque de configuración de idioma (i18n) si no existe en un proyecto actual
-      if (!str_contains($envContent, 'APP_MULTILANG')) {
-        $i18nBlock = <<<'ENV'
-
-
-# ==================== IDIOMA (i18n) ====================
-# Activar detección automática de idioma, selector y SEO multiidioma (true / false)
-APP_MULTILANG=false
-
-# Idioma principal por defecto (único idioma si APP_MULTILANG=false)
-APP_LOCALE="es"
-
-# Idioma de respaldo (fallback) para claves faltantes
-APP_FALLBACK_LOCALE="es"
-
-# Idiomas habilitados separados por coma (solo se usa si APP_MULTILANG=true)
-APP_LOCALES="es,en"
-ENV;
-        if (preg_match('/^DEFAULT_THEME\s*=\s*[^\r\n]+/m', $envContent)) {
-          $envContent = (string)preg_replace(
-            '/^(DEFAULT_THEME\s*=\s*[^\r\n]+)/m',
-            '$1' . $i18nBlock,
-            $envContent,
-            1
-          );
-        } else {
-          $envContent = rtrim($envContent) . $i18nBlock . "\n";
+      if (!array_key_exists('APP_MULTILANG', $envVars)) {
+        $envUpdates['APP_MULTILANG'] = false;
+        if (!array_key_exists('APP_LOCALE', $envVars)) {
+          $envUpdates['APP_LOCALE'] = 'es';
         }
-        $modified = true;
+        if (!array_key_exists('APP_FALLBACK_LOCALE', $envVars)) {
+          $envUpdates['APP_FALLBACK_LOCALE'] = 'es';
+        }
+        if (!array_key_exists('APP_LOCALES', $envVars)) {
+          $envUpdates['APP_LOCALES'] = 'es,en';
+        }
         echo "🌐 Configuración de idioma (APP_MULTILANG, APP_LOCALE, APP_FALLBACK_LOCALE, APP_LOCALES) añadida a .env\n";
       }
 
       // 4. Sincronizar CSS_INLINE si falta en .env
-      if (!str_contains($envContent, 'CSS_INLINE')) {
-        $cssInlineBlock = "\n\n# Inyección directa de CSS en <head> (inline <style>) en lugar de <link> externo (true / false)\nCSS_INLINE=\"false\"";
-        if (preg_match('/^USE_CACHE\s*=\s*[^\r\n]+/m', $envContent)) {
-          $envContent = (string)preg_replace(
-            '/^(USE_CACHE\s*=\s*[^\r\n]+)/m',
-            '$1' . $cssInlineBlock,
-            $envContent,
-            1
-          );
-        } else {
-          $envContent = rtrim($envContent) . $cssInlineBlock . "\n";
-        }
-        $modified = true;
+      if (!array_key_exists('CSS_INLINE', $envVars)) {
+        $envUpdates['CSS_INLINE'] = 'false';
         echo "🎨 Variable CSS_INLINE añadida a .env\n";
       }
 
       // 5. Sincronizar MAXMIND_LICENSE_KEY si falta en .env
-      if (!str_contains($envContent, 'MAXMIND_LICENSE_KEY')) {
-        $maxmindBlock = "\n\n# License Key para descargar actualizaciones de MaxMind GeoLite2\nMAXMIND_LICENSE_KEY=\"\"";
-        if (preg_match('/^GEO_REQUEST_TIMEOUT\s*=\s*[^\r\n]+/m', $envContent)) {
-          $envContent = (string)preg_replace(
-            '/^(GEO_REQUEST_TIMEOUT\s*=\s*[^\r\n]+)/m',
-            '$1' . $maxmindBlock,
-            $envContent,
-            1
-          );
-        } else {
-          $envContent = rtrim($envContent) . $maxmindBlock . "\n";
-        }
-        $modified = true;
+      if (!array_key_exists('MAXMIND_LICENSE_KEY', $envVars)) {
+        $envUpdates['MAXMIND_LICENSE_KEY'] = '';
         echo "🌍 Variable MAXMIND_LICENSE_KEY añadida a .env\n";
       }
 
-      // 6. Sincronizar variables de hardening (ALLOWED_HOSTS, TRUSTED_PROXIES, DEPLOY_ENABLED) si faltan
-      if (!str_contains($envContent, 'TRUSTED_PROXIES') || !str_contains($envContent, 'ALLOWED_HOSTS')) {
-        $secAdd = '';
-        if (!str_contains($envContent, 'ALLOWED_HOSTS')) {
-          $secAdd .= "\n# Lista blanca de hosts válidos en producción (anti Host Header Poisoning)\nALLOWED_HOSTS=\"\"\n";
+      // 6. Sincronizar variables de hardening (ALLOWED_HOSTS, TRUSTED_PROXIES, DEPLOY_ENABLED, DEPLOY_ALLOWED_IPS) si faltan
+      if (!array_key_exists('ALLOWED_HOSTS', $envVars) || !array_key_exists('TRUSTED_PROXIES', $envVars)) {
+        if (!array_key_exists('ALLOWED_HOSTS', $envVars)) {
+          $envUpdates['ALLOWED_HOSTS'] = '';
         }
-        if (!str_contains($envContent, 'TRUSTED_PROXIES')) {
-          $secAdd .= "\n# IPs/CIDRs de proxies inversos o CDNs confiables (separados por coma)\nTRUSTED_PROXIES=\"\"\n";
+        if (!array_key_exists('TRUSTED_PROXIES', $envVars)) {
+          $envUpdates['TRUSTED_PROXIES'] = '';
         }
-        if ($secAdd !== '') {
-          $envContent = rtrim($envContent) . "\n" . $secAdd;
-          $modified = true;
-          echo "🛡️  Variables de proxy/host confiable sincronizadas en .env\n";
-        }
+        echo "🛡️  Variables de proxy/host confiable sincronizadas en .env\n";
       }
 
-      if (!str_contains($envContent, 'DEPLOY_ENABLED')) {
-        $envContent = rtrim($envContent) . "\n\n# Control de estado del receptor deploy.php en producción (\"true\" / \"false\")\nDEPLOY_ENABLED=\"false\"\nDEPLOY_ALLOWED_IPS=\"\"\n";
-        $modified = true;
+      if (!array_key_exists('DEPLOY_ENABLED', $envVars)) {
+        $envUpdates['DEPLOY_ENABLED'] = 'false';
+        if (!array_key_exists('DEPLOY_ALLOWED_IPS', $envVars)) {
+          $envUpdates['DEPLOY_ALLOWED_IPS'] = '';
+        }
         echo "🚀 Variables DEPLOY_ENABLED y DEPLOY_ALLOWED_IPS añadidas a .env\n";
       }
 
-      if ($modified) {
-        file_put_contents($envPath, $envContent);
+      if (!empty($envUpdates)) {
+        \Base\Module\EnvModule::write($envPath, $envUpdates);
       }
     }
   }
@@ -1474,11 +1433,12 @@ GITIGNORE;
     $token = bin2hex(random_bytes(16));
     $envPath = $this->basePath . '/.env';
     if (file_exists($envPath)) {
-      $envContent = (string)file_get_contents($envPath);
-      if (preg_match('/^DEPLOY_TOKEN\s*=\s*["\']?([^"\'\r\n]+)["\']?/m', $envContent, $m)) {
-        if (!empty($m[1])) {
-          $token = trim($m[1]);
-        }
+      if (!class_exists(\Base\Module\EnvModule::class) && is_file(__DIR__ . '/../Module/EnvModule.php')) {
+        require_once __DIR__ . '/../Module/EnvModule.php';
+      }
+      $envToken = trim((string)(\Base\Module\EnvModule::get($envPath, 'DEPLOY_TOKEN', '')));
+      if ($envToken !== '') {
+        $token = $envToken;
       }
     }
 

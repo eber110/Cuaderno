@@ -78,9 +78,20 @@ class NewProject
       exit(1);
     }
 
-    // Normalizar nombre: convertir a slug seguro (minúsculas, guiones)
-    $projectSlug = strtolower(preg_replace('/[^a-zA-Z0-9_\-\.]/', '-', trim($projectName)));
-    $composerPackageName = str_contains($projectSlug, '/') ? $projectSlug : "eber/{$projectSlug}";
+    // Normalizar nombre: convertir a slug seguro (minúsculas, guiones) vía TextModule::toSlug()
+    if (!class_exists(\Base\Module\TextModule::class)) {
+      require_once $this->frameworkPath . '/Base/Module/TextModule.php';
+    }
+    $rawProjectName = trim((string)$projectName);
+    if (str_contains($rawProjectName, '/')) {
+      [$vendorPart, $pkgPart] = explode('/', $rawProjectName, 2);
+      $vendorSlug = \Base\Module\TextModule::toSlug($vendorPart, false, '-', true) ?: 'eber';
+      $projectSlug = \Base\Module\TextModule::toSlug($pkgPart, false, '-', true) ?: 'proyecto';
+      $composerPackageName = "{$vendorSlug}/{$projectSlug}";
+    } else {
+      $projectSlug = \Base\Module\TextModule::toSlug($rawProjectName, false, '-', true) ?: 'proyecto';
+      $composerPackageName = "eber/{$projectSlug}";
+    }
 
     // 2. Solicitar directorio de destino
     $parentDir = dirname($this->frameworkPath);

@@ -8,15 +8,36 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 <div id="configSandboxView" style="display:none; flex-direction:column; flex:1; width:100%; align-self:stretch; min-height:0; overflow-y:auto; padding:22px; gap:18px; background:var(--ts-bg); border-radius:10px; border:1px solid var(--ts-border);">
   <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; background:var(--ts-surface); border:1px solid var(--ts-border); border-radius:12px; padding:16px 20px;">
     <div>
-      <h2 style="font-size:1.1rem; font-weight:700; color:#fff; margin-bottom:4px;">⚙️ Configuración de Entorno y Vault Cifrado</h2>
+      <h2 style="font-size:1.1rem; font-weight:700; color:var(--ts-text); margin-bottom:4px;">⚙️ Configuración de Entorno y Vault Cifrado</h2>
       <p id="cfgStageSubtitle" style="font-size:0.82rem; color:var(--ts-muted);">Editando perfil Local (.env). Las constantes críticas del núcleo y URLs dinámicas están protegidas automáticamente.</p>
     </div>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
       <button type="button" class="ts-btn ts-btn-secondary" onclick="testConfigDatabase()">🔌 Probar BD</button>
       <button type="button" class="ts-btn ts-btn-success" onclick="saveConfigProfile(false)">💾 Guardar Perfil</button>
-      <button type="button" class="ts-btn ts-btn-primary" onclick="compileProductionVault()">🔐 Compilar Vault</button>
+      <button type="button" class="ts-btn ts-btn-primary" data-wf-action="config-build" onclick="compileProductionVault()">🔐 Compilar Vault</button>
     </div>
   </div>
+
+  <!-- Tarjeta integrada: Flujo Guiado en 4 Etapas + Acciones 1-Click + Profiler -->
+  <section id="cfgWorkflowSection" style="background:var(--ts-surface); border:1px solid var(--ts-border); border-radius:12px; padding:14px 18px; display:flex; flex-direction:column; gap:12px;">
+    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+      <div>
+        <h3 style="font-size:0.94rem; font-weight:700; color:var(--ts-text);">⚡ Estado del Pipeline de Despliegue y Profiler</h3>
+        <p style="font-size:0.75rem; color:var(--ts-muted);">Completa las 4 etapas en orden o ejecuta acciones 1-Click con validación guiada de requisitos.</p>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        <button type="button" class="wf-action-btn wf-btn-primary" data-wf-action="min" onclick="window.studioWorkflow && window.studioWorkflow.runAction('min')"><span>⚡ Compilar Assets (frame min)</span></button>
+        <button type="button" class="wf-action-btn" data-wf-action="theme-build" onclick="window.studioWorkflow && window.studioWorkflow.runAction('theme-build')"><span>🎨 Compilar Tema</span></button>
+        <button type="button" class="wf-action-btn" data-wf-action="routes-scan" onclick="window.studioWorkflow && window.studioWorkflow.runAction('routes-scan')"><span>🔍 Escanear Rutas</span></button>
+        <button type="button" class="wf-action-btn" data-wf-action="cache-clear" onclick="window.studioWorkflow && window.studioWorkflow.runAction('cache-clear')"><span>🧹 Limpiar Caché</span></button>
+        <button type="button" class="wf-action-btn" data-wf-action="package" onclick="window.studioWorkflow && window.studioWorkflow.runAction('package')"><span>📦 Empaquetar ZIP</span></button>
+        <button type="button" class="wf-action-btn wf-btn-deploy" data-wf-action="deploy" onclick="window.studioWorkflow && window.studioWorkflow.runAction('deploy')"><span>🚀 Desplegar a Producción</span></button>
+      </div>
+    </div>
+
+    <div id="cfgWorkflowMirrorStages" class="wf-stages-grid"></div>
+    <div id="cfgProfilerMirrorMetrics" class="wf-profiler-metrics"></div>
+  </section>
 
   <div id="cfgSectionsContainer" style="display:flex; flex-direction:column; gap:16px;"></div>
 </div>
@@ -257,6 +278,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (data.success) {
         if (data.status) __cfgState.status = data.status;
         renderConfigStatusBox();
+        if (window.studioWorkflow) window.studioWorkflow.refreshAll();
         showToast('✅ ' + data.message);
       } else {
         const firstErr = data.errors ? Object.entries(data.errors).map(([k, v]) => `${k}: ${v}`).join(' | ') : '';
@@ -271,7 +293,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     if (!__cfgState) return;
     try {
       const csrfMeta = document.querySelector('meta[name="csrf-token"]');
-      const res = await fetch('/_frame/studio/config-compile', {
+      const res = await fetch('/_frame/studio/api/actions/config-build', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -282,11 +304,22 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         })
       });
       const data = await res.json();
+      if (data.readiness && window.studioWorkflow) {
+        window.studioWorkflow.refreshStatus();
+      }
+      if (res.status === 422 && data.blocked) {
+        if (window.studioWorkflow) {
+          window.studioWorkflow.openPrerequisiteModal('config-build', data.missingSteps || [], data.message);
+        }
+        showToast('⚠️ ' + (data.message || 'Completa los pasos previos antes de compilar el Vault'), 'error');
+        return;
+      }
       if (data.success) {
         if (data.status) __cfgState.status = data.status;
         renderConfigStatusBox();
         const cfgOpsBox = document.getElementById('cfgRemoteOpsBox');
         if (cfgOpsBox) cfgOpsBox.style.display = 'flex';
+        if (window.studioWorkflow) window.studioWorkflow.refreshAll();
         showToast(`🔐 Compilado (${data.cipher}): ${data.envCount} vars + ${data.secretsCount} secretos cifrados.`);
       } else {
         showToast('❌ ' + (data.message || 'No se pudo compilar el Vault'));
@@ -318,6 +351,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         })
       });
       const data = await res.json();
+      if (window.studioWorkflow) window.studioWorkflow.refreshProfiler();
       showToast((data.success ? '✅ ' : '❌ ') + data.message);
     } catch (e) {
       showToast('❌ Error probando conexión BD');
@@ -390,6 +424,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           });
           const data = await res.json();
           renderStudioDeployResult(ctx, data);
+          if (window.studioWorkflow) window.studioWorkflow.refreshStatus();
           if (data.success) {
             showToast('✅ deploy.php actualizado en producción');
             if (ctx === 'logs' && typeof loadLogsCatalog === 'function') loadLogsCatalog(true);
@@ -439,6 +474,14 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           });
           const data = await res.json();
           renderStudioDeployResult(ctx, data);
+          if (window.studioWorkflow) window.studioWorkflow.refreshStatus();
+          if (res.status === 422 && data.blocked) {
+            if (window.studioWorkflow) {
+              window.studioWorkflow.openPrerequisiteModal('deploy', data.missingSteps || [], data.message);
+            }
+            showToast('⚠️ ' + (data.message || 'Completa los pasos previos antes de desplegar'), 'error');
+            return;
+          }
           if (data.success) {
             showToast('🚀 Despliegue completado con éxito');
             if (ctx === 'logs' && typeof loadLogsCatalog === 'function') loadLogsCatalog(true);

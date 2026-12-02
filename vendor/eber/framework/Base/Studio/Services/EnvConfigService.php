@@ -2,6 +2,8 @@
 
 namespace Base\Studio\Services;
 
+use Base\Module\EnvModule;
+
 /**
  * Servicio de lectura, edición segura y pruebas de perfiles de configuración (.env y perfil producción local).
  */
@@ -22,41 +24,7 @@ class EnvConfigService
    */
   public static function readEnvFile(string $envPath): array
   {
-    if (!is_file($envPath)) {
-      return [];
-    }
-
-    $lines = @file($envPath, FILE_IGNORE_NEW_LINES) ?: [];
-    $vars = [];
-
-    foreach ($lines as $line) {
-      $trimmed = trim($line);
-      if ($trimmed === '' || str_starts_with($trimmed, '#')) {
-        continue;
-      }
-      $eqPos = strpos($trimmed, '=');
-      if ($eqPos === false) {
-        continue;
-      }
-      $key = trim(substr($trimmed, 0, $eqPos));
-      if ($key === '' || !preg_match('/^[A-Z0-9_]+$/i', $key)) {
-        continue;
-      }
-      $val = trim(substr($trimmed, $eqPos + 1));
-      if (strlen($val) >= 2) {
-        $first = $val[0];
-        $last = $val[strlen($val) - 1];
-        if (($first === '"' && $last === '"') || ($first === "'" && $last === "'")) {
-          $val = substr($val, 1, -1);
-          if ($first === '"') {
-            $val = str_replace(['\"', '\\\\'], ['"', '\\'], $val);
-          }
-        }
-      }
-      $vars[$key] = $val;
-    }
-
-    return $vars;
+    return EnvModule::read($envPath);
   }
 
   /**
@@ -64,65 +32,7 @@ class EnvConfigService
    */
   public static function writeEnvFile(string $envPath, array $values): bool
   {
-    $dir = dirname($envPath);
-    if (!is_dir($dir)) {
-      @mkdir($dir, 0755, true);
-    }
-
-    $existingLines = is_file($envPath)
-      ? (@file($envPath, FILE_IGNORE_NEW_LINES) ?: [])
-      : [];
-
-    $formatVal = static function (mixed $val): string {
-      if (is_bool($val)) {
-        return $val ? 'true' : 'false';
-      }
-      if (is_array($val)) {
-        $val = implode(',', $val);
-      }
-      $str = str_replace(["\r", "\n", "\0"], '', (string)$val);
-      $escaped = str_replace(['\\', '"'], ['\\\\', '\"'], $str);
-      return '"' . $escaped . '"';
-    };
-
-    $written = [];
-    $outLines = [];
-
-    foreach ($existingLines as $line) {
-      $trimmed = trim($line);
-      if ($trimmed === '' || str_starts_with($trimmed, '#') || !str_contains($trimmed, '=')) {
-        $outLines[] = $line;
-        continue;
-      }
-      $eqPos = strpos($trimmed, '=');
-      $key = trim(substr($trimmed, 0, $eqPos));
-      if (array_key_exists($key, $values)) {
-        $outLines[] = $key . '=' . $formatVal($values[$key]);
-        $written[$key] = true;
-      } else {
-        $outLines[] = $line;
-      }
-    }
-
-    $pending = [];
-    foreach ($values as $key => $val) {
-      if (!isset($written[$key])) {
-        $pending[] = $key . '=' . $formatVal($val);
-      }
-    }
-
-    if (!empty($pending)) {
-      if (!empty($outLines) && end($outLines) !== '') {
-        $outLines[] = '';
-      }
-      $outLines[] = '# ==================== CONFIGURADO EN FRAME STUDIO ====================';
-      foreach ($pending as $pLine) {
-        $outLines[] = $pLine;
-      }
-    }
-
-    $finalContent = implode("\n", $outLines) . "\n";
-    return @file_put_contents($envPath, $finalContent, LOCK_EX) !== false;
+    return EnvModule::write($envPath, $values, '# ==================== CONFIGURADO EN FRAME STUDIO ====================');
   }
 
   /**

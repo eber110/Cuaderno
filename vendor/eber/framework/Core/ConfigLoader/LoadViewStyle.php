@@ -2,8 +2,22 @@
 
 namespace Core\ConfigLoader;
 
+use Base\Module\Security\ConfigVault;
+use Base\Module\SecurityModule;
+
+/**
+ * Cargador y optimizador de hojas de estilo, fuentes, scripts y librerías en vistas.
+ *
+ * En producción aprovecha el manifiesto precompilado `Cache/assets-manifest.php` (cacheado por OPcache)
+ * para evitar escaneos `scandir()`, lecturas de `composer.json` y parsing de módulos ES por petición.
+ */
 class LoadViewStyle
 {
+  /**
+   * Ruta relativa del manifiesto de assets precalculado para OPcache.
+   */
+  public const ASSETS_MANIFEST_REL = 'Cache/assets-manifest.php';
+
   /**
    * Estado forzado de inyección inline para CSS (true/false) o null si debe resolverse por entorno.
    */
@@ -11,8 +25,24 @@ class LoadViewStyle
 
   /**
    * Caché en memoria para almacenar el contenido de archivos CSS y evitar lecturas repetidas de disco.
+   *
+   * @var array<string, string>
    */
   private static array $cssCache = [];
+
+  /**
+   * Caché estática por ruta raíz para determinar si corresponde al repositorio 'eber/framework'.
+   *
+   * @var array<string, bool>
+   */
+  private static array $frameworkRepoCache = [];
+
+  /**
+   * Caché estática por ruta raíz del manifiesto cargado desde Cache/assets-manifest.php.
+   *
+   * @var array<string, array<string, mixed>|false>
+   */
+  private static array $manifestCache = [];
 
   /**
    * Define o anula el comportamiento de inyección inline de CSS para la petición actual.
@@ -47,16 +77,392 @@ class LoadViewStyle
   }
 
   /**
+   * Determina de forma estática y cacheada si una ruta corresponde al repositorio 'eber/framework'.
+   *
+   * @param string|null $rootPath Ruta raíz opcional (por defecto ROOT_PATH).
+   * @return bool
+   */
+  public static function isFrameworkRepoStatic(?string $rootPath = null): bool
+  {
+    $root = $rootPath !== null
+      ? rtrim(str_replace('\\', '/', $rootPath), '/')
+      : (defined('ROOT_PATH') ? rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/') : '');
+
+    if ($root === '') {
+      return false;
+    }
+
+    if (isset(self::$frameworkRepoCache[$root])) {
+      return self::$frameworkRepoCache[$root];
+    }
+
+    $composerPath = $root . '/composer.json';
+    if (!is_file($composerPath)) {
+      return self::$frameworkRepoCache[$root] = false;
+    }
+
+    $data = json_decode((string)@file_get_contents($composerPath), true);
+    return self::$frameworkRepoCache[$root] = is_array($data) && (($data['name'] ?? '') === 'eber/framework');
+  }
+
+  /**
+   * Reinicia las cachés estáticas internas (útil en testing).
+   */
+  public static function resetCaches(): void
+  {
+    self::$frameworkRepoCache = [];
+    self::$manifestCache = [];
+    self::$cssCache = [];
+  }
+
+  /**
    * Determina si ROOT_PATH corresponde al repositorio del framework ('eber/framework').
    */
   private function isFrameworkRepo(): bool
   {
-    $root = defined('ROOT_PATH') ? rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/') : '';
-    if ($root === '' || !is_file($root . '/composer.json')) {
-      return false;
+    return self::isFrameworkRepoStatic();
+  }
+
+  /**
+   * Obtiene el manifiesto `Cache/assets-manifest.php` si existe, es válido y el entorno está en producción.
+   *
+   * @return array<string, mixed>|null
+   */
+  public function getAssetsManifest(): ?array
+  {
+    $isProduction = class_exists(SecurityModule::class)
+      ? SecurityModule::isProduction()
+      : (defined('ENVIRONMENT') && ENVIRONMENT === 'production');
+
+    $useCache = !defined('USE_CACHE') || USE_CACHE;
+    if (!$isProduction || !$useCache) {
+      return null;
     }
-    $data = json_decode((string)@file_get_contents($root . '/composer.json'), true);
-    return is_array($data) && (($data['name'] ?? '') === 'eber/framework');
+
+    $root = defined('ROOT_PATH') ? rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/') : '';
+    if ($root === '') {
+      return null;
+    }
+
+    if (array_key_exists($root, self::$manifestCache)) {
+      return self::$manifestCache[$root] === false ? null : self::$manifestCache[$root];
+    }
+
+    $manifestFile = $root . '/' . self::ASSETS_MANIFEST_REL;
+    if (!is_file($manifestFile)) {
+      self::$manifestCache[$root] = false;
+      return null;
+    }
+
+    $loaded = require $manifestFile;
+    if (!is_array($loaded) || ($loaded['version'] ?? 0) !== 1) {
+      self::$manifestCache[$root] = false;
+      return null;
+    }
+
+    if (isset($loaded['is_framework_repo'])) {
+      self::$frameworkRepoCache[$root] = (bool)$loaded['is_framework_repo'];
+    }
+
+    self::$manifestCache[$root] = $loaded;
+    return $loaded;
+  }
+
+  /**
+   * Genera y escribe `Cache/assets-manifest.php` con metadatos precalculados de CSS, JS,
+   * fuentes y librerías para proyectos derivados (respeta la guardia de `eber/framework`).
+   *
+   * @param string|null $basePath Ruta raíz del proyecto derivado.
+   * @return array{written: bool, path: ?string, reason?: string, manifest?: array<string, mixed>}
+   */
+  public static function generateAssetsManifest(?string $basePath = null): array
+  {
+    $root = $basePath !== null
+      ? rtrim(str_replace('\\', '/', $basePath), '/')
+      : (defined('ROOT_PATH') ? rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/') : str_replace('\\', '/', (string)getcwd()));
+
+    if ($root === '' || self::isFrameworkRepoStatic($root)) {
+      return ['written' => false, 'path' => null, 'reason' => 'framework_repo'];
+    }
+
+    $instance = new self();
+    $manifest = [
+      'version' => 1,
+      'generated_at' => time(),
+      'is_framework_repo' => false,
+      'min_css' => self::scanAssetFilesMeta($root . '/App/Public/Min/Css', 'css'),
+      'min_js' => self::scanAssetFilesMeta($root . '/App/Public/Min/Js', 'js'),
+      'js_load' => self::scanAssetFilesMeta($root . '/App/Rsc/JsLoad', 'js'),
+      'fonts' => self::buildFontsManifest($root, $instance),
+      'js_config' => self::buildJsConfigManifest($root),
+      'libraries_config' => self::buildLibrariesConfigManifest($root),
+      'libraries' => self::buildLibrariesManifest($root, $instance),
+    ];
+
+    $manifestPath = $root . '/' . self::ASSETS_MANIFEST_REL;
+    $cacheDir = dirname($manifestPath);
+    if (!is_dir($cacheDir)) {
+      @mkdir($cacheDir, 0755, true);
+    }
+
+    $php = "<?php\n\n"
+      . "/**\n * Manifiesto precompilado de assets para OPcache.\n * Generado automáticamente por MinJsCss / BuildConfig.\n */\n"
+      . "return " . var_export($manifest, true) . ";\n";
+
+    if (@file_put_contents($manifestPath, $php, LOCK_EX) === false) {
+      return ['written' => false, 'path' => $manifestPath, 'reason' => 'write_failed'];
+    }
+
+    if (function_exists('opcache_invalidate')) {
+      @opcache_invalidate($manifestPath, true);
+    }
+    unset(self::$manifestCache[$root]);
+
+    return ['written' => true, 'path' => $manifestPath, 'manifest' => $manifest];
+  }
+
+  /**
+   * Escanea archivos de un directorio filtrando por extensión y extrae mtime y hash.
+   *
+   * @return array<int, array{file: string, mtime: int, hash: string}>
+   */
+  private static function scanAssetFilesMeta(string $dir, string $expectedExt): array
+  {
+    if (!is_dir($dir)) {
+      return [];
+    }
+    $entries = @scandir($dir);
+    if (!is_array($entries)) {
+      return [];
+    }
+    $items = [];
+    foreach ($entries as $entry) {
+      if ($entry === '.' || $entry === '..') {
+        continue;
+      }
+      $full = $dir . '/' . $entry;
+      if (!is_file($full) || strtolower(pathinfo($entry, PATHINFO_EXTENSION)) !== $expectedExt) {
+        continue;
+      }
+      $items[] = [
+        'file' => $entry,
+        'mtime' => (int)@filemtime($full),
+        'hash' => (string)@md5_file($full),
+      ];
+    }
+    return $items;
+  }
+
+  /**
+   * Construye la sección de fuentes precargables para el manifiesto.
+   *
+   * @return array{mtime: int, items: array<int, array{url: string, mime: string}>}
+   */
+  private static function buildFontsManifest(string $root, self $instance): array
+  {
+    $jsonFile = $root . '/App/Config/preloadFonts.json';
+    if (!is_file($jsonFile)) {
+      return ['mtime' => 0, 'items' => []];
+    }
+
+    $decoded = json_decode((string)@file_get_contents($jsonFile), true);
+    if (!is_array($decoded)) {
+      return ['mtime' => (int)@filemtime($jsonFile), 'items' => []];
+    }
+
+    $items = [];
+    foreach ($decoded as $fontUrl) {
+      if (!is_string($fontUrl) || $fontUrl === '') {
+        continue;
+      }
+      $fontPathClean = '/' . ltrim((string)parse_url($fontUrl, PHP_URL_PATH), '/');
+      if (is_file($root . $fontPathClean)) {
+        $items[] = [
+          'url' => ltrim($fontPathClean, '/'),
+          'mime' => $instance->getFontMimeType($fontPathClean),
+        ];
+      }
+    }
+
+    return [
+      'mtime' => (int)@filemtime($jsonFile),
+      'items' => $items,
+    ];
+  }
+
+  /**
+   * Construye la sección de jsConfig.json para el manifiesto.
+   *
+   * @return array<string, mixed>|null
+   */
+  private static function buildJsConfigManifest(string $root): ?array
+  {
+    $jsConfigFile = $root . '/jsConfig.json';
+    if (!is_file($jsConfigFile)) {
+      return null;
+    }
+    $decoded = json_decode((string)@file_get_contents($jsConfigFile), true);
+    if (!is_array($decoded)) {
+      return null;
+    }
+    return [
+      'mtime' => (int)@filemtime($jsConfigFile),
+      'hash' => (string)@md5_file($jsConfigFile),
+      'data' => $decoded,
+    ];
+  }
+
+  /**
+   * Construye la sección de loadLibraryJsConfiguration.php para el manifiesto.
+   *
+   * @return array<string, mixed>|null
+   */
+  private static function buildLibrariesConfigManifest(string $root): ?array
+  {
+    $libConfigFile = $root . '/App/Config/loadLibraryJsConfiguration.php';
+    if (!is_file($libConfigFile)) {
+      return null;
+    }
+    $loaded = require $libConfigFile;
+    if (!is_array($loaded)) {
+      return null;
+    }
+    return [
+      'mtime' => (int)@filemtime($libConfigFile),
+      'items' => $loaded,
+    ];
+  }
+
+  /**
+   * Precalcula metadatos de librerías CSS/JS (incluyendo detección de ES Modules e imports relativos).
+   *
+   * @return array<string, array<string, mixed>>
+   */
+  private static function buildLibrariesManifest(string $root, self $instance): array
+  {
+    $libraries = [];
+    $baseDirs = [
+      'App/Rsc/Library' => $root . '/App/Rsc/Library',
+      'App/Rcs/Library' => $root . '/App/Rcs/Library',
+    ];
+
+    foreach ($baseDirs as $urlRel => $fsBase) {
+      if (!is_dir($fsBase)) {
+        continue;
+      }
+      $entries = @scandir($fsBase);
+      if (!is_array($entries)) {
+        continue;
+      }
+
+      foreach ($entries as $entry) {
+        if ($entry === '.' || $entry === '..' || isset($libraries[$entry])) {
+          continue;
+        }
+        $fullEntry = $fsBase . '/' . $entry;
+        if (is_dir($fullEntry)) {
+          $subFiles = $instance->getDirectoryFiles($fullEntry);
+          $cssMeta = [];
+          $jsFiles = [];
+
+          foreach ($subFiles as $sf) {
+            $sfPath = $fullEntry . '/' . $sf;
+            if (!is_file($sfPath)) {
+              continue;
+            }
+            $ext = strtolower(pathinfo($sf, PATHINFO_EXTENSION));
+            if ($ext === 'css') {
+              $cssMeta[] = [
+                'file' => $sf,
+                'mtime' => (int)@filemtime($sfPath),
+                'hash' => (string)@md5_file($sfPath),
+              ];
+            } elseif ($ext === 'js') {
+              $jsFiles[] = $sf;
+            }
+          }
+
+          $orderedJs = $instance->resolveLibraryJsOrder($entry, $fullEntry, $jsFiles);
+          $jsInjectMeta = [];
+          foreach ($orderedJs as $jsName) {
+            $jsPath = $fullEntry . '/' . $jsName;
+            $jsInjectMeta[] = [
+              'file' => $jsName,
+              'mtime' => (int)@filemtime($jsPath),
+              'hash' => (string)@md5_file($jsPath),
+              'is_es_module' => $instance->isEsModuleFile($jsPath),
+              'has_relative_imports' => $instance->hasRelativeImports($jsPath),
+            ];
+          }
+
+          $libraries[$entry] = [
+            'type' => 'dir',
+            'url_base' => $urlRel . '/' . $entry . '/',
+            'css' => $cssMeta,
+            'js_to_inject' => $jsInjectMeta,
+          ];
+        } elseif (is_file($fullEntry) && strtolower(pathinfo($entry, PATHINFO_EXTENSION)) === 'js') {
+          $keyNoExt = pathinfo($entry, PATHINFO_FILENAME);
+          $fileMeta = [
+            'type' => 'file',
+            'url_base' => $urlRel . '/',
+            'file' => $entry,
+            'mtime' => (int)@filemtime($fullEntry),
+            'hash' => (string)@md5_file($fullEntry),
+            'is_es_module' => $instance->isEsModuleFile($fullEntry),
+            'has_relative_imports' => $instance->hasRelativeImports($fullEntry),
+          ];
+          $libraries[$entry] = $fileMeta;
+          if (!isset($libraries[$keyNoExt])) {
+            $libraries[$keyNoExt] = $fileMeta;
+          }
+        }
+      }
+    }
+
+    return $libraries;
+  }
+
+  /**
+   * Ordena y filtra los archivos JS de una librería aplicando detección de entry-point ES Module.
+   *
+   * @param string $ruteClean Nombre de la librería.
+   * @param string $libDir Ruta física del directorio.
+   * @param array<int, string> $jsFiles Lista de archivos .js encontrados.
+   * @return array<int, string>
+   */
+  private function resolveLibraryJsOrder(string $ruteClean, string $libDir, array $jsFiles): array
+  {
+    $entryFile = null;
+    $ruteLower = strtolower($ruteClean);
+    foreach ($jsFiles as $js) {
+      $fileBase = strtolower(pathinfo($js, PATHINFO_FILENAME));
+      if ($fileBase === $ruteLower || $fileBase === 'index' || $fileBase === 'main' || str_starts_with($fileBase, $ruteLower . '.')) {
+        $entryFile = $js;
+        break;
+      }
+    }
+
+    $isEntryModule = ($entryFile !== null) ? $this->isEsModuleFile($libDir . '/' . $entryFile) : false;
+    $hasRelativeImports = $isEntryModule && $this->hasRelativeImports($libDir . '/' . $entryFile);
+
+    if ($hasRelativeImports && $entryFile !== null) {
+      return [$entryFile];
+    }
+
+    usort($jsFiles, static function (string $a, string $b) use ($ruteLower): int {
+      $aLower = strtolower($a);
+      $bLower = strtolower($b);
+
+      $aIsCore = (strpos($aLower, $ruteLower) !== false || strpos($aLower, 'core') !== false || strpos($aLower, 'main') !== false || strpos($aLower, 'index') !== false);
+      $bIsCore = (strpos($bLower, $ruteLower) !== false || strpos($bLower, 'core') !== false || strpos($bLower, 'main') !== false || strpos($bLower, 'index') !== false);
+
+      if ($aIsCore && !$bIsCore) return -1;
+      if (!$aIsCore && $bIsCore) return 1;
+      return strcmp($aLower, $bLower);
+    });
+
+    return $jsFiles;
   }
 
   /**
@@ -96,9 +502,6 @@ class LoadViewStyle
 
   /**
    * Verifica si un archivo JavaScript contiene sintaxis de módulos ES (import / export).
-   *
-   * @param string $filePath Ruta absoluta al archivo.
-   * @return bool True si es un módulo ES.
    */
   private function isEsModuleFile(string $filePath): bool
   {
@@ -114,9 +517,6 @@ class LoadViewStyle
 
   /**
    * Verifica si un archivo JavaScript importa dependencias relativas locales (./ o ../).
-   *
-   * @param string $filePath Ruta absoluta al archivo.
-   * @return bool True si importa módulos locales relativos.
    */
   private function hasRelativeImports(string $filePath): bool
   {
@@ -132,13 +532,27 @@ class LoadViewStyle
 
   /**
    * Precarga automáticamente las fuentes personalizadas activas detectadas por JIT
-   * desde App/Config/preloadFonts.json.
-   * Si no hay fuentes en uso, no inyecta nada (usando tipografía del sistema a máxima velocidad).
+   * desde Cache/assets-manifest.php (en producción) o App/Config/preloadFonts.json.
    *
    * @param string|null $configPath Ruta opcional personalizada al archivo JSON
    */
   public function ruteFont(?string $configPath = null): void
   {
+    if ($configPath === null) {
+      $manifest = $this->getAssetsManifest();
+      if ($manifest !== null && isset($manifest['fonts']['items']) && is_array($manifest['fonts']['items'])) {
+        $items = $manifest['fonts']['items'];
+        if (empty($items)) {
+          return;
+        }
+        foreach ($items as $item) {
+          print '<link rel="preload" href="' . DOMAIN . ltrim((string)$item['url'], '/') . '" as="font" type="' . (string)$item['mime'] . '" crossorigin>';
+        }
+        $this->printFontsLoadedScript();
+        return;
+      }
+    }
+
     $jsonFile = $configPath ?? (ROOT_PATH . '/App/Config/preloadFonts.json');
 
     if (!file_exists($jsonFile)) {
@@ -154,7 +568,7 @@ class LoadViewStyle
 
     $preloadedCount = 0;
     foreach ($fonts as $fontUrl) {
-      $fontPathClean = '/' . ltrim(parse_url($fontUrl, PHP_URL_PATH), '/');
+      $fontPathClean = '/' . ltrim((string)parse_url($fontUrl, PHP_URL_PATH), '/');
       $fullPath = ROOT_PATH . $fontPathClean;
       if (file_exists($fullPath)) {
         $mimeType = $this->getFontMimeType($fontPathClean);
@@ -164,18 +578,39 @@ class LoadViewStyle
     }
 
     if ($preloadedCount > 0) {
-      print "<script>\n";
-      print "if ('fonts' in document) {\n";
-      print "  document.fonts.ready.then(function() {\n";
-      print "    document.documentElement.classList.add('fonts-loaded');\n";
-      print "  });\n";
-      print "}\n";
-      print "</script>\n";
+      $this->printFontsLoadedScript();
     }
+  }
+
+  /**
+   * Imprime el script que marca `fonts-loaded` cuando document.fonts resuelve.
+   */
+  private function printFontsLoadedScript(): void
+  {
+    print "<script>\n";
+    print "if ('fonts' in document) {\n";
+    print "  document.fonts.ready.then(function() {\n";
+    print "    document.documentElement.classList.add('fonts-loaded');\n";
+    print "  });\n";
+    print "}\n";
+    print "</script>\n";
   }
 
   public function ruteCss($ruteCss, $param = '')
   {
+    $normInput = rtrim(str_replace('\\', '/', (string)$ruteCss), '/');
+    $defaultMinCss = rtrim(str_replace('\\', '/', defined('ROOT_PATH') ? ROOT_PATH : ''), '/') . '/App/Public/Min/Css';
+    if ($normInput === $defaultMinCss) {
+      $manifest = $this->getAssetsManifest();
+      if ($manifest !== null && isset($manifest['min_css']) && is_array($manifest['min_css'])) {
+        foreach ($manifest['min_css'] as $entry) {
+          $href = DOMAIN . 'App/Public/Min/Css/' . $entry['file'] . '?v=' . $entry['mtime'];
+          print '<link rel="stylesheet" href="' . $href . '"' . ($param ? ' ' . $param : '') . '>';
+        }
+        return;
+      }
+    }
+
     $files = $this->getDirectoryFiles($ruteCss);
     $urlPath = $this->fsPathToUrl($ruteCss);
     foreach ($files as $file) {
@@ -193,6 +628,20 @@ class LoadViewStyle
    */
   public function inlineCss(string $ruteCss): void
   {
+    $normInput = rtrim(str_replace('\\', '/', $ruteCss), '/');
+    $defaultMinCss = rtrim(str_replace('\\', '/', defined('ROOT_PATH') ? ROOT_PATH : ''), '/') . '/App/Public/Min/Css';
+
+    if ($normInput === $defaultMinCss) {
+      $manifest = $this->getAssetsManifest();
+      if ($manifest !== null && isset($manifest['min_css']) && is_array($manifest['min_css'])) {
+        foreach ($manifest['min_css'] as $entry) {
+          $fullFilePath = $defaultMinCss . '/' . $entry['file'];
+          $this->printInlineCssFile($fullFilePath);
+        }
+        return;
+      }
+    }
+
     if (is_file($ruteCss)) {
       $files = [basename($ruteCss)];
       $baseDir = dirname($ruteCss);
@@ -207,21 +656,26 @@ class LoadViewStyle
       if (strtolower(pathinfo($file, PATHINFO_EXTENSION)) !== 'css') {
         continue;
       }
+      $this->printInlineCssFile($baseDir . '/' . $file);
+    }
+  }
 
-      $fullFilePath = $baseDir . '/' . $file;
+  /**
+   * Lee (con caché estática en memoria) e imprime el bloque `<style>` para un archivo CSS.
+   */
+  private function printInlineCssFile(string $fullFilePath): void
+  {
+    if (!isset(self::$cssCache[$fullFilePath])) {
       if (!file_exists($fullFilePath)) {
-        continue;
+        return;
       }
+      $content = @file_get_contents($fullFilePath);
+      self::$cssCache[$fullFilePath] = ($content !== false) ? $content : '';
+    }
 
-      if (!isset(self::$cssCache[$fullFilePath])) {
-        $content = @file_get_contents($fullFilePath);
-        self::$cssCache[$fullFilePath] = ($content !== false) ? $content : '';
-      }
-
-      $cssContent = self::$cssCache[$fullFilePath];
-      if ($cssContent !== '') {
-        print "<style>\n" . $cssContent . "\n</style>\n";
-      }
+    $cssContent = self::$cssCache[$fullFilePath];
+    if ($cssContent !== '') {
+      print "<style>\n" . $cssContent . "\n</style>\n";
     }
   }
 
@@ -238,6 +692,19 @@ class LoadViewStyle
 
   public function ruteStyle($rute, $param = null)
   {
+    $normInput = rtrim(str_replace('\\', '/', (string)$rute), '/');
+    $defaultJsLoad = rtrim(str_replace('\\', '/', defined('ROOT_PATH') ? ROOT_PATH : ''), '/') . '/App/Rsc/JsLoad';
+    if ($normInput === $defaultJsLoad) {
+      $manifest = $this->getAssetsManifest();
+      if ($manifest !== null && isset($manifest['js_load']) && is_array($manifest['js_load'])) {
+        foreach ($manifest['js_load'] as $entry) {
+          $assetUrl = htmlspecialchars(DOMAIN . 'App/Rsc/JsLoad/' . $entry['file'] . '?v=' . $entry['mtime'], ENT_QUOTES, 'UTF-8');
+          print '<script src="' . $assetUrl . '"' . ($param ? ' ' . $param : '') . ' fetchpriority="high"></script>';
+        }
+        return;
+      }
+    }
+
     $files = $this->getDirectoryFiles($rute);
     $urlPath = $this->fsPathToUrl($rute);
     $baseDir = rtrim(str_replace('\\', '/', (string)$rute), '/');
@@ -300,8 +767,36 @@ class LoadViewStyle
   }
 
   /**
-   * Carga una librería (o conjunto de archivos CSS y JS) desde App/Rsc/Library/{$rute}
-   * Escanea automáticamente la carpeta para detectar y cargar archivos .css y .js
+   * Construye el atributo de script JS respetando módulos ES y atributos personalizados.
+   */
+  private function resolveLibraryJsParam(bool $isModule, ?string $param): string
+  {
+    $hasExplicitModule = ($param !== null && stripos($param, 'type="module"') !== false);
+    if ($isModule || $hasExplicitModule) {
+      if ($param !== null) {
+        $cleanParam = trim((string)preg_replace('/\bdefer\b/i', '', $param));
+        $jsParam = (stripos($cleanParam, 'type=') === false) ? ($cleanParam . ' type="module"') : $cleanParam;
+        return trim($jsParam);
+      }
+      return 'type="module"';
+    }
+    return $param ?? 'defer';
+  }
+
+  /**
+   * Construye el atributo limpio para etiquetas <link rel="stylesheet"> de librerías.
+   */
+  private function resolveLibraryCssAttr(?string $param): string
+  {
+    if (!$param) {
+      return '';
+    }
+    $cleanCssParam = trim((string)preg_replace('/\b(defer|async|type=[\x22\x27][^\x22\x27]*[\x22\x27])\b/i', '', $param));
+    return $cleanCssParam !== '' ? ' ' . $cleanCssParam : '';
+  }
+
+  /**
+   * Carga una librería (o conjunto de archivos CSS y JS) desde Cache/assets-manifest.php o App/Rsc/Library/{$rute}.
    *
    * @param string $rute Nombre de la carpeta de la librería o archivo.
    * @param string|null $param Atributos adicionales para las etiquetas (ej. 'defer', 'async', etc.)
@@ -311,6 +806,30 @@ class LoadViewStyle
     $ruteClean = trim(str_replace(['..', '\\', "\0"], ['', '/', ''], $rute), '/');
     if ($ruteClean === '') {
       return;
+    }
+
+    $manifest = $this->getAssetsManifest();
+    if ($manifest !== null && isset($manifest['libraries'][$ruteClean]) && is_array($manifest['libraries'][$ruteClean])) {
+      $libMeta = $manifest['libraries'][$ruteClean];
+      $urlBase = DOMAIN . ltrim((string)$libMeta['url_base'], '/');
+
+      if (($libMeta['type'] ?? '') === 'dir') {
+        $cssAttr = $this->resolveLibraryCssAttr($param);
+        foreach ((array)($libMeta['css'] ?? []) as $css) {
+          print '<link rel="stylesheet" href="' . $urlBase . $css['file'] . '?v=' . $css['mtime'] . '"' . $cssAttr . ' fetchpriority="high">';
+        }
+        foreach ((array)($libMeta['js_to_inject'] ?? []) as $js) {
+          $jsParam = $this->resolveLibraryJsParam(!empty($js['is_es_module']), $param);
+          print '<script src="' . $urlBase . $js['file'] . '?v=' . $js['mtime'] . '" ' . $jsParam . '></script>';
+        }
+        return;
+      }
+
+      if (($libMeta['type'] ?? '') === 'file') {
+        $jsParam = $this->resolveLibraryJsParam(!empty($libMeta['is_es_module']), $param);
+        print '<script src="' . $urlBase . $libMeta['file'] . '?v=' . $libMeta['mtime'] . '" ' . $jsParam . '></script>';
+        return;
+      }
     }
 
     $publicDestDir = ROOT_PATH . '/App/Rsc/Library/' . $ruteClean;
@@ -350,7 +869,7 @@ class LoadViewStyle
     // Caso 1: Es una carpeta con archivos
     if ($libDir !== null) {
       $files = $this->getDirectoryFiles($libDir);
-      
+
       $cssFiles = [];
       $jsFiles = [];
 
@@ -363,71 +882,18 @@ class LoadViewStyle
         }
       }
 
-      // 1. Inyección de CSS (sin preloads duplicados; el parser del navegador los procesa de inmediato en el <head>)
+      $cssAttr = $this->resolveLibraryCssAttr($param);
       foreach ($cssFiles as $css) {
-        $cssAttr = '';
-        if ($param) {
-          $cleanCssParam = trim(preg_replace('/\b(defer|async|type=[\x22\x27][^\x22\x27]*[\x22\x27])\b/i', '', $param));
-          if ($cleanCssParam !== '') {
-            $cssAttr = ' ' . $cleanCssParam;
-          }
-        }
         $cssFullPath = $libDir . '/' . $css;
         $vCss = file_exists($cssFullPath) ? '?v=' . filemtime($cssFullPath) : '';
         print '<link rel="stylesheet" href="' . $urlBase . $css . $vCss . '"' . $cssAttr . ' fetchpriority="high">';
       }
 
-      // Identificar si existe un archivo de entrada principal (homónimo de la carpeta, index o main)
-      $entryFile = null;
-      $ruteLower = strtolower($ruteClean);
-      foreach ($jsFiles as $js) {
-        $fileBase = strtolower(pathinfo($js, PATHINFO_FILENAME));
-        if ($fileBase === $ruteLower || $fileBase === 'index' || $fileBase === 'main' || str_starts_with($fileBase, $ruteLower . '.')) {
-          $entryFile = $js;
-          break;
-        }
-      }
+      $jsFilesToInject = $this->resolveLibraryJsOrder($ruteClean, $libDir, $jsFiles);
 
-      // Si existe un entry file que usa sintaxis ES y tiene imports relativos,
-      // solo inyectamos el orquestador principal; el navegador resuelve sus submódulos nativamente.
-      $isEntryModule = ($entryFile !== null) ? $this->isEsModuleFile($libDir . '/' . $entryFile) : false;
-      $hasRelativeImports = $isEntryModule && $this->hasRelativeImports($libDir . '/' . $entryFile);
-
-      if ($hasRelativeImports && $entryFile !== null) {
-        $jsFilesToInject = [$entryFile];
-      } else {
-        // Ordenar JS: archivo principal (que coincide con el nombre de la librería o core) primero
-        usort($jsFiles, function($a, $b) use ($ruteClean) {
-          $aLower = strtolower($a);
-          $bLower = strtolower($b);
-          $ruteLower = strtolower($ruteClean);
-
-          $aIsCore = (strpos($aLower, $ruteLower) !== false || strpos($aLower, 'core') !== false || strpos($aLower, 'main') !== false || strpos($aLower, 'index') !== false);
-          $bIsCore = (strpos($bLower, $ruteLower) !== false || strpos($bLower, 'core') !== false || strpos($bLower, 'main') !== false || strpos($bLower, 'index') !== false);
-
-          if ($aIsCore && !$bIsCore) return -1;
-          if (!$aIsCore && $bIsCore) return 1;
-          return strcmp($aLower, $bLower);
-        });
-        $jsFilesToInject = $jsFiles;
-      }
-
-      // 2. Inyección de JS (con soporte nativo para type="module" en módulos ES o defer en scripts clásicos)
       foreach ($jsFilesToInject as $js) {
         $isModule = $this->isEsModuleFile($libDir . '/' . $js);
-        $hasExplicitModule = ($param !== null && stripos($param, 'type="module"') !== false);
-
-        if ($isModule || $hasExplicitModule) {
-          if ($param !== null) {
-            $cleanParam = trim(preg_replace('/\bdefer\b/i', '', $param));
-            $jsParam = (stripos($cleanParam, 'type=') === false) ? ($cleanParam . ' type="module"') : $cleanParam;
-            $jsParam = trim($jsParam);
-          } else {
-            $jsParam = 'type="module"';
-          }
-        } else {
-          $jsParam = $param ?? 'defer';
-        }
+        $jsParam = $this->resolveLibraryJsParam($isModule, $param);
 
         $jsFullPath = $libDir . '/' . $js;
         $vJs = file_exists($jsFullPath) ? '?v=' . filemtime($jsFullPath) : '';
@@ -471,32 +937,19 @@ class LoadViewStyle
       return;
     }
 
-    $isModule = ($filePath !== null) ? $this->isEsModuleFile($filePath) : false;
-    $hasExplicitModule = ($param !== null && stripos($param, 'type="module"') !== false);
+    $isModule = $this->isEsModuleFile($filePath);
+    $jsParam = $this->resolveLibraryJsParam($isModule, $param);
 
-    if ($isModule || $hasExplicitModule) {
-      if ($param !== null) {
-        $cleanParam = trim(preg_replace('/\bdefer\b/i', '', $param));
-        $jsParam = (stripos($cleanParam, 'type=') === false) ? ($cleanParam . ' type="module"') : $cleanParam;
-        $jsParam = trim($jsParam);
-      } else {
-        $jsParam = 'type="module"';
-      }
-    } else {
-      $jsParam = $param ?? 'defer';
-    }
-
-    $v = ($filePath !== null && file_exists($filePath)) ? '?v=' . filemtime($filePath) : '';
+    $v = file_exists($filePath) ? '?v=' . filemtime($filePath) : '';
     $publicUrl = $this->isFrameworkRepo()
       ? DOMAIN . ltrim($this->fsPathToUrl($filePath), '/')
       : DOMAIN . ltrim(URL_RESOURCE, '/') . 'Library/' . $fileName;
-    $js = '<script src="' . $publicUrl . $v . '" ' . $jsParam . '></script>';
-    print $js;
+    print '<script src="' . $publicUrl . $v . '" ' . $jsParam . '></script>';
   }
 
   /**
    * Carga automáticamente todas las librerías configuradas en loadLibraryJsConfiguration.php
-   * 
+   *
    * @param string|null $configFile Ruta al archivo de configuración
    */
   public function loadLibraries(?string $configFile = null): void
@@ -505,15 +958,15 @@ class LoadViewStyle
 
     if (
       $configFile === null
-      && class_exists('\\Base\\Module\\Security\\ConfigVault')
-      && \Base\Module\Security\ConfigVault::isBooted()
+      && class_exists(ConfigVault::class)
+      && ConfigVault::isBooted()
     ) {
-      $compiledPath = ROOT_PATH . '/' . \Base\Module\Security\ConfigVault::COMPILED_CONFIG_REL;
+      $compiledPath = ROOT_PATH . '/' . ConfigVault::COMPILED_CONFIG_REL;
       $compiledMtime = is_file($compiledPath) ? (int)@filemtime($compiledPath) : 0;
       $diskMtime = is_file($defaultLibConfig) ? (int)@filemtime($defaultLibConfig) : 0;
 
       if (!is_file($defaultLibConfig) || $compiledMtime > $diskMtime) {
-        $compiledLibs = \Base\Module\Security\ConfigVault::getCompiledSection('libraries');
+        $compiledLibs = ConfigVault::getCompiledSection('libraries');
         if (is_array($compiledLibs)) {
           $libraries = $compiledLibs;
           goto resolve_libraries;
@@ -522,6 +975,11 @@ class LoadViewStyle
     }
 
     if ($configFile === null) {
+      $manifest = $this->getAssetsManifest();
+      if ($manifest !== null && isset($manifest['libraries_config']['items']) && is_array($manifest['libraries_config']['items'])) {
+        $libraries = $manifest['libraries_config']['items'];
+        goto resolve_libraries;
+      }
       $configFile = $defaultLibConfig;
     }
 
@@ -538,17 +996,14 @@ class LoadViewStyle
 
     foreach ($libraries as $key => $value) {
       if (is_string($value)) {
-        // Formato simple de lista: ['Gsap', 'Charts']
         $this->library($value);
       } elseif (is_array($value)) {
-        // Formato asociativo o con parámetros: ['Gsap' => ['param' => 'defer']]
         $libName = is_string($key) ? $key : ($value['name'] ?? null);
         $param = $value['param'] ?? ($value['attr'] ?? null);
         if ($libName) {
           $this->library($libName, $param);
         }
       } elseif (is_string($key) && $value === true) {
-        // Formato booleano: ['Gsap' => true, 'Charts' => false]
         $this->library($key);
       }
     }
@@ -566,7 +1021,6 @@ class LoadViewStyle
   {
     $basePath = ROUTE_RESOURCE . 'Library/Gsap/';
     $urlBase = ltrim(URL_RESOURCE, '/') . 'Library/Gsap/';
-    $gsapCore = $basePath . 'gsap.min.js';
 
     if ($preload) {
       print '<link rel="preload" href="' . DOMAIN . $urlBase . 'gsap.min.js" as="script">';
@@ -636,10 +1090,10 @@ class LoadViewStyle
 
     if (
       $isDefaultTarget
-      && class_exists('\\Base\\Module\\Security\\ConfigVault')
-      && \Base\Module\Security\ConfigVault::isBooted()
+      && class_exists(ConfigVault::class)
+      && ConfigVault::isBooted()
     ) {
-      $compiledPath = ROOT_PATH . '/' . \Base\Module\Security\ConfigVault::COMPILED_CONFIG_REL;
+      $compiledPath = ROOT_PATH . '/' . ConfigVault::COMPILED_CONFIG_REL;
       $compiledMtime = is_file($compiledPath) ? (int)@filemtime($compiledPath) : 0;
 
       if (is_file($defaultJsConfigPath)) {
@@ -653,10 +1107,21 @@ class LoadViewStyle
         }
       }
 
-      $compiledJs = \Base\Module\Security\ConfigVault::getCompiledSection('jsConfig');
+      $compiledJs = ConfigVault::getCompiledSection('jsConfig');
       if (is_array($compiledJs) && !empty($compiledJs)) {
         $this->printPublicJsConfig($compiledJs);
         return;
+      }
+    }
+
+    if ($isDefaultTarget) {
+      $manifest = $this->getAssetsManifest();
+      if ($manifest !== null && isset($manifest['js_config']['data']) && is_array($manifest['js_config']['data'])) {
+        $manifestMtime = (int)($manifest['js_config']['mtime'] ?? 0);
+        if (!is_file($defaultJsConfigPath) || (int)@filemtime($defaultJsConfigPath) <= $manifestMtime) {
+          $this->printPublicJsConfig($manifest['js_config']['data']);
+          return;
+        }
       }
     }
 
@@ -694,11 +1159,25 @@ class LoadViewStyle
   }
 
   /**
-   * Inyecta la directiva modulepreload para el JS minificado principal,
+   * Inyecta la directiva modulepreload para el JS minificado principal con caché-busting `?v=filemtime()`,
    * eliminando el delay en el descubrimiento por import de loader.js.
    */
   public function modulePreloadJs(string $dir = '')
   {
+    $normInput = rtrim(str_replace('\\', '/', $dir), '/');
+    $defaultDir = rtrim(str_replace('\\', '/', ROOT_PATH), '/') . '/App/Public/Min/Js';
+
+    if ($dir === '' || $normInput === $defaultDir) {
+      $manifest = $this->getAssetsManifest();
+      if ($manifest !== null && isset($manifest['min_js']) && is_array($manifest['min_js'])) {
+        foreach ($manifest['min_js'] as $entry) {
+          $href = DOMAIN . 'App/Public/Min/Js/' . $entry['file'] . '?v=' . $entry['mtime'];
+          print '<link rel="modulepreload" href="' . $href . '" crossorigin>';
+        }
+        return;
+      }
+    }
+
     if (empty($dir)) {
       $dir = ROOT_PATH . '/App/Public/Min/Js/';
     }
@@ -706,9 +1185,12 @@ class LoadViewStyle
     if (is_dir($dir)) {
       $files = $this->getDirectoryFiles($dir);
       $urlPath = $this->fsPathToUrl($dir);
+      $baseDir = rtrim($dir, '/\\');
       foreach ($files as $file) {
         if (strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'js') {
-          print '<link rel="modulepreload" href="' . DOMAIN . ltrim($urlPath, '/') . $file . '" crossorigin>';
+          $fullPath = $baseDir . '/' . $file;
+          $v = file_exists($fullPath) ? '?v=' . filemtime($fullPath) : '';
+          print '<link rel="modulepreload" href="' . DOMAIN . ltrim($urlPath, '/') . $file . $v . '" crossorigin>';
         }
       }
     }

@@ -30,9 +30,10 @@ class TextModule
    * Elimina acentos y caracteres especiales de un string.
    * 
    * @param string $string Texto a procesar.
+   * @param bool $stripPunctuation Si es true (por defecto), elimina signos de puntuación y guiones.
    * @return string Texto sin acentos.
    */
-  public static function removeAccents(string $string): string
+  public static function removeAccents(string $string, bool $stripPunctuation = true): string
   {
     // Reemplazar vocales acentuadas
     $replacements = [
@@ -54,10 +55,12 @@ class TextModule
       // N, C
       ['Ñ', 'ñ', 'Ç', 'ç'],
       ['N', 'n', 'C', 'c'],
-      // Puntuación
-      [',', '.', ':', ';', '_', '-'],
-      ['', '', '', '', '', ''],
     ];
+
+    if ($stripPunctuation) {
+      $replacements[] = [',', '.', ':', ';', '_', '-'];
+      $replacements[] = ['', '', '', '', '', ''];
+    }
 
     for ($i = 0; $i < count($replacements); $i += 2) {
       $string = str_replace($replacements[$i], $replacements[$i + 1], $string);
@@ -67,25 +70,41 @@ class TextModule
   }
 
   /**
-   * Genera un slug URL-friendly a partir de un texto.
+   * Genera un slug URL-friendly o identificador normalizado a partir de un texto.
    * 
    * @param string $text Texto a convertir.
-   * @return string Slug generado.
+   * @param bool $distinct Si es true, agrega un sufijo aleatorio único.
+   * @param string $separator Separador entre tokens (ej. '-', '_', o '' para concatenar).
+   * @param bool $allowUnderscore Si es true, conserva guiones bajos `_` como caracteres válidos.
+   * @return string Slug generado en minúsculas.
    */
-  public static function toSlug(string $text, bool $distinct = true): string
-  {
-    $text = self::removeAccents($text);
-    $text = preg_replace('([^A-Za-z0-9 ]+)', ' ', $text);
-    $text = rtrim($text);
-    $text = explode(' ', $text);
-    $text = array_filter($text); // Eliminar elementos vacíos
-    $text = implode('-', $text);
+  public static function toSlug(
+    string $text,
+    bool $distinct = true,
+    string $separator = '-',
+    bool $allowUnderscore = false
+  ): string {
+    $clean = self::removeAccents($text, false);
+    $allowedPattern = $allowUnderscore ? '/[^A-Za-z0-9_]+/' : '/[^A-Za-z0-9]+/';
 
-    if ($distinct) {
-      $text = $text."-".random_int(1000000000, 999999999999999999);
+    if ($separator === '') {
+      $slug = (string)preg_replace($allowedPattern, '', $clean);
+    } else {
+      $slug = (string)preg_replace($allowedPattern, $separator, $clean);
+      $quotedSep = preg_quote($separator, '/');
+      $slug = (string)preg_replace('/' . $quotedSep . '{2,}/', $separator, $slug);
+      $slug = trim($slug, $separator);
     }
 
-    return strtolower($text);
+    $slug = strtolower($slug);
+
+    if ($distinct) {
+      $suffix = (string)random_int(1000000000, 999999999999999999);
+      $joiner = $separator !== '' ? $separator : '-';
+      $slug = $slug !== '' ? ($slug . $joiner . $suffix) : $suffix;
+    }
+
+    return $slug;
   }
 
   /**

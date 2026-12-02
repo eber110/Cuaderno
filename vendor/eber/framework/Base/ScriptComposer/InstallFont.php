@@ -53,6 +53,9 @@ if (!in_array($ext, $validExtensions)) {
 }
 
 require_once __DIR__ . '/../Exec/FontCompressor.php';
+if (!class_exists(\Base\Module\TextModule::class)) {
+    require_once __DIR__ . '/../Module/TextModule.php';
+}
 
 // Detectar automáticamente si la fuente es Variable o Estática
 $isVariable = \Base\Exec\FontCompressor::isVariableFont($sourcePath);
@@ -107,7 +110,7 @@ if (!is_dir($destFontsDir)) {
 $fontsFolderBasename = basename($destFontsDir);
 
 // Crear una subcarpeta organizada para la fuente basada en el nombre de la familia
-$subDirName = strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', $fontFamilyName));
+$subDirName = \Base\Module\TextModule::toSlug($fontFamilyName, false, '', true) ?: 'custom_font';
 $targetFolder = $destFontsDir . '/' . $subDirName;
 
 if (!is_dir($targetFolder)) {

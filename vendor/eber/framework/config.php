@@ -430,7 +430,7 @@ if (!defined('TAGS_VALID_TEXT_INPUT')) {
 	define('TAGS_VALID_TEXT_INPUT', '<h1><h2><h3><h4><strong><p><blockquote><ul><ol><li>');
 }
 
-// ==================== INIT SESSION ====================
+// ==================== INIT SESSION (LAZY) ====================
 if (php_sapi_name() !== 'cli' && !headers_sent()) {
-	\Base\Module\Session::start();
+	\Base\Module\Session::startIfExists();
 }

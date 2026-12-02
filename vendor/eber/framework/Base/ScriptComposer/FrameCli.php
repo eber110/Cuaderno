@@ -2,10 +2,10 @@
 
 /**
  * Eber Framework - CLI Runner Central (Frame CLI)
- * 
+ *
  * Despacha todos los comandos de la CLI del framework hacia sus respectivos
- * scripts en Base/ScriptComposer, tanto desde CMD como desde PowerShell o Composer.
- * 
+ * scripts en Base/ScriptComposer o manejadores integrados de desarrollo/BD.
+ *
  * Uso:
  *   frame <comando> [argumentos] [opciones]
  */
@@ -20,7 +20,7 @@ class FrameCli
   private string $workingPath;
 
   /**
-   * Definición de comandos disponibles, scripts correspondientes,
+   * Definición de comandos disponibles, scripts/handlers correspondientes,
    * argumentos predeterminados, descripción y categorías.
    */
   private array $commands = [
@@ -45,6 +45,29 @@ class FrameCli
       'category' => 'Proyecto y Estructura',
       'usage'    => 'frame link',
       'aliases'  => ['relink'],
+    ],
+
+    // --- Desarrollo y Pruebas ---
+    'serve' => [
+      'handler'  => 'handleServe',
+      'desc'     => 'Inicia el servidor local de desarrollo PHP (php -S)',
+      'category' => 'Desarrollo y Pruebas',
+      'usage'    => 'frame serve [--port=8000] [--host=127.0.0.1]',
+      'aliases'  => ['server'],
+    ],
+    'routes:list' => [
+      'handler'  => 'handleRoutesList',
+      'desc'     => 'Lista en tabla las rutas registradas en App/Route/ (método, URI, acción, middlewares, nombre)',
+      'category' => 'Desarrollo y Pruebas',
+      'usage'    => 'frame routes:list [--json] [--method=GET] [--filter=texto]',
+      'aliases'  => ['route:list'],
+    ],
+    'test' => [
+      'handler'  => 'handleTest',
+      'desc'     => 'Ejecuta tests/run_tests.php y suites modulares en tests/Unit/ y tests/Feature/',
+      'category' => 'Desarrollo y Pruebas',
+      'usage'    => 'frame test [--filter=patron]',
+      'aliases'  => ['tests'],
     ],
 
     // --- Despliegue y Producción ---
@@ -168,6 +191,20 @@ class FrameCli
       'usage'    => 'frame min',
       'aliases'  => ['min-script', 'build'],
     ],
+    'watch' => [
+      'handler'  => 'handleWatch',
+      'desc'     => 'Observa cambios en App/Views, App/Public/Css, App/Public/Js y Resources/ ejecutando MinJsCss',
+      'category' => 'Optimización y Assets',
+      'usage'    => 'frame watch [--once] [--interval=1] [--path=ruta]',
+      'aliases'  => [],
+    ],
+    'cache:clear' => [
+      'handler'  => 'handleCacheClear',
+      'desc'     => 'Limpia Cache/Views/*, Cache/routes.php, Cache/assets-manifest.php e invalida OPcache',
+      'category' => 'Optimización y Assets',
+      'usage'    => 'frame cache:clear [--path=ruta]',
+      'aliases'  => [],
+    ],
     'image:convert' => [
       'script'   => 'ConvertImage.php',
       'desc'     => 'Conversor interactivo de imágenes (GIF animado, WebP, AVIF, PNG, JPG)',
@@ -207,6 +244,50 @@ class FrameCli
       'usage'    => 'frame db:pgsql',
       'aliases'  => ['create-table-pgsql', 'db-pgsql'],
     ],
+    'migrate' => [
+      'handler'  => 'handleMigrate',
+      'desc'     => 'Ejecuta las migraciones pendientes en App/Database/Migrations/',
+      'category' => 'Base de Datos',
+      'usage'    => 'frame migrate [--path=ruta] [--sqlite=archivo]',
+      'aliases'  => [],
+    ],
+    'migrate:rollback' => [
+      'handler'  => 'handleMigrateRollback',
+      'desc'     => 'Revierte el último lote (o N lotes) de migraciones ejecutadas',
+      'category' => 'Base de Datos',
+      'usage'    => 'frame migrate:rollback [--steps=1] [--path=ruta] [--sqlite=archivo]',
+      'aliases'  => [],
+    ],
+    'migrate:status' => [
+      'handler'  => 'handleMigrateStatus',
+      'desc'     => 'Muestra el estado de migraciones ejecutadas y pendientes',
+      'category' => 'Base de Datos',
+      'usage'    => 'frame migrate:status [--path=ruta] [--sqlite=archivo]',
+      'aliases'  => [],
+    ],
+    'db:seed' => [
+      'handler'  => 'handleDbSeed',
+      'desc'     => 'Ejecuta los seeders en App/Database/Seeders/',
+      'category' => 'Base de Datos',
+      'usage'    => 'frame db:seed [SeederClass] [--path=ruta] [--sqlite=archivo]',
+      'aliases'  => ['seed'],
+    ],
+
+    // --- Colas y Tareas Programadas ---
+    'queue:work' => [
+      'handler'  => 'handleQueueWork',
+      'desc'     => 'Procesa trabajos pendientes de la cola en base de datos (_jobs)',
+      'category' => 'Colas y Tareas Programadas',
+      'usage'    => 'frame queue:work [--queue=default] [--max-jobs=0] [--once] [--sqlite=archivo] [--path=ruta]',
+      'aliases'  => ['queue'],
+    ],
+    'schedule:run' => [
+      'handler'  => 'handleScheduleRun',
+      'desc'     => 'Ejecuta las tareas programadas vencidas definidas en App/Console/schedule.php',
+      'category' => 'Colas y Tareas Programadas',
+      'usage'    => 'frame schedule:run [--path=ruta] [--now="Y-m-d H:i"]',
+      'aliases'  => ['schedule'],
+    ],
 
     // --- Seguridad y Servicios ---
     'routes:scan' => [
@@ -242,9 +323,9 @@ class FrameCli
     'make:controller' => [
       'script'   => 'MakeCli.php',
       'prepend'  => ['controller'],
-      'desc'     => 'Crea un nuevo controlador en App/Controllers/',
+      'desc'     => 'Crea un nuevo controlador en App/Controllers/ (--resource / --api)',
       'category' => 'Generadores (make)',
-      'usage'    => 'frame make:controller [Nombre]',
+      'usage'    => 'frame make:controller [Nombre] [--resource|--api]',
       'aliases'  => [],
     ],
     'make:model' => [
@@ -269,6 +350,22 @@ class FrameCli
       'desc'     => 'Crea un nuevo middleware en App/Middleware/',
       'category' => 'Generadores (make)',
       'usage'    => 'frame make:middleware [Nombre]',
+      'aliases'  => [],
+    ],
+    'make:migration' => [
+      'script'   => 'MakeCli.php',
+      'prepend'  => ['migration'],
+      'desc'     => 'Crea una nueva migración en App/Database/Migrations/',
+      'category' => 'Generadores (make)',
+      'usage'    => 'frame make:migration <Nombre>',
+      'aliases'  => [],
+    ],
+    'make:seeder' => [
+      'script'   => 'MakeCli.php',
+      'prepend'  => ['seeder'],
+      'desc'     => 'Crea un nuevo seeder en App/Database/Seeders/',
+      'category' => 'Generadores (make)',
+      'usage'    => 'frame make:seeder <Nombre>',
       'aliases'  => [],
     ],
     'make' => [
@@ -322,10 +419,12 @@ class FrameCli
     ],
   ];
 
-  public function __construct()
+  public function __construct(?string $workingPath = null)
   {
     $this->frameworkPath = str_replace('\\', '/', dirname(__DIR__, 2));
-    $this->workingPath   = str_replace('\\', '/', getcwd());
+    $this->workingPath = $workingPath !== null
+      ? rtrim(str_replace('\\', '/', $workingPath), '/')
+      : rtrim(str_replace('\\', '/', (string)getcwd()), '/');
   }
 
   public static function run(array $argv): void
@@ -337,27 +436,22 @@ class FrameCli
 
   public function execute(array $argv): int
   {
-    // Quitar el nombre del script ejecutor ($argv[0])
     array_shift($argv);
 
     $command = strtolower(trim((string)($argv[0] ?? '')));
 
-    // Sin argumentos o petición explícita de ayuda
     if (empty($command) || in_array($command, ['help', '--help', '-h', 'list'], true)) {
       $this->showHelp();
       return 0;
     }
 
-    // Consulta de versión
     if (in_array($command, ['version', '--version', '-v'], true)) {
       $this->showVersion();
       return 0;
     }
 
-    // Quitar el comando principal de la lista de argumentos para pasar el resto
     array_shift($argv);
 
-    // Resolver comandos canónicos y aliases
     $targetConfig = $this->resolveCommand($command);
 
     if ($targetConfig === null) {
@@ -366,23 +460,1000 @@ class FrameCli
       return 1;
     }
 
-    $scriptFile = $this->findScriptPath($targetConfig['script']);
+    // Sincronizar automáticamente vendor/eber/framework si el proyecto usa copia local (symlink: false)
+    $this->syncProjectVendorFramework();
+
+    if (!empty($targetConfig['handler'])) {
+      $handlerMethod = (string)$targetConfig['handler'];
+      if (method_exists($this, $handlerMethod)) {
+        return (int)$this->{$handlerMethod}($argv);
+      }
+      echo "\n\033[31m❌ Error: Manejador interno no encontrado: \"{$handlerMethod}\".\033[0m\n\n";
+      return 1;
+    }
+
+    $scriptFile = $this->findScriptPath((string)$targetConfig['script']);
     if ($scriptFile === null || !file_exists($scriptFile)) {
       echo "\n\033[31m❌ Error: No se encontró el script asociado \"{$targetConfig['script']}\".\033[0m\n\n";
       return 1;
     }
 
-    // Preparar argumentos a pasar al script
     $finalArgs = [];
     if (!empty($targetConfig['prepend'])) {
       $finalArgs = array_merge($finalArgs, $targetConfig['prepend']);
     }
     $finalArgs = array_merge($finalArgs, $argv);
 
-    // Sincronizar automáticamente vendor/eber/framework si el proyecto usa copia local (symlink: false)
-    $this->syncProjectVendorFramework();
-
     return $this->dispatch($scriptFile, $finalArgs);
+  }
+
+  /**
+   * Inicia el servidor PHP local integrado apuntando a `index.php`.
+   *
+   * @param array<int, string> $args Opciones (`--port=8000`, `--host=127.0.0.1`, `--dry-run`).
+   * @return int Código de salida.
+   */
+  private function handleServe(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $host = trim((string)($parsed['options']['host'] ?? '127.0.0.1'));
+    $portRaw = (string)($parsed['options']['port'] ?? '8000');
+    $dryRun = isset($parsed['flags']['dry-run']);
+
+    if (!preg_match('/^[a-zA-Z0-9.\[\]:-]+$/', $host)) {
+      echo "❌ Error: Host inválido '{$host}'.\n";
+      return 1;
+    }
+
+    if (!ctype_digit($portRaw) || (int)$portRaw < 1 || (int)$portRaw > 65535) {
+      echo "❌ Error: Puerto inválido '{$portRaw}'. Debe estar entre 1 y 65535.\n";
+      return 1;
+    }
+    $port = (int)$portRaw;
+
+    $docRoot = $this->resolveTargetPath($parsed['options']['path'] ?? null);
+    $indexPath = $docRoot . '/index.php';
+    if (!is_file($indexPath)) {
+      echo "❌ Error: No se encontró index.php en {$docRoot}.\n";
+      return 1;
+    }
+
+    $routerFile = sys_get_temp_dir() . '/frame_cli_router_' . substr(md5($docRoot), 0, 12) . '.php';
+    $docRootExport = var_export($docRoot, true);
+    $routerCode = <<<PHP
+<?php
+\$docRoot = {$docRootExport};
+\$uriPath = urldecode((string)(parse_url(\$_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/'));
+\$candidate = \$docRoot . \$uriPath;
+if (\$uriPath !== '/' && is_file(\$candidate)) {
+  return false;
+}
+require \$docRoot . '/index.php';
+PHP;
+    @file_put_contents($routerFile, $routerCode);
+
+    $phpBinary = PHP_BINARY ?: 'php';
+    echo "\n\033[1;32m🚀 Servidor local Eber Framework iniciado\033[0m\n";
+    echo "   URL:       \033[36mhttp://{$host}:{$port}\033[0m\n";
+    echo "   Raíz:      {$docRoot}\n";
+    echo "   Router:    index.php\n";
+
+    if ($dryRun) {
+      echo "   Modo:      dry-run (verificación)\n\n";
+      @unlink($routerFile);
+      return 0;
+    }
+
+    echo "   Detener:   Ctrl + C\n\n";
+
+    $cmd = [$phpBinary, '-S', "{$host}:{$port}", '-t', $docRoot, $routerFile];
+    $process = proc_open($cmd, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $docRoot);
+    $exitCode = is_resource($process) ? proc_close($process) : 1;
+    @unlink($routerFile);
+
+    return $exitCode;
+  }
+
+  /**
+   * Observa cambios en vistas y assets y ejecuta `MinJsCss.php` automáticamente.
+   *
+   * @param array<int, string> $args Opciones (`--once`, `--interval=1`, `--path=ruta`).
+   * @return int Código de salida.
+   */
+  private function handleWatch(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $once = isset($parsed['flags']['once']);
+    $interval = isset($parsed['options']['interval']) && is_numeric($parsed['options']['interval'])
+      ? max(1, (int)$parsed['options']['interval'])
+      : 1;
+    $customPath = $parsed['options']['path'] ?? null;
+    $targetRoot = $this->resolveTargetPath($customPath);
+
+    require_once __DIR__ . '/FrameworkGuard.php';
+    if ($customPath === null || \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($targetRoot)) {
+      \Base\ScriptComposer\FrameworkGuard::abortIfFrameworkRepo("'frame watch'", $targetRoot);
+    }
+
+    $minScript = $this->findScriptPath('MinJsCss.php');
+    if ($minScript === null || !is_file($minScript)) {
+      echo "❌ Error: No se encontró Base/ScriptComposer/MinJsCss.php.\n";
+      return 1;
+    }
+
+    $watchTargets = [
+      $targetRoot . '/App/Views',
+      $targetRoot . '/App/Public/Css',
+      $targetRoot . '/App/Public/Js',
+      $targetRoot . '/Resources',
+    ];
+
+    $snapshot = $this->collectWatchSnapshot($watchTargets, $targetRoot);
+    echo "👀 Observando " . count($snapshot) . " archivo(s) en App/Views, App/Public/Css, App/Public/Js y Resources/\n";
+
+    if ($once) {
+      return $this->dispatch($minScript, [], $targetRoot);
+    }
+
+    echo "💡 Presiona Ctrl + C para detener el watcher (intervalo: {$interval}s).\n";
+    while (true) {
+      sleep($interval);
+      clearstatcache();
+      $current = $this->collectWatchSnapshot($watchTargets, $targetRoot);
+      $changed = $this->diffWatchSnapshots($snapshot, $current);
+      if ($changed !== []) {
+        $preview = implode(', ', array_slice($changed, 0, 5));
+        $extra = count($changed) > 5 ? ' (+' . (count($changed) - 5) . ' más)' : '';
+        echo "\n🔄 Cambio detectado [{$preview}{$extra}] — recompilando assets...\n";
+        $this->dispatch($minScript, [], $targetRoot);
+        clearstatcache();
+        $snapshot = $this->collectWatchSnapshot($watchTargets, $targetRoot);
+      }
+    }
+  }
+
+  /**
+   * Carga `App/Route/` e imprime una tabla ordenada de rutas registradas.
+   *
+   * @param array<int, string> $args Opciones (`--json`, `--method=GET`, `--filter=texto`, `--path=ruta`).
+   * @return int Código de salida.
+   */
+  private function handleRoutesList(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $jsonMode = isset($parsed['flags']['json']);
+    $methodFilter = isset($parsed['options']['method']) ? strtoupper(trim((string)$parsed['options']['method'])) : '';
+    $textFilter = isset($parsed['options']['filter']) ? trim((string)$parsed['options']['filter']) : '';
+    $targetRoot = $this->resolveTargetPath($parsed['options']['path'] ?? null);
+
+    $this->loadProjectBootstrap($targetRoot, false);
+
+    $routeDir = $targetRoot . '/App/Route';
+    if (!is_dir($routeDir)) {
+      if ($jsonMode) {
+        echo "[]\n";
+      } else {
+        echo "ℹ️  No se encontró el directorio App/Route en {$targetRoot}.\n";
+      }
+      return 0;
+    }
+
+    \Core\Route::reset();
+    \Core\ConfigLoader\RouteLoader::load($routeDir);
+    $routes = \Core\Route::getRoutes();
+
+    $rows = [];
+    foreach ($routes as $route) {
+      $method = strtoupper((string)($route['method'] ?? 'GET'));
+      $uri = (string)($route['uri'] ?? '/');
+      $action = $this->formatRouteAction($route['action'] ?? null);
+      $middlewares = is_array($route['middlewares'] ?? null) ? $route['middlewares'] : [];
+      $excluded = is_array($route['exclude_middlewares'] ?? null) ? $route['exclude_middlewares'] : [];
+      $effectiveMw = array_values(array_diff($middlewares, $excluded));
+      $mwStr = $effectiveMw !== [] ? implode(', ', $effectiveMw) : '-';
+      $name = trim((string)($route['name'] ?? ''));
+      $nameDisplay = $name !== '' ? $name : '-';
+
+      if ($methodFilter !== '' && $method !== $methodFilter) {
+        continue;
+      }
+      if ($textFilter !== '') {
+        $haystack = $method . ' ' . $uri . ' ' . $action . ' ' . $mwStr . ' ' . $nameDisplay;
+        if (stripos($haystack, $textFilter) === false) {
+          continue;
+        }
+      }
+
+      $rows[] = [
+        'method'      => $method,
+        'uri'         => $uri,
+        'action'      => $action,
+        'middlewares' => $effectiveMw,
+        'mw_text'     => $mwStr,
+        'name'        => $nameDisplay,
+      ];
+    }
+
+    usort($rows, static function (array $a, array $b): int {
+      $uriCmp = strcmp($a['uri'], $b['uri']);
+      return $uriCmp !== 0 ? $uriCmp : strcmp($a['method'], $b['method']);
+    });
+
+    if ($jsonMode) {
+      $jsonRows = array_map(static fn(array $r): array => [
+        'method'      => $r['method'],
+        'uri'         => $r['uri'],
+        'action'      => $r['action'],
+        'middlewares' => $r['middlewares'],
+        'name'        => $r['name'] === '-' ? null : $r['name'],
+      ], $rows);
+      echo json_encode($jsonRows, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+      return 0;
+    }
+
+    if ($rows === []) {
+      echo "ℹ️  No hay rutas registradas que coincidan con el filtro.\n";
+      return 0;
+    }
+
+    $tableRows = array_map(static fn(array $r): array => [
+      $r['method'],
+      $r['uri'],
+      $r['action'],
+      $r['mw_text'],
+      $r['name'],
+    ], $rows);
+
+    $this->renderTable(['Método', 'URI', 'Acción', 'Middlewares', 'Nombre'], $tableRows);
+    echo "Total de rutas: " . count($rows) . "\n";
+    return 0;
+  }
+
+  /**
+   * Limpia archivos de caché en `Cache/Views/*`, `Cache/routes.php`, `Cache/assets-manifest.php`, etc.
+   *
+   * @param array<int, string> $args Opciones (`--path=ruta`).
+   * @return int Código de salida.
+   */
+  private function handleCacheClear(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $customPath = $parsed['options']['path'] ?? ($parsed['positional'][0] ?? null);
+    $targetRoot = $this->resolveTargetPath($customPath);
+
+    require_once __DIR__ . '/FrameworkGuard.php';
+    if ($customPath === null || \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($targetRoot)) {
+      \Base\ScriptComposer\FrameworkGuard::abortIfFrameworkRepo("'frame cache:clear'", $targetRoot);
+    }
+
+    $this->loadAutoloader($targetRoot);
+
+    $deleted = 0;
+    if (class_exists(\Base\Module\CacheModule::class)) {
+      \Base\Module\CacheModule::flushMemory();
+      $deleted += \Base\Module\CacheModule::flush('views', $targetRoot);
+      $deleted += \Base\Module\CacheModule::flush('', $targetRoot);
+    }
+
+    $cacheDir = $targetRoot . '/Cache';
+    if (is_dir($cacheDir)) {
+      $realCacheRoot = realpath($cacheDir);
+      if ($realCacheRoot !== false) {
+        $normCacheRoot = rtrim(str_replace('\\', '/', $realCacheRoot), '/');
+        $it = new \RecursiveIteratorIterator(
+          new \RecursiveDirectoryIterator($realCacheRoot, \RecursiveDirectoryIterator::SKIP_DOTS),
+          \RecursiveIteratorIterator::CHILD_FIRST
+        );
+
+        foreach ($it as $entry) {
+          $entryPath = str_replace('\\', '/', $entry->getPathname());
+          if (is_link($entryPath)) {
+            continue;
+          }
+          $realEntry = realpath($entryPath);
+          if ($realEntry === false) {
+            continue;
+          }
+          $normReal = str_replace('\\', '/', $realEntry);
+          if (!str_starts_with($normReal, $normCacheRoot . '/')) {
+            continue;
+          }
+
+          $baseName = basename($normReal);
+          if ($baseName === '.htaccess' || $baseName === '.gitkeep') {
+            continue;
+          }
+
+          if ($entry->isFile()) {
+            if (@unlink($normReal)) {
+              $deleted++;
+            }
+          } elseif ($entry->isDir() && $baseName !== 'Views') {
+            $items = @scandir($normReal);
+            if (is_array($items) && count($items) <= 2) {
+              @rmdir($normReal);
+            }
+          }
+        }
+      }
+    }
+
+    $opcacheCleared = false;
+    if (function_exists('opcache_reset')) {
+      $opcacheCleared = @opcache_reset();
+    }
+
+    echo "✅ Caché limpiada en {$targetRoot}/Cache: {$deleted} archivo(s) eliminado(s)";
+    if ($opcacheCleared) {
+      echo " + OPcache invalidado";
+    }
+    echo ".\n";
+
+    return 0;
+  }
+
+  /**
+   * Ejecuta `tests/run_tests.php` y suites modulares en `tests/Unit/` y `tests/Feature/`.
+   *
+   * @param array<int, string> $args Opciones (`--filter=patron`, `--path=ruta`).
+   * @return int Código de salida agregado (`0` si pasan todas, `1` si alguna falla).
+   */
+  private function handleTest(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $filter = trim((string)($parsed['options']['filter'] ?? ''));
+    $baseDir = $this->resolveTargetPath($parsed['options']['path'] ?? null);
+
+    $testsDir = is_dir($baseDir . '/tests') ? ($baseDir . '/tests') : ($this->frameworkPath . '/tests');
+    $runRoot = dirname($testsDir);
+    if (!is_dir($testsDir)) {
+      echo "ℹ️  No se encontró el directorio tests/ en {$baseDir}.\n";
+      return 0;
+    }
+
+    $modularFiles = [];
+    foreach (['Unit', 'Feature'] as $subDir) {
+      $subPath = $testsDir . '/' . $subDir;
+      if (!is_dir($subPath)) {
+        continue;
+      }
+      $it = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($subPath, \RecursiveDirectoryIterator::SKIP_DOTS)
+      );
+      foreach ($it as $file) {
+        if ($file->isFile() && strtolower((string)$file->getExtension()) === 'php') {
+          $modularFiles[] = str_replace('\\', '/', $file->getPathname());
+        }
+      }
+    }
+    sort($modularFiles, SORT_STRING);
+
+    $selectedModular = [];
+    foreach ($modularFiles as $filePath) {
+      $rel = ltrim(substr($filePath, strlen($testsDir)), '/');
+      if ($filter === '') {
+        $selectedModular[] = $filePath;
+        continue;
+      }
+      if (stripos($rel, $filter) !== false) {
+        $selectedModular[] = $filePath;
+        continue;
+      }
+      $content = @file_get_contents($filePath);
+      if (is_string($content) && stripos($content, $filter) !== false) {
+        $selectedModular[] = $filePath;
+      }
+    }
+
+    $runTestsPath = $testsDir . '/run_tests.php';
+    $shouldRunMainSuite = is_file($runTestsPath) && (
+      $filter === ''
+      || stripos('run_tests.php', $filter) !== false
+      || $selectedModular === []
+    );
+
+    $targets = [];
+    if ($shouldRunMainSuite) {
+      $targets[] = $runTestsPath;
+    }
+    foreach ($selectedModular as $modFile) {
+      $targets[] = $modFile;
+    }
+
+    if ($targets === []) {
+      echo "⚠️  No se encontraron archivos de prueba que coincidan con '{$filter}'.\n";
+      return 1;
+    }
+
+    $phpBinary = PHP_BINARY ?: 'php';
+    $overallCode = 0;
+
+    foreach ($targets as $testFile) {
+      $relName = ltrim(substr($testFile, strlen($runRoot)), '/');
+      echo "\n🧪 Ejecutando {$relName}" . ($filter !== '' ? " (filter: {$filter})" : '') . "...\n";
+      $cmd = [$phpBinary, $testFile];
+      if ($filter !== '') {
+        $cmd[] = '--filter=' . $filter;
+      }
+      $env = $_ENV;
+      if ($filter !== '') {
+        $env['FRAME_TEST_FILTER'] = $filter;
+      }
+
+      $proc = proc_open($cmd, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $runRoot, $env ?: null);
+      $code = is_resource($proc) ? proc_close($proc) : 1;
+      if ($code !== 0) {
+        $overallCode = 1;
+      }
+    }
+
+    return $overallCode;
+  }
+
+  /**
+   * Ejecuta las migraciones pendientes en `App/Database/Migrations/`.
+   *
+   * @param array<int, string> $args Opciones (`--path=ruta`, `--sqlite=archivo`).
+   * @return int Código de salida.
+   */
+  private function handleMigrate(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $customPath = $parsed['options']['path'] ?? null;
+    $sqlitePath = $parsed['options']['sqlite'] ?? null;
+    $targetRoot = $this->resolveTargetPath($customPath);
+
+    require_once __DIR__ . '/FrameworkGuard.php';
+    if ($customPath === null || \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($targetRoot)) {
+      \Base\ScriptComposer\FrameworkGuard::abortIfFrameworkRepo("'frame migrate'", $targetRoot);
+    }
+
+    $this->loadProjectBootstrap($targetRoot, true);
+
+    try {
+      $pdo = $this->resolveCliPdo($sqlitePath);
+      $migrator = new \Base\Database\Migrator($pdo, $targetRoot);
+      $res = $migrator->migrate();
+
+      if ($res['executed'] === []) {
+        echo "ℹ️  No hay migraciones pendientes.\n";
+        return 0;
+      }
+
+      echo "✅ Migraciones ejecutadas (batch #{$res['batch']}):\n";
+      foreach ($res['executed'] as $mig) {
+        echo "   • {$mig}\n";
+      }
+      return 0;
+    } catch (\Throwable $e) {
+      echo "❌ Error en migrate: " . $e->getMessage() . "\n";
+      return 1;
+    }
+  }
+
+  /**
+   * Revierte los últimos lotes de migraciones ejecutadas.
+   *
+   * @param array<int, string> $args Opciones (`--steps=1`, `--step=1`, `--path=ruta`, `--sqlite=archivo`).
+   * @return int Código de salida.
+   */
+  private function handleMigrateRollback(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $customPath = $parsed['options']['path'] ?? null;
+    $sqlitePath = $parsed['options']['sqlite'] ?? null;
+    $stepsRaw = $parsed['options']['steps'] ?? $parsed['options']['step'] ?? '1';
+    $steps = max(1, (int)$stepsRaw);
+    $targetRoot = $this->resolveTargetPath($customPath);
+
+    require_once __DIR__ . '/FrameworkGuard.php';
+    if ($customPath === null || \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($targetRoot)) {
+      \Base\ScriptComposer\FrameworkGuard::abortIfFrameworkRepo("'frame migrate:rollback'", $targetRoot);
+    }
+
+    $this->loadProjectBootstrap($targetRoot, true);
+
+    try {
+      $pdo = $this->resolveCliPdo($sqlitePath);
+      $migrator = new \Base\Database\Migrator($pdo, $targetRoot);
+      $res = $migrator->rollback($steps);
+
+      if ($res['rolled_back'] === []) {
+        echo "ℹ️  No hay migraciones ejecutadas para revertir.\n";
+        return 0;
+      }
+
+      echo "✅ Rollback completado (" . count($res['rolled_back']) . " migración/es):\n";
+      foreach ($res['rolled_back'] as $mig) {
+        echo "   • {$mig}\n";
+      }
+      return 0;
+    } catch (\Throwable $e) {
+      echo "❌ Error en migrate:rollback: " . $e->getMessage() . "\n";
+      return 1;
+    }
+  }
+
+  /**
+   * Imprime el estado de todas las migraciones detectadas y registradas en `_migrations`.
+   *
+   * @param array<int, string> $args Opciones (`--path=ruta`, `--sqlite=archivo`).
+   * @return int Código de salida.
+   */
+  private function handleMigrateStatus(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $customPath = $parsed['options']['path'] ?? null;
+    $sqlitePath = $parsed['options']['sqlite'] ?? null;
+    $targetRoot = $this->resolveTargetPath($customPath);
+
+    require_once __DIR__ . '/FrameworkGuard.php';
+    if ($customPath === null || \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($targetRoot)) {
+      \Base\ScriptComposer\FrameworkGuard::abortIfFrameworkRepo("'frame migrate:status'", $targetRoot);
+    }
+
+    $this->loadProjectBootstrap($targetRoot, true);
+
+    try {
+      $pdo = $this->resolveCliPdo($sqlitePath);
+      $migrator = new \Base\Database\Migrator($pdo, $targetRoot);
+      $rows = $migrator->status();
+
+      if ($rows === []) {
+        echo "ℹ️  No hay migraciones registradas ni archivos en App/Database/Migrations/.\n";
+        return 0;
+      }
+
+      $tableRows = [];
+      foreach ($rows as $row) {
+        $statusLabel = $row['ran'] ? 'Ejecutada' : 'Pendiente';
+        if ($row['ran'] && !$row['file_exists']) {
+          $statusLabel = 'Ejecutada (sin archivo)';
+        }
+        $tableRows[] = [
+          $row['migration'],
+          $statusLabel,
+          $row['batch'] !== null ? (string)$row['batch'] : '-',
+          $row['executed_at'] ?? '-',
+        ];
+      }
+
+      $this->renderTable(['Migración', 'Estado', 'Batch', 'Ejecutada'], $tableRows);
+      return 0;
+    } catch (\Throwable $e) {
+      echo "❌ Error en migrate:status: " . $e->getMessage() . "\n";
+      return 1;
+    }
+  }
+
+  /**
+   * Ejecuta seeders ubicados en `App/Database/Seeders/`.
+   *
+   * @param array<int, string> $args Opciones (`[SeederClass]`, `--class=SeederClass`, `--path=ruta`, `--sqlite=archivo`).
+   * @return int Código de salida.
+   */
+  private function handleDbSeed(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $customPath = $parsed['options']['path'] ?? null;
+    $sqlitePath = $parsed['options']['sqlite'] ?? null;
+    $seederClass = $parsed['options']['class'] ?? ($parsed['positional'][0] ?? null);
+    $targetRoot = $this->resolveTargetPath($customPath);
+
+    require_once __DIR__ . '/FrameworkGuard.php';
+    if ($customPath === null || \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($targetRoot)) {
+      \Base\ScriptComposer\FrameworkGuard::abortIfFrameworkRepo("'frame db:seed'", $targetRoot);
+    }
+
+    $this->loadProjectBootstrap($targetRoot, true);
+
+    try {
+      $pdo = $this->resolveCliPdo($sqlitePath);
+      $seeder = new \Base\Database\Seeder($pdo, $targetRoot);
+      $res = $seeder->run($seederClass !== null ? (string)$seederClass : null);
+
+      if ($res['executed'] === []) {
+        echo "ℹ️  No se encontraron seeders en App/Database/Seeders/.\n";
+        return 0;
+      }
+
+      echo "✅ Seeders ejecutados:\n";
+      foreach ($res['executed'] as $item) {
+        echo "   • {$item}\n";
+      }
+      return 0;
+    } catch (\Throwable $e) {
+      echo "❌ Error en db:seed: " . $e->getMessage() . "\n";
+      return 1;
+    }
+  }
+
+  /**
+   * Procesa trabajos pendientes en la cola de base de datos (`_jobs`).
+   *
+   * @param array<int, string> $args Opciones (`--queue=default`, `--max-jobs=0`, `--once`, `--sqlite=archivo`, `--path=ruta`).
+   * @return int Código de salida.
+   */
+  private function handleQueueWork(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $customPath = $parsed['options']['path'] ?? null;
+    $sqlitePath = $parsed['options']['sqlite'] ?? null;
+    $queueName = trim((string)($parsed['options']['queue'] ?? 'default'));
+    if ($queueName === '') {
+      $queueName = 'default';
+    }
+    $maxJobs = isset($parsed['flags']['once'])
+      ? 1
+      : max(0, (int)($parsed['options']['max-jobs'] ?? 0));
+    $targetRoot = $this->resolveTargetPath($customPath);
+
+    require_once __DIR__ . '/FrameworkGuard.php';
+    if ($customPath === null || \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($targetRoot)) {
+      \Base\ScriptComposer\FrameworkGuard::abortIfFrameworkRepo("'frame queue:work'", $targetRoot);
+    }
+
+    $this->loadProjectBootstrap($targetRoot, true);
+
+    try {
+      $pdo = $this->resolveCliPdo($sqlitePath);
+      $queue = new \Base\Database\Queue($pdo);
+      $res = $queue->work($queueName, $maxJobs, true);
+
+      if ($res['processed'] === 0) {
+        echo "ℹ️  No hay trabajos pendientes en la cola '{$queueName}'.\n";
+        return 0;
+      }
+
+      echo "✅ Cola '{$queueName}' procesada: {$res['processed']} trabajo(s) ({$res['succeeded']} exitosos, {$res['failed']} fallidos).\n";
+      return $res['failed'] > 0 ? 1 : 0;
+    } catch (\Throwable $e) {
+      echo "❌ Error en queue:work: " . $e->getMessage() . "\n";
+      return 1;
+    }
+  }
+
+  /**
+   * Evalúa y ejecuta las tareas programadas vencidas desde `App/Console/schedule.php`.
+   *
+   * @param array<int, string> $args Opciones (`--path=ruta`, `--now="Y-m-d H:i"`).
+   * @return int Código de salida.
+   */
+  private function handleScheduleRun(array $args): int
+  {
+    $parsed = $this->parseCommandOptions($args);
+    $customPath = $parsed['options']['path'] ?? null;
+    $nowRaw = $parsed['options']['now'] ?? null;
+    $targetRoot = $this->resolveTargetPath($customPath);
+
+    require_once __DIR__ . '/FrameworkGuard.php';
+    if ($customPath === null || \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($targetRoot)) {
+      \Base\ScriptComposer\FrameworkGuard::abortIfFrameworkRepo("'frame schedule:run'", $targetRoot);
+    }
+
+    $this->loadProjectBootstrap($targetRoot, true);
+
+    try {
+      $now = ($nowRaw !== null && trim((string)$nowRaw) !== '')
+        ? new \DateTimeImmutable(trim((string)$nowRaw))
+        : new \DateTimeImmutable('now');
+
+      $scheduler = new \Base\Console\Scheduler();
+      $candidates = [
+        $targetRoot . '/App/Console/schedule.php',
+        $targetRoot . '/App/Config/schedule.php',
+      ];
+      $scheduleFile = null;
+      foreach ($candidates as $candidate) {
+        if (is_file($candidate)) {
+          $scheduleFile = $candidate;
+          break;
+        }
+      }
+
+      if ($scheduleFile === null) {
+        echo "ℹ️  No se encontró App/Console/schedule.php en {$targetRoot}.\n";
+        return 0;
+      }
+
+      $returned = (static function (string $file, \Base\Console\Scheduler $scheduler): mixed {
+        return require $file;
+      })($scheduleFile, $scheduler);
+
+      if ($returned instanceof \Base\Console\Scheduler) {
+        $scheduler = $returned;
+      } elseif (is_callable($returned)) {
+        $returned($scheduler);
+      }
+
+      $results = $scheduler->runDue($now);
+      if ($results === []) {
+        echo "ℹ️  No hay tareas programadas vencidas para " . $now->format('Y-m-d H:i') . ".\n";
+        return 0;
+      }
+
+      $hasError = false;
+      foreach ($results as $item) {
+        if (($item['status'] ?? '') === 'ok') {
+          echo "✅ [{$item['expression']}] {$item['name']}\n";
+        } else {
+          $hasError = true;
+          echo "❌ [{$item['expression']}] {$item['name']}: " . ($item['error'] ?? 'Error desconocido') . "\n";
+        }
+      }
+
+      return $hasError ? 1 : 0;
+    } catch (\Throwable $e) {
+      echo "❌ Error en schedule:run: " . $e->getMessage() . "\n";
+      return 1;
+    }
+  }
+
+  /**
+   * Carga el autoloader de Composer del proyecto o del framework.
+   *
+   * @param string $targetRoot Ruta raíz del proyecto.
+   * @return void
+   */
+  private function loadAutoloader(string $targetRoot): void
+  {
+    $candidates = [
+      $targetRoot . '/vendor/autoload.php',
+      $this->workingPath . '/vendor/autoload.php',
+      $this->frameworkPath . '/vendor/autoload.php',
+    ];
+    foreach ($candidates as $autoload) {
+      if (is_file($autoload)) {
+        require_once $autoload;
+        return;
+      }
+    }
+  }
+
+  /**
+   * Prepara el autoloader, entorno `.env` y configuración para comandos de rutas/BD.
+   *
+   * @param string $targetRoot   Ruta raíz del proyecto.
+   * @param bool   $loadEnvAndDb Si debe cargar `.env` y `config.php`.
+   * @return void
+   */
+  private function loadProjectBootstrap(string $targetRoot, bool $loadEnvAndDb): void
+  {
+    $this->loadAutoloader($targetRoot);
+
+    if (!defined('ROOT_PATH')) {
+      define('ROOT_PATH', $targetRoot);
+    }
+
+    if (!$loadEnvAndDb) {
+      return;
+    }
+
+    if (is_file($targetRoot . '/.env') && class_exists(\Dotenv\Dotenv::class)) {
+      \Dotenv\Dotenv::createImmutable($targetRoot)->safeLoad();
+    }
+
+    if (is_file($targetRoot . '/config.php')) {
+      require_once $targetRoot . '/config.php';
+    } elseif (is_file($this->frameworkPath . '/config.php')) {
+      require_once $this->frameworkPath . '/config.php';
+    }
+  }
+
+  /**
+   * Resuelve una instancia PDO opcional para pruebas SQLite aisladas o usa `Conexion::tryGetPdo()`.
+   *
+   * @param string|null $sqlitePath Ruta SQLite opcional (`--sqlite=...`).
+   * @return PDO|null
+   */
+  private function resolveCliPdo(?string $sqlitePath): ?PDO
+  {
+    if ($sqlitePath === null || trim($sqlitePath) === '') {
+      return null;
+    }
+
+    return \Core\Conexion::tryGetPdo([
+      'driver'      => 'sqlite',
+      'sqlite_path' => trim($sqlitePath),
+    ]);
+  }
+
+  /**
+   * Recolecta un mapa `[ruta => mtime:size]` para el watcher excluyendo salidas generadas.
+   *
+   * @param array<int, string> $dirs       Directorios a observar.
+   * @param string             $targetRoot Ruta raíz del proyecto.
+   * @return array<string, string>
+   */
+  private function collectWatchSnapshot(array $dirs, string $targetRoot): array
+  {
+    $snapshot = [];
+    $excludedPrefixes = [
+      $targetRoot . '/App/Public/Min/',
+    ];
+    $excludedFiles = [
+      $targetRoot . '/App/Public/Css/jit-compiled.css',
+      $targetRoot . '/App/Config/preloadFonts.json',
+    ];
+
+    foreach ($dirs as $dir) {
+      if (!is_dir($dir)) {
+        continue;
+      }
+      $it = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($dir, \RecursiveDirectoryIterator::SKIP_DOTS)
+      );
+      foreach ($it as $file) {
+        if (!$file->isFile()) {
+          continue;
+        }
+        $path = str_replace('\\', '/', $file->getPathname());
+        $skip = in_array($path, $excludedFiles, true);
+        if (!$skip) {
+          foreach ($excludedPrefixes as $prefix) {
+            if (str_starts_with($path, $prefix)) {
+              $skip = true;
+              break;
+            }
+          }
+        }
+        if ($skip) {
+          continue;
+        }
+        $snapshot[$path] = $file->getMTime() . ':' . $file->getSize();
+      }
+    }
+
+    ksort($snapshot, SORT_STRING);
+    return $snapshot;
+  }
+
+  /**
+   * Compara dos snapshots de archivos y devuelve las rutas modificadas, agregadas o eliminadas.
+   *
+   * @param array<string, string> $prev Snapshot previo.
+   * @param array<string, string> $curr Snapshot actual.
+   * @return array<int, string>
+   */
+  private function diffWatchSnapshots(array $prev, array $curr): array
+  {
+    $changed = [];
+    foreach ($curr as $path => $sig) {
+      if (!isset($prev[$path]) || $prev[$path] !== $sig) {
+        $changed[] = basename($path);
+      }
+    }
+    foreach ($prev as $path => $sig) {
+      if (!isset($curr[$path])) {
+        $changed[] = basename($path);
+      }
+    }
+    return array_values(array_unique($changed));
+  }
+
+  /**
+   * Formatea la acción de una ruta para imprimir en `routes:list`.
+   *
+   * @param mixed $action Acción registrada en `Core\Route`.
+   * @return string
+   */
+  private function formatRouteAction(mixed $action): string
+  {
+    if ($action instanceof \Closure) {
+      return 'Closure';
+    }
+    if (is_array($action) && count($action) === 2) {
+      return (string)$action[0] . '@' . (string)$action[1];
+    }
+    if (is_string($action) && $action !== '') {
+      return $action;
+    }
+    return is_callable($action) ? 'Callable' : '-';
+  }
+
+  /**
+   * Imprime una tabla ASCII alineada en consola.
+   *
+   * @param array<int, string>             $headers Encabezados de columna.
+   * @param array<int, array<int, string>> $rows    Filas de datos.
+   * @return void
+   */
+  private function renderTable(array $headers, array $rows): void
+  {
+    $widths = array_map(static fn(string $h): int => mb_strlen($h, 'UTF-8'), $headers);
+    foreach ($rows as $row) {
+      foreach ($row as $i => $cell) {
+        $len = mb_strlen((string)$cell, 'UTF-8');
+        if ($len > ($widths[$i] ?? 0)) {
+          $widths[$i] = $len;
+        }
+      }
+    }
+
+    $sep = '+';
+    foreach ($widths as $w) {
+      $sep .= str_repeat('-', $w + 2) . '+';
+    }
+
+    $printRow = static function (array $cols) use ($widths): void {
+      echo '|';
+      foreach ($widths as $i => $w) {
+        $val = (string)($cols[$i] ?? '');
+        $pad = max(0, $w - mb_strlen($val, 'UTF-8'));
+        echo ' ' . $val . str_repeat(' ', $pad) . ' |';
+      }
+      echo "\n";
+    };
+
+    echo "\n{$sep}\n";
+    $printRow($headers);
+    echo "{$sep}\n";
+    foreach ($rows as $row) {
+      $printRow($row);
+    }
+    echo "{$sep}\n";
+  }
+
+  /**
+   * Parsea flags (`--flag`), opciones (`--key=val` o `--key val`) y argumentos posicionales.
+   *
+   * @param array<int, string> $args Argumentos recibidos tras el subcomando.
+   * @return array{options: array<string, string>, flags: array<string, bool>, positional: array<int, string>}
+   */
+  private function parseCommandOptions(array $args): array
+  {
+    $options = [];
+    $flags = [];
+    $positional = [];
+
+    $count = count($args);
+    for ($i = 0; $i < $count; $i++) {
+      $arg = (string)$args[$i];
+      if (str_starts_with($arg, '--')) {
+        $body = substr($arg, 2);
+        $eqPos = strpos($body, '=');
+        if ($eqPos !== false) {
+          $key = strtolower(substr($body, 0, $eqPos));
+          $val = substr($body, $eqPos + 1);
+          $options[$key] = $val;
+        } else {
+          $key = strtolower($body);
+          if (isset($args[$i + 1]) && !str_starts_with((string)$args[$i + 1], '-') && in_array($key, ['port', 'host', 'filter', 'path', 'steps', 'step', 'class', 'method', 'interval', 'sqlite', 'queue', 'max-jobs', 'now'], true)) {
+            $options[$key] = (string)$args[++$i];
+          } else {
+            $flags[$key] = true;
+          }
+        }
+        continue;
+      }
+
+      $positional[] = $arg;
+    }
+
+    return [
+      'options'    => $options,
+      'flags'      => $flags,
+      'positional' => $positional,
+    ];
+  }
+
+  /**
+   * Resuelve una ruta destino opcional relativa o absoluta respecto a `$workingPath`.
+   *
+   * @param string|null $customPath Ruta opcional entregada por `--path`.
+   * @return string
+   */
+  private function resolveTargetPath(?string $customPath): string
+  {
+    if ($customPath === null || trim($customPath) === '') {
+      return $this->workingPath;
+    }
+
+    $normalized = str_replace('\\', '/', trim($customPath));
+    if (!str_starts_with($normalized, '/') && !preg_match('/^[a-zA-Z]:\//', $normalized)) {
+      $normalized = $this->workingPath . '/' . ltrim($normalized, '/');
+    }
+    return rtrim($normalized, '/');
   }
 
   /**
@@ -454,7 +1525,6 @@ class FrameCli
       }
     }
 
-    // Eliminar archivos o carpetas en destino que ya no existen en origen
     $dstItems = @scandir($dst);
     if (is_array($dstItems)) {
       foreach ($dstItems as $dstItem) {
@@ -502,7 +1572,7 @@ class FrameCli
       return $this->commands[$command];
     }
 
-    foreach ($this->commands as $key => $config) {
+    foreach ($this->commands as $config) {
       if (!empty($config['aliases']) && in_array($command, $config['aliases'], true)) {
         return $config;
       }
@@ -532,11 +1602,15 @@ class FrameCli
 
   /**
    * Despacha el comando en un proceso PHP secundario independiente con STDIN/STDOUT directos.
+   *
+   * @param string             $scriptFile Ruta del script PHP a ejecutar.
+   * @param array<int, string> $args       Argumentos CLI.
+   * @param string|null        $cwd        Directorio de trabajo opcional.
+   * @return int Código de salida del proceso.
    */
-  private function dispatch(string $scriptFile, array $args): int
+  private function dispatch(string $scriptFile, array $args, ?string $cwd = null): int
   {
     $phpBinary = PHP_BINARY ?: 'php';
-
     $cmd = array_merge([$phpBinary, $scriptFile], $args);
 
     $descriptors = [
@@ -545,7 +1619,7 @@ class FrameCli
       2 => STDERR
     ];
 
-    $process = proc_open($cmd, $descriptors, $pipes, $this->workingPath);
+    $process = proc_open($cmd, $descriptors, $pipes, $cwd ?? $this->workingPath);
 
     if (is_resource($process)) {
       return proc_close($process);
@@ -567,7 +1641,6 @@ class FrameCli
     echo "Uso:\n";
     echo "  \033[33mframe <comando> [argumentos] [opciones]\033[0m\n\n";
 
-    // Agrupar comandos por categoría
     $categories = [];
     foreach ($this->commands as $cmdName => $info) {
       $categories[$info['category']][$cmdName] = $info;

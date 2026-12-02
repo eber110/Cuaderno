@@ -69,17 +69,21 @@ class RemoteCli
     string $seed,
     ?int $timestamp = null
   ): array {
-    $ts = (string)($timestamp ?? time());
-    $shaLower = strtolower($payloadSha256);
-    $signature = hash_hmac('sha256', $ts . '|' . $action . '|' . $shaLower, $token . '|' . $seed);
+    self::ensureSupportModules();
+    return \Base\Module\RemoteDeployClient::buildSignatureHeaders($action, $payloadSha256, $token, $seed, $timestamp);
+  }
 
-    return [
-      'X-Deploy-Token'     => $token,
-      'X-Deploy-Action'    => $action,
-      'X-Deploy-Timestamp' => $ts,
-      'X-Deploy-Sha256'    => $shaLower,
-      'X-Deploy-Signature' => $signature,
-    ];
+  /**
+   * Asegura la carga de EnvModule y RemoteDeployClient aunque se ejecute sin autoloader completo.
+   */
+  private static function ensureSupportModules(): void
+  {
+    if (!class_exists(\Base\Module\EnvModule::class) && is_file(__DIR__ . '/../Module/EnvModule.php')) {
+      require_once __DIR__ . '/../Module/EnvModule.php';
+    }
+    if (!class_exists(\Base\Module\RemoteDeployClient::class) && is_file(__DIR__ . '/../Module/RemoteDeployClient.php')) {
+      require_once __DIR__ . '/../Module/RemoteDeployClient.php';
+    }
   }
 
   public function __construct(?string $basePath = null)
@@ -94,6 +98,7 @@ class RemoteCli
     if (file_exists($autoload)) {
       require_once $autoload;
     }
+    self::ensureSupportModules();
 
     $composerJson = $this->basePath . '/composer.json';
     if (is_file($composerJson)) {
@@ -244,57 +249,14 @@ class RemoteCli
   }
 
   /**
-   * Lee DEPLOY_URL, DEPLOY_TOKEN, SEED y MAXMIND_LICENSE_KEY desde .env y deploy.json.
+   * Lee DEPLOY_URL, DEPLOY_TOKEN, SEED y MAXMIND_LICENSE_KEY desde .env, perfil local y deploy.json.
    *
-   * @return array{url: string, token: string, seed: string, maxmindKey: string}
+   * @return array{url: string, token: string, seed: string, maxmindKey: string, allow_insecure_http: bool}
    */
   private function loadConfig(): array
   {
-    $config = [
-      'url'        => '',
-      'token'      => '',
-      'seed'       => '',
-      'maxmindKey' => '',
-    ];
-
-    $envFile = $this->basePath . '/.env';
-    if (is_file($envFile)) {
-      $lines = @file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-      foreach ($lines as $line) {
-        $line = trim($line);
-        if ($line === '' || str_starts_with($line, '#')) {
-          continue;
-        }
-        if (str_starts_with($line, 'DEPLOY_URL=')) {
-          $config['url'] = trim(substr($line, 11), " \"'");
-        } elseif (str_starts_with($line, 'DEPLOY_TOKEN=')) {
-          $config['token'] = trim(substr($line, 13), " \"'");
-        } elseif (str_starts_with($line, 'SEED=')) {
-          $config['seed'] = trim(substr($line, 5), " \"'");
-        } elseif (str_starts_with($line, 'MAXMIND_LICENSE_KEY=')) {
-          $config['maxmindKey'] = trim(substr($line, 20), " \"'");
-        }
-      }
-    }
-
-    $jsonFile = $this->basePath . '/deploy.json';
-    if (is_file($jsonFile)) {
-      $data = json_decode((string)@file_get_contents($jsonFile), true);
-      if (is_array($data)) {
-        if (!empty($data['url'])) {
-          $config['url'] = (string)$data['url'];
-        }
-        if (!empty($data['token'])) {
-          $config['token'] = (string)$data['token'];
-        }
-      }
-    }
-
-    if ($config['url'] !== '' && !str_ends_with(strtolower($config['url']), '.php')) {
-      $config['url'] = rtrim($config['url'], '/') . '/deploy.php';
-    }
-
-    return $config;
+    self::ensureSupportModules();
+    return \Base\Module\RemoteDeployClient::loadCredentials($this->basePath);
   }
 
   /**
@@ -1133,84 +1095,25 @@ class RemoteCli
    */
   private function downloadConsistentBackup(array $config, string $destPath, bool $allowInsecureSsl): array
   {
-    $payloadJson = '{}';
-    $payloadSha = hash('sha256', $payloadJson);
-    $headersAssoc = self::buildSignatureHeaders('db_pull', $payloadSha, $config['token'], $config['seed']);
-    $headers = [];
-    foreach ($headersAssoc as $k => $v) {
-      $headers[] = $k . ': ' . $v;
-    }
-    $headers[] = 'Content-Type: application/json';
+    self::ensureSupportModules();
+    $res = \Base\Module\RemoteDeployClient::downloadStream('db_pull', [], $destPath, $this->basePath, [
+      'credentials'       => $config,
+      'timeout'           => 300,
+      'allowInsecureSsl'  => $allowInsecureSsl,
+      'allowInsecureHttp' => true,
+      'userAgent'         => 'EberFrame-Remote/1.0',
+      'verifyHeaderSha256' => true,
+    ]);
 
-    $partPath = $destPath . '.part.' . bin2hex(random_bytes(4));
-    $fp = @fopen($partPath, 'wb');
-    if (!$fp) {
-      echo "\n❌ Error: No se pudo crear archivo temporal de descarga en '{$partPath}'.\n\n";
+    if (empty($res['success'])) {
+      echo "\n❌ " . ($res['error'] ?? 'Error descargando respaldo consistente.') . "\n\n";
       exit(1);
-    }
-
-    $respHeaders = [];
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $config['url']);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $payloadJson);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-    curl_setopt($ch, CURLOPT_USERAGENT, 'EberFrame-Remote/1.0');
-    curl_setopt($ch, CURLOPT_TIMEOUT, 300);
-    curl_setopt($ch, CURLOPT_FILE, $fp);
-    curl_setopt($ch, CURLOPT_HEADERFUNCTION, static function ($chHandle, string $headerLine) use (&$respHeaders): int {
-      $len = strlen($headerLine);
-      $parts = explode(':', $headerLine, 2);
-      if (count($parts) === 2) {
-        $respHeaders[strtolower(trim($parts[0]))] = trim($parts[1]);
-      }
-      return $len;
-    });
-
-    $this->applyTlsOptions($ch, !$allowInsecureSsl);
-    $ok = curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlErr = curl_error($ch);
-    curl_close($ch);
-    fclose($fp);
-
-    if ($ok === false) {
-      @unlink($partPath);
-      echo "\n❌ Error de conexión cURL descargando respaldo: {$curlErr}\n\n";
-      exit(1);
-    }
-
-    if ($httpCode !== 200) {
-      $errRaw = (string)@file_get_contents($partPath);
-      @unlink($partPath);
-      $errJson = json_decode($errRaw, true);
-      $msg = is_array($errJson) && !empty($errJson['error']) ? $errJson['error'] : substr($errRaw, 0, 300);
-      echo "\n❌ El servidor respondió HTTP {$httpCode} al generar respaldo: {$msg}\n\n";
-      exit(1);
-    }
-
-    $expectedSha = strtolower((string)($respHeaders['x-backup-sha256'] ?? ''));
-    $actualSha = strtolower((string)@hash_file('sha256', $partPath));
-    if ($expectedSha === '' || !hash_equals($expectedSha, $actualSha)) {
-      @unlink($partPath);
-      echo "\n❌ Error de integridad: el SHA-256 del respaldo descargado no coincide con X-Backup-Sha256.\n\n";
-      exit(1);
-    }
-
-    if (!@rename($partPath, $destPath)) {
-      if (!@copy($partPath, $destPath)) {
-        @unlink($partPath);
-        echo "\n❌ Error al mover el respaldo verificado hacia '{$destPath}'.\n\n";
-        exit(1);
-      }
-      @unlink($partPath);
     }
 
     return [
-      'path'   => $destPath,
-      'bytes'  => (int)@filesize($destPath),
-      'sha256' => $actualSha,
+      'path'   => (string)$res['path'],
+      'bytes'  => (int)$res['bytes'],
+      'sha256' => (string)$res['sha256'],
     ];
   }
 
@@ -1222,29 +1125,14 @@ class RemoteCli
    */
   private function sendJsonAction(array $config, string $action, array $payload, bool $allowInsecureSsl): array
   {
-    $rawBody = empty($payload) ? '{}' : (string)json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    $payloadSha = hash('sha256', $rawBody);
-    $headersAssoc = self::buildSignatureHeaders($action, $payloadSha, $config['token'], $config['seed']);
-    $headers = [
-      'Accept: application/json',
-      'Content-Type: application/json',
-    ];
-    foreach ($headersAssoc as $k => $v) {
-      $headers[] = $k . ': ' . $v;
-    }
-
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $config['url']);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $rawBody);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-    curl_setopt($ch, CURLOPT_USERAGENT, 'EberFrame-Remote/1.0');
-    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 180);
-    $this->applyTlsOptions($ch, !$allowInsecureSsl);
-
-    return $this->executeAndDecodeCurl($ch);
+    self::ensureSupportModules();
+    return \Base\Module\RemoteDeployClient::sendAction($action, $payload, $this->basePath, [
+      'credentials'       => $config,
+      'timeout'           => 180,
+      'allowInsecureSsl'  => $allowInsecureSsl,
+      'allowInsecureHttp' => true,
+      'userAgent'         => 'EberFrame-Remote/1.0',
+    ]);
   }
 
   /**
@@ -1284,29 +1172,20 @@ class RemoteCli
     $zip->close();
 
     $zipSha = (string)@hash_file('sha256', $zipTmp);
-    $headersAssoc = self::buildSignatureHeaders('geoip_chunk', $zipSha, $config['token'], $config['seed']);
-    $headers = ['Accept: application/json'];
-    foreach ($headersAssoc as $k => $v) {
-      $headers[] = $k . ': ' . $v;
-    }
-
     $postData = [
       'token'   => $config['token'],
       'package' => new \CURLFile($zipTmp, 'application/zip', basename($zipTmp)),
     ];
 
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $config['url']);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $postData);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-    curl_setopt($ch, CURLOPT_USERAGENT, 'EberFrame-Deploy/1.0');
-    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 300);
-    $this->applyTlsOptions($ch, !$allowInsecureSsl);
+    self::ensureSupportModules();
+    $result = \Base\Module\RemoteDeployClient::sendMultipartAction('geoip_chunk', $postData, $zipSha, $this->basePath, [
+      'credentials'       => $config,
+      'timeout'           => 300,
+      'allowInsecureSsl'  => $allowInsecureSsl,
+      'allowInsecureHttp' => true,
+      'userAgent'         => 'EberFrame-Deploy/1.0',
+    ]);
 
-    $result = $this->executeAndDecodeCurl($ch);
     @unlink($zipTmp);
     return $result;
   }
@@ -1326,12 +1205,6 @@ class RemoteCli
     bool $allowInsecureSsl
   ): array {
     $payloadSha = hash('sha256', $uploadId . '|' . $chunkIndex . '|' . $chunkTotal . '|' . $chunkSha);
-    $headersAssoc = self::buildSignatureHeaders('geoip_chunk', $payloadSha, $config['token'], $config['seed']);
-    $headers = ['Accept: application/json'];
-    foreach ($headersAssoc as $k => $v) {
-      $headers[] = $k . ': ' . $v;
-    }
-
     $postData = [
       'upload_id'    => $uploadId,
       'chunk_index'  => (string)$chunkIndex,
@@ -1340,78 +1213,14 @@ class RemoteCli
       'chunk'        => new \CURLFile($partFile, 'application/gzip', basename($partFile)),
     ];
 
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $config['url']);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $postData);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-    curl_setopt($ch, CURLOPT_USERAGENT, 'EberFrame-Remote/1.0');
-    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 300);
-    $this->applyTlsOptions($ch, !$allowInsecureSsl);
-
-    return $this->executeAndDecodeCurl($ch);
-  }
-
-  /**
-   * Aplica opciones TLS estrictas (con CaBundle) o inseguras si se pidió --allow-insecure-ssl.
-   */
-  private function applyTlsOptions($ch, bool $verifySsl): void
-  {
-    if (defined('CURLPROTO_HTTPS') && defined('CURLPROTO_HTTP')) {
-      curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS | CURLPROTO_HTTP);
-    }
-
-    if (!$verifySsl) {
-      curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-      curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
-      return;
-    }
-
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-
-    $caBundle = null;
-    if (class_exists('Composer\\CaBundle\\CaBundle')) {
-      $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
-    } elseif (is_file($this->frameworkPath . '/vendor/composer/ca-bundle/res/cacert.pem')) {
-      $caBundle = $this->frameworkPath . '/vendor/composer/ca-bundle/res/cacert.pem';
-    } elseif (is_file($this->basePath . '/vendor/composer/ca-bundle/res/cacert.pem')) {
-      $caBundle = $this->basePath . '/vendor/composer/ca-bundle/res/cacert.pem';
-    }
-    if ($caBundle && is_file($caBundle)) {
-      curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
-    }
-  }
-
-  /**
-   * Ejecuta cURL y decodifica la respuesta JSON remota.
-   *
-   * @return array<string, mixed>
-   */
-  private function executeAndDecodeCurl($ch): array
-  {
-    $raw = curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
-    curl_close($ch);
-
-    if ($raw === false) {
-      return ['success' => false, 'http_code' => $httpCode, 'error' => "Error de conexión cURL: {$curlError}"];
-    }
-
-    $json = json_decode((string)$raw, true);
-    if ($httpCode === 200 && is_array($json) && !empty($json['success'])) {
-      $json['http_code'] = $httpCode;
-      return $json;
-    }
-
-    return [
-      'success'   => false,
-      'http_code' => $httpCode,
-      'error'     => "Servidor respondió HTTP {$httpCode}: " . ($json['error'] ?? substr((string)$raw, 0, 300)),
-    ];
+    self::ensureSupportModules();
+    return \Base\Module\RemoteDeployClient::sendMultipartAction('geoip_chunk', $postData, $payloadSha, $this->basePath, [
+      'credentials'       => $config,
+      'timeout'           => 300,
+      'allowInsecureSsl'  => $allowInsecureSsl,
+      'allowInsecureHttp' => true,
+      'userAgent'         => 'EberFrame-Remote/1.0',
+    ]);
   }
 
   /**

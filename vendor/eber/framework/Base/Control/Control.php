@@ -95,8 +95,8 @@ class Control
       || (class_exists(\Base\Module\Session::class) && !empty($_COOKIE['auth_token']) && \Base\Module\Session::session_active());
 
     $useViewCache = !$hasActiveSession && $this->viewCacheTtl > 0 && (!defined('USE_CACHE') || USE_CACHE);
-    $cacheFile = null;
-    $cacheDir = null;
+    $viewsStore = null;
+    $viewCacheKey = null;
 
     if ($useViewCache) {
       $activeLoc = function_exists('locale') ? locale() : (defined('LANG_DEFAULT') ? LANG_DEFAULT : 'es');
@@ -109,24 +109,18 @@ class Control
 
       $themeName = function_exists('theme_name') ? theme_name() : 'default';
       $inlineFlag = $this->isInlineCss !== null ? ($this->isInlineCss ? '1' : '0') : (LoadViewStyle::isInlineCss() ? '1' : '0');
-      $cacheHash = md5($activeLoc . '|' . $routeStr . '|' . ($layout ?? '') . '|' . $themeName . '|' . $inlineFlag . '|' . $normPath);
-      $cacheDir = (defined('ROOT_PATH') ? rtrim(str_replace('\\', '/', ROOT_PATH), '/') : str_replace('\\', '/', (string)getcwd())) . '/Cache/Views/';
-      if (!is_dir($cacheDir)) {
-        @mkdir($cacheDir, 0775, true);
-      }
-      $cacheFile = $cacheDir . $activeLoc . '_' . $cacheHash . '.html';
+      $viewCacheKey = $activeLoc . '|' . $routeStr . '|' . ($layout ?? '') . '|' . $themeName . '|' . $inlineFlag . '|' . $normPath;
 
-      if (is_file($cacheFile) && (time() - (int)filemtime($cacheFile)) < $this->viewCacheTtl) {
-        $cachedHtml = @file_get_contents($cacheFile);
-        if ($cachedHtml !== false && $cachedHtml !== '') {
-          $cachedHtml = $this->injectFreshCsrfMeta($cachedHtml);
-          $this->viewCacheTtl = 0;
-          if ($this->isInlineCss !== null) {
-            LoadViewStyle::setInlineCss(null);
-          }
-          ResponseModule::sendContent($cachedHtml);
-          return;
+      $viewsStore = CacheModule::store('views');
+      $cachedHtml = $viewsStore->getRaw($viewCacheKey, $this->viewCacheTtl, '.html');
+      if ($cachedHtml !== null && $cachedHtml !== '') {
+        $cachedHtml = $this->injectFreshCsrfMeta($cachedHtml);
+        $this->viewCacheTtl = 0;
+        if ($this->isInlineCss !== null) {
+          LoadViewStyle::setInlineCss(null);
         }
+        ResponseModule::sendContent($cachedHtml);
+        return;
       }
     }
 
@@ -141,9 +135,8 @@ class Control
     // Agregar script de lazy loading si está habilitado
     $datas .= ViewOptimizerModule::getLazyLoadScript();
 
-    if ($useViewCache && $cacheFile !== null && $cacheDir !== null && is_string($datas) && $datas !== '') {
-      $this->pruneViewCache($cacheDir, $this->viewCacheTtl);
-      @file_put_contents($cacheFile, $datas, LOCK_EX);
+    if ($useViewCache && $viewsStore !== null && $viewCacheKey !== null && is_string($datas) && $datas !== '') {
+      $viewsStore->setRaw($viewCacheKey, $datas, $this->viewCacheTtl, '.html', self::MAX_VIEW_CACHE_FILES);
     }
     if ($useViewCache && is_string($datas) && $datas !== '') {
       $datas = $this->injectFreshCsrfMeta($datas);
@@ -170,42 +163,6 @@ class Control
 
     $meta = class_exists(SecurityModule::class) ? SecurityModule::csrfMeta() : '';
     return str_replace(self::CSRF_PLACEHOLDER, $meta, $html);
-  }
-
-  /**
-   * Poda archivos expirados y aplica un límite máximo en Cache/Views/ para prevenir agotamiento de disco.
-   */
-  private function pruneViewCache(string $cacheDir, int $ttl, int $maxFiles = self::MAX_VIEW_CACHE_FILES): void
-  {
-    $files = glob(rtrim($cacheDir, '/') . '/*.html');
-    if (!is_array($files) || empty($files)) {
-      return;
-    }
-
-    $now = time();
-    $maxAge = max($ttl, 3600);
-    $remaining = [];
-
-    foreach ($files as $file) {
-      $mtime = (int)@filemtime($file);
-      if ($mtime <= 0 || ($now - $mtime) >= $maxAge) {
-        @unlink($file);
-      } else {
-        $remaining[$file] = $mtime;
-      }
-    }
-
-    if (count($remaining) >= $maxFiles) {
-      asort($remaining, SORT_NUMERIC);
-      $excess = count($remaining) - $maxFiles + 1;
-      foreach (array_keys($remaining) as $oldFile) {
-        if ($excess <= 0) {
-          break;
-        }
-        @unlink($oldFile);
-        $excess--;
-      }
-    }
   }
 
   /**
@@ -801,12 +758,19 @@ class Control
    * Lee y decodifica el cuerpo JSON de la petición actual de forma acotada y segura.
    *
    * @param int|null $maxBytes Tope en bytes (null = MAX_INPUT_BYTES o 10 MB).
+   * @param bool $allowEmpty Si es true, un cuerpo vacío devuelve [] en lugar de null.
    * @return array|null Arreglo decodificado o null si el payload es inválido o excede el límite.
    */
-  protected function jsonInput(?int $maxBytes = null): ?array
+  protected function jsonInput(?int $maxBytes = null, bool $allowEmpty = false): ?array
   {
     $res = PhpRuntimeHardener::readJsonInput($maxBytes);
-    return !empty($res['ok']) && is_array($res['data']) ? $res['data'] : null;
+    if (!empty($res['ok']) && is_array($res['data'])) {
+      return $res['data'];
+    }
+    if ($allowEmpty && ($res['error'] ?? '') === 'El cuerpo JSON está vacío.') {
+      return [];
+    }
+    return null;
   }
 
   /**
@@ -828,10 +792,11 @@ class Control
    * @param string $route Ruta de destino
    * @param string|null $msg Mensaje opcional
    * @param int|null $type 0=success, 1=warning, 2=danger, null=error
+   * @param bool $useFlash Si es true, almacena el mensaje vía Session::flash() en lugar de query string.
    * @return never
    */
-  public function redirect(string $route, ?string $msg = null, ?int $type = null): never
+  public function redirect(string $route, ?string $msg = null, ?int $type = null, bool $useFlash = false): never
   {
-    ResponseModule::redirect($route, $msg, $type);
+    ResponseModule::redirect($route, $msg, $type, $useFlash);
   }
 }

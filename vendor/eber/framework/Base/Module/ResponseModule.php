@@ -20,25 +20,210 @@ namespace Base\Module;
 class ResponseModule
 {
   /**
+   * Modo retornable explícito sin `exit` para pruebas automatizadas (null = automático si APP_ENV === 'testing').
+   */
+  private static ?bool $explicitTestingMode = null;
+
+  /**
+   * Indica si en modo testing se debe lanzar una excepción controlada tras capturar la respuesta.
+   */
+  private static bool $testingThrow = false;
+
+  /**
+   * Última respuesta capturada durante el modo testing.
+   *
+   * @var array<string, mixed>|null
+   */
+  private static ?array $lastResponse = null;
+
+  /**
+   * Determina si el entorno actual corresponde explícitamente a pruebas (`testing`).
+   *
+   * @return bool
+   */
+  private static function isTestingEnvironment(): bool
+  {
+    if (class_exists(SecurityModule::class)) {
+      return SecurityModule::resolveEnvironment() === 'testing';
+    }
+
+    $candidates = [
+      $_ENV['APP_ENV'] ?? null,
+      $_SERVER['APP_ENV'] ?? null,
+      getenv('APP_ENV') !== false ? getenv('APP_ENV') : null,
+      defined('APP_ENV') ? APP_ENV : null,
+      defined('ENVIRONMENT') ? ENVIRONMENT : null,
+    ];
+
+    foreach ($candidates as $candidate) {
+      if ($candidate !== null && in_array(strtolower(trim((string)$candidate)), ['testing', 'test'], true)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Verifica si es seguro habilitar el modo retornable (solo entornos dev o testing; fail-closed en producción).
+   *
+   * @return bool
+   */
+  private static function canUseTestingMode(): bool
+  {
+    if (self::isTestingEnvironment()) {
+      return true;
+    }
+
+    if (class_exists(SecurityModule::class)) {
+      return SecurityModule::isDevelopment();
+    }
+
+    return defined('ENVIRONMENT')
+      && in_array(strtolower(trim((string)ENVIRONMENT)), ['local', 'development', 'dev', 'testing', 'test'], true);
+  }
+
+  /**
+   * Habilita o deshabilita el modo retornable sin `exit` para pruebas automatizadas.
+   * En producción queda siempre deshabilitado (fail-closed).
+   *
+   * @param bool $enabled True para evitar `exit` y capturar la respuesta en memoria.
+   * @param bool $throwException Si es true, lanza RuntimeException controlada tras capturar la respuesta.
+   * @return void
+   */
+  public static function setTestingMode(bool $enabled, bool $throwException = false): void
+  {
+    if (!self::canUseTestingMode()) {
+      self::$explicitTestingMode = false;
+      self::$testingThrow = false;
+      return;
+    }
+
+    self::$explicitTestingMode = $enabled;
+    self::$testingThrow = $enabled && $throwException;
+    if (!$enabled) {
+      self::$lastResponse = null;
+    }
+  }
+
+  /**
+   * Indica si el modo retornable sin `exit` está activo actualmente.
+   *
+   * @return bool
+   */
+  public static function isTestingMode(): bool
+  {
+    if (!self::canUseTestingMode()) {
+      return false;
+    }
+
+    if (self::$explicitTestingMode !== null) {
+      return self::$explicitTestingMode;
+    }
+
+    return self::isTestingEnvironment();
+  }
+
+  /**
+   * Devuelve la última respuesta capturada en modo testing.
+   *
+   * @return array<string, mixed>|null
+   */
+  public static function getLastResponse(): ?array
+  {
+    return self::$lastResponse;
+  }
+
+  /**
+   * Reinicia el estado y la respuesta capturada del modo testing.
+   *
+   * @return void
+   */
+  public static function resetTestingState(): void
+  {
+    self::$explicitTestingMode = null;
+    self::$testingThrow = false;
+    self::$lastResponse = null;
+  }
+
+  /**
+   * Registra en memoria la respuesta emitida cuando el modo testing está activo.
+   *
+   * @param int $status Código HTTP de la respuesta.
+   * @param array<string, string> $headers Cabeceras enviadas.
+   * @param string $body Cuerpo serializado de la respuesta.
+   * @param mixed $json Payload estructurado original si aplica.
+   * @param string|null $redirect URL destino si es redirección.
+   * @param string $type Tipo de respuesta (`json`, `redirect`, `text`, `content`).
+   * @return void
+   */
+  private static function recordTestingResponse(
+    int $status,
+    array $headers,
+    string $body,
+    mixed $json = null,
+    ?string $redirect = null,
+    string $type = 'json'
+  ): void {
+    self::$lastResponse = [
+      'status'   => $status,
+      'headers'  => $headers,
+      'body'     => $body,
+      'json'     => $json,
+      'redirect' => $redirect,
+      'type'     => $type,
+    ];
+  }
+
+  /**
+   * Finaliza la respuesta respetando el modo testing sin `exit`.
+   *
+   * @param int $status Código HTTP de la respuesta.
+   * @param string $body Contenido o mensaje asociado.
+   * @return void
+   */
+  private static function finishResponse(int $status, string $body = ''): void
+  {
+    if (self::isTestingMode()) {
+      if (self::$testingThrow) {
+        throw new \RuntimeException($body !== '' ? $body : "HTTP Response {$status}", $status);
+      }
+      return;
+    }
+
+    exit;
+  }
+
+  /**
    * Envía una respuesta JSON.
    * 
    * @param mixed $data Datos a convertir a JSON.
    * @param int $status Código de estado HTTP.
    * @param array $headers Cabeceras adicionales.
-   * @return never
+   * @return void
    */
-  public static function json(mixed $data, int $status = 200, array $headers = []): never
+  public static function json(mixed $data, int $status = 200, array $headers = []): void
   {
+    $isTesting = self::isTestingMode();
     Session::safeClose();
 
-    while (ob_get_level() > 0) {
-      ob_end_clean();
+    if (!$isTesting) {
+      while (ob_get_level() > 0) {
+        ob_end_clean();
+      }
     }
-    http_response_code($status);
-    header('Content-Type: application/json; charset=utf-8');
 
+    $sentHeaders = ['Content-Type' => 'application/json; charset=utf-8'];
     foreach ($headers as $key => $value) {
-      header("$key: $value");
+      $sentHeaders[(string)$key] = (string)$value;
+    }
+
+    if (!headers_sent()) {
+      http_response_code($status);
+      header('Content-Type: application/json; charset=utf-8');
+      foreach ($headers as $key => $value) {
+        header("$key: $value");
+      }
     }
 
     $flags = JSON_UNESCAPED_UNICODE;
@@ -49,19 +234,28 @@ class ResponseModule
       $flags |= JSON_PRETTY_PRINT;
     }
 
-    echo json_encode($data, $flags);
+    $jsonBody = (string)json_encode($data, $flags);
+
+    if ($isTesting) {
+      self::recordTestingResponse($status, $sentHeaders, $jsonBody, $data, null, 'json');
+      self::finishResponse($status, $jsonBody);
+      return;
+    }
+
+    echo $jsonBody;
     exit;
   }
 
   /**
-   * Redirecciona a una URL con mensaje opcional.
+   * Redirecciona a una URL con mensaje opcional vía query string o Session::flash().
    * 
    * @param string $route Ruta destino.
    * @param string|null $message Mensaje a mostrar.
    * @param int|null $type Tipo de mensaje: 0=success, 1=warning, 2=danger, null=error.
-   * @return never
+   * @param bool $useFlash Si es true, almacena el mensaje en sesión con Session::flash() sin exponerlo en la URL.
+   * @return void
    */
-  public static function redirect(string $route, ?string $message = null, ?int $type = null): never
+  public static function redirect(string $route, ?string $message = null, ?int $type = null, bool $useFlash = false): void
   {
     $typeMap = [
       0 => 'success',
@@ -94,19 +288,32 @@ class ResponseModule
       $route = preg_replace('#(?<!:)//+#', '/', $route);
     }
 
+    if ($message !== null && $useFlash) {
+      Session::flash($typeError, $message);
+    }
+
     Session::safeClose();
 
-    if ($message === null) {
-      header('Location: ' . $route);
-    } else {
-      header('Location: ' . $route . '?' . $typeError . '=' . urlencode($message));
+    $target = ($message === null || $useFlash)
+      ? $route
+      : ($route . '?' . $typeError . '=' . urlencode($message));
+
+    if (!headers_sent()) {
+      http_response_code(302);
+      header('Location: ' . $target);
+    }
+
+    if (self::isTestingMode()) {
+      self::recordTestingResponse(302, ['Location' => $target], '', null, $target, 'redirect');
+      self::finishResponse(302, $target);
+      return;
     }
 
     exit;
   }
 
   /**
-   * Muestra errores pasados por URL.
+   * Muestra errores o notificaciones recibidas por Session::flash() o por URL (query string).
    * 
    * @param string|null $cssClass Clase CSS para el contenedor.
    * @return void
@@ -114,10 +321,23 @@ class ResponseModule
   public static function showError(?string $cssClass = null): void
   {
     $types = ['error', 'success', 'warning', 'danger'];
+    $canReadFlash = session_status() === PHP_SESSION_ACTIVE || !empty($_COOKIE[session_name()]);
 
     foreach ($types as $type) {
-      if (isset($_GET[$type])) {
-        $message = htmlspecialchars($_GET[$type], ENT_QUOTES, 'UTF-8');
+      $rawMessage = null;
+      if ($canReadFlash && Session::hasFlash($type)) {
+        $flashVal = Session::getFlash($type);
+        if (is_scalar($flashVal) && (string)$flashVal !== '') {
+          $rawMessage = (string)$flashVal;
+        }
+      }
+
+      if ($rawMessage === null && isset($_GET[$type])) {
+        $rawMessage = (string)$_GET[$type];
+      }
+
+      if ($rawMessage !== null) {
+        $message = htmlspecialchars($rawMessage, ENT_QUOTES, 'UTF-8');
 
         if ($cssClass === null) {
           echo $message;
@@ -145,28 +365,35 @@ class ResponseModule
   }
 
   /**
-   * Establece cabeceras CORS.
+   * Establece cabeceras CORS delegando en CorsModule (fail-closed por defecto).
+   *
+   * Si `$origin` es null, aplica la política declarada en CorsConfiguration.php vía CorsModule::handle().
+   * Si se especifica un origen o lista de orígenes, delega en CorsModule::apply().
    * 
-   * @param string $origin Origen permitido (* para todos).
+   * @param string|array|null $origin Origen permitido, arreglo de orígenes, o null para usar configuración CORS segura.
    * @param array $methods Métodos permitidos.
    * @param array $headers Cabeceras permitidas.
+   * @param bool $supportsCredentials Si permite credenciales (requiere origen explícito distinto de '*').
+   * @param array $exposedHeaders Cabeceras expuestas al cliente.
+   * @param int $maxAge Tiempo de caché del preflight en segundos.
    * @return void
    */
   public static function cors(
-    string $origin = '*',
+    string|array|null $origin = null,
     array $methods = ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    array $headers = ['Content-Type', 'Authorization']
+    array $headers = ['Content-Type', 'Authorization', 'X-Requested-With'],
+    bool $supportsCredentials = false,
+    array $exposedHeaders = [],
+    int $maxAge = 0
   ): void {
-    header('Access-Control-Allow-Origin: ' . $origin);
-    header('Access-Control-Allow-Methods: ' . implode(', ', $methods));
-    header('Access-Control-Allow-Headers: ' . implode(', ', $headers));
-
-    // Manejar preflight
-    if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-      Session::safeClose();
-      http_response_code(204);
-      exit;
+    if ($origin === null) {
+      CorsModule::handle();
+      return;
     }
+
+    $allowedOrigins = is_array($origin) ? $origin : [trim($origin)];
+    $allowedOrigins = array_values(array_filter(array_map('strval', $allowedOrigins), static fn(string $o): bool => $o !== ''));
+    CorsModule::apply($allowedOrigins, $methods, $headers, $supportsCredentials, $exposedHeaders, $maxAge);
   }
 
   /**
@@ -174,13 +401,31 @@ class ResponseModule
    * 
    * @param string $content Contenido a enviar.
    * @param int $status Código de estado HTTP.
-   * @return never
+   * @return void
    */
-  public static function text(string $content, int $status = 200): never
+  public static function text(string $content, int $status = 200): void
   {
+    $isTesting = self::isTestingMode();
     Session::safeClose();
-    http_response_code($status);
-    header('Content-Type: text/plain; charset=utf-8');
+
+    if (!headers_sent()) {
+      http_response_code($status);
+      header('Content-Type: text/plain; charset=utf-8');
+    }
+
+    if ($isTesting) {
+      self::recordTestingResponse(
+        $status,
+        ['Content-Type' => 'text/plain; charset=utf-8'],
+        $content,
+        null,
+        null,
+        'text'
+      );
+      self::finishResponse($status, $content);
+      return;
+    }
+
     echo $content;
     exit;
   }
@@ -191,9 +436,9 @@ class ResponseModule
    * @param string $message Mensaje de error.
    * @param int $status Código de estado HTTP.
    * @param array $details Detalles adicionales.
-   * @return never
+   * @return void
    */
-  public static function error(string $message, int $status = 400, array $details = []): never
+  public static function error(string $message, int $status = 400, array $details = []): void
   {
     self::json([
       'success' => false,
@@ -207,9 +452,9 @@ class ResponseModule
    * 
    * @param mixed $data Datos a enviar.
    * @param string|null $message Mensaje de éxito.
-   * @return never
+   * @return void
    */
-  public static function success(mixed $data = null, ?string $message = null): never
+  public static function success(mixed $data = null, ?string $message = null): void
   {
     $response = ['success' => true];
 
@@ -223,6 +468,7 @@ class ResponseModule
 
     self::json($response);
   }
+
   /**
    * Envía una respuesta JSON inmediatamente y continúa la ejecución del script.
    * Ideal para procesar tareas pesadas en segundo plano.
@@ -233,21 +479,37 @@ class ResponseModule
    */
   public static function sendAndContinue(mixed $data, int $status = 200): void
   {
-    // Limpiamos buffers anteriores si existen
-    if (ob_get_level() > 0) {
+    $isTesting = self::isTestingMode();
+
+    // Limpiamos buffers anteriores si existen (excepto en modo testing para preservar captura)
+    if (!$isTesting && ob_get_level() > 0) {
       ob_end_clean();
     }
 
-    http_response_code($status);
-    header('Content-Type: application/json; charset=utf-8');
+    if (!headers_sent()) {
+      http_response_code($status);
+      header('Content-Type: application/json; charset=utf-8');
+    }
 
     // Renderizamos el JSON
-    $json = json_encode($data, JSON_UNESCAPED_UNICODE);
+    $json = (string)json_encode($data, JSON_UNESCAPED_UNICODE);
 
     // Liberar bloqueo de sesión y drenar entrada antes de finalizar la petición (mitigación CVE-2026-109619 / CVE-2026-129481 / CVE-2026-129289)
     Session::safeClose();
     if (class_exists(\Base\Module\Security\PhpRuntimeHardener::class)) {
       \Base\Module\Security\PhpRuntimeHardener::drainRequestInput();
+    }
+
+    if ($isTesting) {
+      self::recordTestingResponse(
+        $status,
+        ['Content-Type' => 'application/json; charset=utf-8'],
+        $json,
+        $data,
+        null,
+        'json'
+      );
+      return;
     }
 
     // Forzamos el envío y cierre de conexión
@@ -257,8 +519,10 @@ class ResponseModule
     } else {
       // Fallback para Apache/CGI
       $size = strlen($json);
-      header("Content-Length: $size");
-      header('Connection: close');
+      if (!headers_sent()) {
+        header("Content-Length: $size");
+        header('Connection: close');
+      }
 
       ob_start();
       echo $json; // Aseguramos que esté en el buffer
@@ -266,6 +530,7 @@ class ResponseModule
       flush();
     }
   }
+
   /**
    * Envía contenido (HTML, Texto, etc) inmediatamente y continúa la ejecución del script.
    * 
@@ -276,18 +541,36 @@ class ResponseModule
    */
   public static function sendContent(string $content, string $contentType = 'text/html', int $status = 200): void
   {
-    // Limpiamos buffers anteriores si existen
-    while (ob_get_level() > 0) {
-      ob_end_clean();
+    $isTesting = self::isTestingMode();
+
+    // Limpiamos buffers anteriores si existen (excepto en modo testing para preservar captura)
+    if (!$isTesting) {
+      while (ob_get_level() > 0) {
+        ob_end_clean();
+      }
     }
 
-    http_response_code($status);
-    header("Content-Type: $contentType; charset=utf-8");
+    if (!headers_sent()) {
+      http_response_code($status);
+      header("Content-Type: $contentType; charset=utf-8");
+    }
 
     // Liberar bloqueo de sesión y drenar entrada antes de finalizar la petición (mitigación CVE-2026-109619 / CVE-2026-129481 / CVE-2026-129289)
     Session::safeClose();
     if (class_exists(\Base\Module\Security\PhpRuntimeHardener::class)) {
       \Base\Module\Security\PhpRuntimeHardener::drainRequestInput();
+    }
+
+    if ($isTesting) {
+      self::recordTestingResponse(
+        $status,
+        ['Content-Type' => "$contentType; charset=utf-8"],
+        $content,
+        null,
+        null,
+        'content'
+      );
+      return;
     }
 
     // Forzamos el envío y cierre de conexión
@@ -298,8 +581,10 @@ class ResponseModule
       // Fallback para Apache/CGI
       // Calculamos tamaño ANTES de enviar nada
       $size = strlen($content);
-      header("Content-Length: $size");
-      header('Connection: close');
+      if (!headers_sent()) {
+        header("Content-Length: $size");
+        header('Connection: close');
+      }
 
       // Enviamos el contenido y forzamos el flush
       ob_start();

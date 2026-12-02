@@ -2,6 +2,7 @@
 
 namespace Base\Studio\Services;
 
+use Base\Module\LogModule;
 use Base\ScriptComposer\FrameworkGuard;
 
 /**
@@ -218,41 +219,17 @@ class LogViewerService
       ];
     }
 
-    $logsDir = $root . '/Logs';
-    $logsReal = realpath($logsDir);
-    $files = [];
-    if ($logsReal !== false && is_dir($logsReal)) {
-      $logsNorm = rtrim(str_replace('\\', '/', $logsReal), '/');
-      $it = new \RecursiveIteratorIterator(
-        new \RecursiveDirectoryIterator($logsReal, \RecursiveDirectoryIterator::SKIP_DOTS)
-      );
-      foreach ($it as $entry) {
-        if (!$entry->isFile() || $entry->isLink()) {
-          continue;
-        }
-        $base = $entry->getFilename();
-        if ($base === '.gitkeep' || $base === '.htaccess') {
-          continue;
-        }
-        $fullNorm = str_replace('\\', '/', (string)$entry->getRealPath());
-        if (!str_starts_with($fullNorm, $logsNorm . '/')) {
-          continue;
-        }
-        $rel = substr($fullNorm, strlen($logsNorm) + 1);
-        $dirPart = dirname($rel);
-        $folder = ($dirPart === '.' || $dirPart === '') ? '(raíz)' : $dirPart;
-        $files[] = [
-          'file'       => $rel,
-          'folder'     => $folder,
-          'scope'      => 'logs',
-          'format'     => str_ends_with(strtolower($rel), '.json') ? 'jsonl' : 'text',
-          'size_bytes' => (int)$entry->getSize(),
-          'mtime'      => date('c', (int)$entry->getMTime()),
-          'mtime_ts'   => (int)$entry->getMTime(),
-        ];
-      }
-      usort($files, static fn(array $a, array $b): int => strcmp($a['file'], $b['file']));
-    }
+    $files = array_map(static function (array $entry): array {
+      return [
+        'file'       => $entry['file'],
+        'folder'     => $entry['folder'],
+        'scope'      => 'logs',
+        'format'     => $entry['format'],
+        'size_bytes' => $entry['size_bytes'],
+        'mtime'      => $entry['mtime'],
+        'mtime_ts'   => $entry['mtime_ts'],
+      ];
+    }, LogModule::listFilesRecursive('', $root));
 
     $serverCandidates = array_values(array_unique(array_merge(['error_log', 'error_log.txt', 'php_error.log'], $extraPaths)));
     $serverFiles = [];
@@ -342,6 +319,21 @@ class LogViewerService
       return $res;
     }
 
+    $cleanScope = strtolower(trim($scope));
+    if ($cleanScope === '' || $cleanScope === 'logs') {
+      $res = LogModule::tail($file, $safeLines, $offset, $mtimeTs, $root);
+      if (empty($res['success'])) {
+        return [
+          'success'   => false,
+          'http_code' => (int)($res['http_code'] ?? 404),
+          'message'   => (string)($res['message'] ?? 'No se pudo leer el archivo de log.'),
+        ];
+      }
+      $res['target'] = 'local';
+      $res['scope'] = 'logs';
+      return $res;
+    }
+
     $resolved = self::resolveLocalLogSource($scope, $file, $root);
     if ($resolved['status'] !== 200) {
       return [
@@ -351,145 +343,11 @@ class LogViewerService
       ];
     }
 
-    $logPath = $resolved['path'];
-    clearstatcache(true, $logPath);
-    $size = (int)@filesize($logPath);
-    $currentMtime = (int)@filemtime($logPath);
-
-    if ($offset !== null) {
-      $safeOffset = max(0, $offset);
-      if ($safeOffset === $size && ($mtimeTs <= 0 || $mtimeTs === $currentMtime)) {
-        return [
-          'success'         => true,
-          'target'          => 'local',
-          'changed'         => false,
-          'truncated'       => false,
-          'scope'           => $resolved['scope'],
-          'file'            => $resolved['relative'],
-          'size_bytes'      => $size,
-          'mtime'           => date('c', $currentMtime),
-          'mtime_ts'        => $currentMtime,
-          'offset'          => $safeOffset,
-          'next_offset'     => $safeOffset,
-          'has_more'        => false,
-          'lines_requested' => $safeLines,
-          'lines'           => [],
-        ];
-      }
-
-      $truncated = false;
-      if ($safeOffset > $size) {
-        $safeOffset = 0;
-        $truncated = true;
-      }
-
-      $linesOut = [];
-      $nextOffset = $safeOffset;
-      $hasMore = false;
-      if ($size > $safeOffset) {
-        $fp = @fopen($logPath, 'rb');
-        if ($fp) {
-          @fseek($fp, $safeOffset);
-          $chunk = (string)@fread($fp, 131072);
-          $eofReached = feof($fp);
-          fclose($fp);
-
-          if ($chunk !== '') {
-            if (!$eofReached) {
-              $lastNl = strrpos($chunk, "\n");
-              if ($lastNl !== false) {
-                $chunk = substr($chunk, 0, $lastNl + 1);
-                $hasMore = true;
-              }
-            }
-            $nextOffset = $safeOffset + strlen($chunk);
-            if ($nextOffset < $size) {
-              $hasMore = true;
-            }
-            $rawLines = preg_split("/\r\n|\n|\r/", rtrim($chunk, "\r\n")) ?: [];
-            foreach ($rawLines as $ln) {
-              if ($ln !== '') {
-                $linesOut[] = $ln;
-              }
-            }
-          }
-        }
-      }
-
-      return [
-        'success'         => true,
-        'target'          => 'local',
-        'changed'         => true,
-        'truncated'       => $truncated,
-        'scope'           => $resolved['scope'],
-        'file'            => $resolved['relative'],
-        'size_bytes'      => $size,
-        'mtime'           => date('c', $currentMtime),
-        'mtime_ts'        => $currentMtime,
-        'offset'          => $safeOffset,
-        'next_offset'     => $nextOffset,
-        'has_more'        => $hasMore,
-        'lines_requested' => $safeLines,
-        'lines'           => $linesOut,
-      ];
-    }
-
-    $ring = [];
-    $totalLines = 0;
-    if ($size > 0) {
-      $fp = @fopen($logPath, 'rb');
-      if ($fp) {
-        if ($size <= 2097152) {
-          while (($line = fgets($fp)) !== false) {
-            $totalLines++;
-            $ring[] = rtrim($line, "\r\n");
-            if (count($ring) > $safeLines) {
-              array_shift($ring);
-            }
-          }
-        } else {
-          $chunkSize = 16384;
-          $pos = $size;
-          $buffer = '';
-          $bytesScanned = 0;
-          while ($pos > 0 && $bytesScanned < 2097152) {
-            $readLen = min($chunkSize, $pos);
-            $pos -= $readLen;
-            $bytesScanned += $readLen;
-            fseek($fp, $pos);
-            $data = (string)fread($fp, $readLen);
-            $buffer = $data . $buffer;
-            if (substr_count($buffer, "\n") > ($safeLines + 2)) {
-              break;
-            }
-          }
-          $split = preg_split("/\r\n|\n|\r/", rtrim($buffer, "\r\n")) ?: [];
-          if ($pos > 0 && count($split) > 1) {
-            array_shift($split);
-          }
-          $ring = array_slice($split, -$safeLines);
-          $totalLines = count($ring);
-        }
-        fclose($fp);
-      }
-    }
-
-    return [
-      'success'         => true,
-      'target'          => 'local',
-      'changed'         => true,
-      'truncated'       => false,
-      'scope'           => $resolved['scope'],
-      'file'            => $resolved['relative'],
-      'size_bytes'      => $size,
-      'mtime'           => date('c', $currentMtime),
-      'mtime_ts'        => $currentMtime,
-      'next_offset'     => $size,
-      'has_more'        => false,
-      'lines_requested' => $safeLines,
-      'total_lines'     => $totalLines,
-      'lines'           => $ring,
-    ];
+    $res = LogModule::readFileTail($resolved['path'], $safeLines, $offset, $mtimeTs);
+    $res['target'] = 'local';
+    $res['scope'] = $resolved['scope'];
+    $res['file'] = $resolved['relative'];
+    return $res;
   }
 
   /**
@@ -518,20 +376,16 @@ class LogViewerService
 
     $abs = $resolved['path'];
     $prevBytes = (int)@filesize($abs);
-    $fp = @fopen($abs, 'c+b');
-    if ($fp && @flock($fp, LOCK_EX)) {
-      ftruncate($fp, 0);
-      fflush($fp);
-      flock($fp, LOCK_UN);
-      fclose($fp);
+    $cleared = ($resolved['scope'] === 'logs')
+      ? LogModule::clearLog($file, $root)
+      : LogModule::truncateLockedFile($abs);
+
+    if ($cleared) {
       return [
         'success'       => true,
         'cleared_count' => 1,
         'cleared'       => [['file' => $resolved['relative'], 'freed_bytes' => $prevBytes]],
       ];
-    }
-    if ($fp) {
-      fclose($fp);
     }
 
     return ['success' => false, 'message' => 'No se pudo vaciar el archivo de log.'];
@@ -572,8 +426,13 @@ class LogViewerService
       if (is_link($cand)) {
         return ['status' => 403, 'error' => 'Enlaces simbólicos no permitidos.'];
       }
-      $target = realpath($cand);
-      if ($target === false || !is_file($target) || is_link($target)) {
+      $target = LogModule::resolveSafePath($clean, false, $rootNorm);
+      if ($target === null) {
+        return file_exists($cand)
+          ? ['status' => 403, 'error' => 'Acceso denegado fuera de Logs/.']
+          : ['status' => 404, 'error' => 'Archivo de log no encontrado.'];
+      }
+      if (!is_file($target) || is_link($target)) {
         return ['status' => 404, 'error' => 'Archivo de log no encontrado.'];
       }
       $targetNorm = str_replace('\\', '/', $target);

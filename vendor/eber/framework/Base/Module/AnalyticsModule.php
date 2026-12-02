@@ -27,46 +27,36 @@ class AnalyticsModule
     }
 
     /**
-     * Obtiene la conexión a la base de datos SQLite.
+     * Obtiene la conexión a la base de datos SQLite delegando en Core\Conexion::tryGetPdo().
      * Configurada con WAL (Write-Ahead Logging) para evitar bloqueos por concurrencia.
      */
     public static function getPdo(): PDO
     {
         if (self::$pdo === null) {
-            $baseDir = defined('ROUTE_DATABASE') ? rtrim(ROUTE_DATABASE, '/\\') : (defined('ROOT_PATH') ? ROOT_PATH . '/Database' : getcwd() . '/Database');
-            if (!is_dir($baseDir)) {
-                @mkdir($baseDir, 0755, true);
-            }
+            $baseDir = defined('ROUTE_DATABASE')
+                ? rtrim(ROUTE_DATABASE, '/\\')
+                : (defined('ROOT_PATH') ? ROOT_PATH . '/Database' : getcwd() . '/Database');
 
             if (defined('DB_DRIVER') && DB_DRIVER === 'sqlite' && defined('BD') && !empty(BD)) {
-                $dbFile = BD;
-                if (!str_starts_with($dbFile, '/') && !preg_match('/^[a-zA-Z]:[\\\\\/]/', $dbFile)) {
-                    $dbFile = (defined('ROOT_PATH') ? rtrim(ROOT_PATH, '/\\') : getcwd()) . '/' . ltrim($dbFile, '/\\');
-                }
+                $dbFile = (string)BD;
             } else {
                 $dbFile = $baseDir . '/analytics.sqlite';
             }
 
-            try {
-                self::$pdo = new PDO("sqlite:" . $dbFile, null, null, [
-                    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                    PDO::ATTR_TIMEOUT            => 5
-                ]);
+            $pdo = \Core\Conexion::tryGetPdo([
+                'driver'      => 'sqlite',
+                'sqlite_path' => $dbFile,
+                'timeout'     => 5,
+            ]);
 
-                // Activar Write-Ahead Logging (WAL), caché en RAM y mmap para máximo rendimiento en SQLite
-                self::$pdo->exec("PRAGMA journal_mode = WAL;");
-                self::$pdo->exec("PRAGMA synchronous = NORMAL;");
-                self::$pdo->exec("PRAGMA busy_timeout = 5000;");
-                self::$pdo->exec("PRAGMA cache_size = -64000;");
-                self::$pdo->exec("PRAGMA mmap_size = 268435456;");
-                self::$pdo->exec("PRAGMA temp_store = MEMORY;");
-
-                self::initSchema();
-            } catch (Exception $e) {
-                error_log("AnalyticsModule PDO Connection Error: " . $e->getMessage());
-                throw $e;
+            if ($pdo === null) {
+                $err = \Core\Conexion::getLastError() ?? 'No se pudo inicializar la base de datos SQLite de analíticas.';
+                error_log("AnalyticsModule PDO Connection Error: " . $err);
+                throw new Exception($err);
             }
+
+            self::$pdo = $pdo;
+            self::initSchema();
         }
 
         return self::$pdo;

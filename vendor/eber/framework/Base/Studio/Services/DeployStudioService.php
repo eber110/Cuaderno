@@ -189,6 +189,9 @@ class DeployStudioService
     if ($includeVendor) {
       $cmd[] = '--all';
     }
+    if (!empty($remoteStatus['is_local_http'])) {
+      $cmd[] = '--allow-insecure-http';
+    }
 
     $exec = self::runProcess($cmd, $root, "yes\n");
     $cleanOutput = trim(self::stripAnsi($exec['output']));

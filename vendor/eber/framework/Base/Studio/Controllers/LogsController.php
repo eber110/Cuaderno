@@ -3,7 +3,6 @@
 namespace Base\Studio\Controllers;
 
 use Base\Control\Control;
-use Base\Module\Security\PhpRuntimeHardener;
 use Base\Studio\Services\LogViewerService;
 use Base\Studio\StudioKernel;
 
@@ -36,7 +35,7 @@ class LogsController extends Control
       return;
     }
 
-    $data = json_decode(PhpRuntimeHardener::readBoundedInput()['body'], true);
+    $data = $this->jsonInput();
     if (!is_array($data)) {
       $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
       return;
@@ -68,7 +67,7 @@ class LogsController extends Control
       return;
     }
 
-    $data = json_decode(PhpRuntimeHardener::readBoundedInput()['body'], true);
+    $data = $this->jsonInput();
     if (!is_array($data)) {
       $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
       return;
@@ -96,7 +95,7 @@ class LogsController extends Control
       return;
     }
 
-    $data = json_decode(PhpRuntimeHardener::readBoundedInput()['body'], true);
+    $data = $this->jsonInput();
     if (!is_array($data)) {
       $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
       return;

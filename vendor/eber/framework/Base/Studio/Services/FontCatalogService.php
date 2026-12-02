@@ -3,6 +3,7 @@
 namespace Base\Studio\Services;
 
 use Base\Exec\FontCompressor;
+use Base\Module\TextModule;
 use Base\Module\ThemeModule;
 
 /**
@@ -649,8 +650,7 @@ class FontCatalogService
    */
   private static function slugify(string $text): string
   {
-    $slug = strtolower((string)preg_replace('/[^a-zA-Z0-9]+/', '-', $text));
-    $slug = trim($slug, '-');
+    $slug = TextModule::toSlug($text, false, '-', false);
     return $slug !== '' ? $slug : 'font';
   }
 

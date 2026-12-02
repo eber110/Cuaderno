@@ -1026,9 +1026,8 @@ class ThemeModule
    */
   public static function sanitizeSlug(string $slug): string
   {
-    $slug = strtolower(trim($slug));
-    $slug = (string)preg_replace('/[^a-z0-9_-]+/', '-', $slug);
-    return trim($slug, "-_") ?: "tema";
+    $clean = trim(TextModule::toSlug($slug, false, '-', true), "-_");
+    return $clean !== "" ? $clean : "tema";
   }
 
   /**

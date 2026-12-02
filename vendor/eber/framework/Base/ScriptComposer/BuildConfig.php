@@ -48,4 +48,30 @@ if (empty($result['success'])) {
 echo "✅ Algoritmo AEAD:       {$result['cipher']}\n";
 echo "✅ Config compilada:     {$result['compiledPath']} ({$result['compiledBytes']} B, {$result['envCount']} vars, {$result['constantsCount']} constantes)\n";
 echo "✅ Vault cifrado:        {$result['vaultPath']} ({$result['vaultBytes']} B, {$result['secretsCount']} secretos)\n";
-echo ($result['keyCreated'] ? "🔑 Clave generada:       " : "🔒 Clave conservada:     ") . "{$result['keyPath']}\n\n";
+echo ($result['keyCreated'] ? "🔑 Clave generada:       " : "🔒 Clave conservada:     ") . "{$result['keyPath']}\n";
+
+// Compilar manifiestos OPcache de assets, providers y rutas (solo no-Closure) para producción
+if (class_exists(\Core\ConfigLoader\LoadViewStyle::class)) {
+  $manifestRes = \Core\ConfigLoader\LoadViewStyle::generateAssetsManifest($cwd);
+  if (!empty($manifestRes['written'])) {
+    echo "✅ Manifiesto assets:    " . \Core\ConfigLoader\LoadViewStyle::ASSETS_MANIFEST_REL . "\n";
+  }
+}
+
+if (class_exists(\Core\ConfigLoader\ProviderLoader::class) && \Core\ConfigLoader\ProviderLoader::compile($cwd)) {
+  echo "✅ Providers compilados: " . \Core\ConfigLoader\ProviderLoader::COMPILED_PROVIDERS_REL . "\n";
+}
+
+$routeDir = $cwd . '/App/Route';
+if (is_dir($routeDir) && class_exists(\Core\ConfigLoader\RouteLoader::class)) {
+  try {
+    $routeRes = \Core\ConfigLoader\RouteLoader::compile($routeDir);
+    if (!empty($routeRes['compiled'])) {
+      echo "✅ Rutas compiladas:     " . \Core\ConfigLoader\RouteLoader::COMPILED_ROUTES_REL . " ({$routeRes['count']} rutas)\n";
+    }
+  } catch (\Throwable $e) {
+    // Las rutas con Closures o dependencias de runtime no detienen config:build
+  }
+}
+
+echo "\n";

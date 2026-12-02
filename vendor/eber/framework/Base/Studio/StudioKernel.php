@@ -141,6 +141,16 @@ class StudioKernel
       \Core\Route::get('/_frame/studio/deploy-status', [$deployCtrl, 'status']);
       \Core\Route::post('/_frame/studio/deploy-sync-receiver', [$deployCtrl, 'syncReceiver']);
       \Core\Route::post('/_frame/studio/deploy-run', [$deployCtrl, 'runDeploy']);
+
+      \Core\Route::get('/_frame/studio/api/workflow/status', [$deployCtrl, 'workflowStatus']);
+      \Core\Route::post('/_frame/studio/api/actions/min', [$deployCtrl, 'actionMin']);
+      \Core\Route::post('/_frame/studio/api/actions/theme-build', [$deployCtrl, 'actionThemeBuild']);
+      \Core\Route::post('/_frame/studio/api/actions/config-build', [$deployCtrl, 'actionConfigBuild']);
+      \Core\Route::post('/_frame/studio/api/actions/package', [$deployCtrl, 'actionPackage']);
+      \Core\Route::post('/_frame/studio/api/actions/deploy', [$deployCtrl, 'actionDeploy']);
+      \Core\Route::post('/_frame/studio/api/actions/cache-clear', [$deployCtrl, 'actionCacheClear']);
+      \Core\Route::post('/_frame/studio/api/actions/routes-scan', [$deployCtrl, 'actionRoutesScan']);
+      \Core\Route::get('/_frame/studio/api/profiler/summary', [$deployCtrl, 'profilerSummary']);
     }
   }
 }

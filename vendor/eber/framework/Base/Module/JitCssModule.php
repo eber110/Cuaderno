@@ -3,62 +3,219 @@
 namespace Base\Module;
 
 use Base\LibraryCssJit\JitRuleInterface;
+use Core\ConfigLoader\LoadViewStyle;
 
 class JitCssModule
 {
+    /**
+     * Caché estática de nombres de clases de reglas JIT detectadas en Base/LibraryCssJit.
+     *
+     * @var array<int, string>|null
+     */
+    private static ?array $ruleClassNames = null;
+
+    /**
+     * Mapa rápido en memoria [rulesSignature => [word => ruleIndex|-1]] para acelerar processWords().
+     *
+     * @var array<string, array<string, int>>
+     */
+    private static array $wordRuleMap = [];
+
+    /**
+     * Extensiones válidas para escaneo JIT en un solo recorrido.
+     */
+    private const SCAN_EXTENSIONS = [
+        'php' => true,
+        'js' => true,
+        'html' => true,
+    ];
+
+    /**
+     * Escanea un directorio en un único recorrido recursivo filtrando extensiones y excluyendo carpetas
+     * generadas o internas (App/Public/Min/, App/Models/, Base/Studio/, etc.).
+     *
+     * @param string $dir Directorio raíz a escanear.
+     * @return array<int, array{path: string, mtime: int, size: int}>
+     */
+    private static function scanFilesSinglePass(string $dir): array
+    {
+        if (!is_dir($dir)) {
+            return [];
+        }
+
+        $excludedDirTokens = [
+            '/App/Public/Min',
+            '/App/Models',
+            '/Base/LibraryCssJit',
+            '/Base/ScriptComposer',
+            '/Base/Studio',
+            '/.git',
+            '/Cache',
+            '/Logs',
+            '/Uploads',
+        ];
+
+        $excludedFileSuffixes = [
+            '/Base/Module/JitCssModule.php',
+            '/Base/Views/themeStudio.php',
+            '/Base/Control/ThemeStudioControl.php',
+        ];
+
+        $dirIterator = new \RecursiveDirectoryIterator(
+            $dir,
+            \RecursiveDirectoryIterator::SKIP_DOTS | \FilesystemIterator::CURRENT_AS_FILEINFO
+        );
+
+        $filterIterator = new \RecursiveCallbackFilterIterator(
+            $dirIterator,
+            static function (\SplFileInfo $current) use ($excludedDirTokens, $excludedFileSuffixes): bool {
+                $normalized = str_replace('\\', '/', $current->getPathname());
+                if ($current->isDir()) {
+                    $checkPath = rtrim($normalized, '/');
+                    foreach ($excludedDirTokens as $token) {
+                        if (str_ends_with($checkPath, $token) || str_contains($checkPath, $token . '/')) {
+                            return false;
+                        }
+                    }
+                    if (
+                        (str_ends_with($checkPath, '/vendor') || str_contains($checkPath, '/vendor/'))
+                        && !str_contains($checkPath, '/vendor/eber/framework')
+                    ) {
+                        return false;
+                    }
+                    return true;
+                }
+
+                $ext = strtolower($current->getExtension());
+                if (!isset(self::SCAN_EXTENSIONS[$ext])) {
+                    return false;
+                }
+
+                foreach ($excludedFileSuffixes as $suffix) {
+                    if (str_ends_with($normalized, $suffix)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        );
+
+        $iterator = new \RecursiveIteratorIterator($filterIterator, \RecursiveIteratorIterator::LEAVES_ONLY);
+        $collected = [];
+
+        foreach ($iterator as $file) {
+            if (!$file instanceof \SplFileInfo || !$file->isFile()) {
+                continue;
+            }
+            $normalized = str_replace('\\', '/', $file->getPathname());
+            $collected[] = [
+                'path' => $normalized,
+                'mtime' => (int)$file->getMTime(),
+                'size' => (int)$file->getSize(),
+            ];
+        }
+
+        return $collected;
+    }
+
+    /**
+     * Resuelve la ruta del archivo de estado incremental para omitir recompilaciones JIT sin cambios.
+     */
+    private static function resolveIncrementalCachePath(string $outPath, string $rootPath): string
+    {
+        $normRoot = rtrim(str_replace('\\', '/', $rootPath), '/');
+        $isFramework = class_exists(LoadViewStyle::class) && LoadViewStyle::isFrameworkRepoStatic($normRoot);
+        if (!$isFramework && is_dir($normRoot . '/App')) {
+            return $normRoot . '/Cache/jit-state-' . substr(sha1($outPath), 0, 12) . '.php';
+        }
+        return str_replace('\\', '/', sys_get_temp_dir()) . '/frame_jit_' . sha1($outPath) . '.php';
+    }
+
     /**
      * Extrae las palabras de los archivos indicados y genera el CSS al vuelo
      * utilizando las clases de reglas en Base/LibraryCssJit.
      *
      * @param array $scanDirs Directorios a escanear (App, Base, etc)
      * @param string $outPath Archivo donde se guardará el CSS temporal generado
-     * @param bool $verbose 
+     * @param bool $verbose
      */
     public static function generateJitCss(array $scanDirs, string $outPath, bool $verbose = true): array
     {
-        $words = [];
         if ($verbose) {
             echo "🔍 Analizando uso de clases para JIT CSS Compiler...\n";
         }
 
-        // Búsqueda recursiva en plantillas y código fuente (PHP, JS, HTML)
+        // Escaneo único por directorio deduplicado
+        $uniqueFiles = [];
         foreach ($scanDirs as $dir) {
-            $scanFiles = array_merge(
-                MinifyModule::getDirectoryFilesRecursive($dir, 'php'),
-                MinifyModule::getDirectoryFilesRecursive($dir, 'js'),
-                MinifyModule::getDirectoryFilesRecursive($dir, 'html')
-            );
-            foreach ($scanFiles as $scanFile) {
-                $normalizedFile = str_replace('\\', '/', $scanFile);
-                // Excluir las propias librerías JIT, scripts de compilación y Theme Studio para evitar auto-activación de clases
-                if (
-                    str_contains($normalizedFile, '/Base/LibraryCssJit/') ||
-                    str_contains($normalizedFile, '/Base/ScriptComposer/') ||
-                    str_contains($normalizedFile, '/Base/Studio/') ||
-                    str_ends_with($normalizedFile, '/Base/Module/JitCssModule.php') ||
-                    str_ends_with($normalizedFile, '/Base/Views/themeStudio.php') ||
-                    str_ends_with($normalizedFile, '/Base/Control/ThemeStudioControl.php')
-                ) {
-                    continue;
+            foreach (self::scanFilesSinglePass((string)$dir) as $meta) {
+                $uniqueFiles[$meta['path']] = $meta;
+            }
+        }
+        ksort($uniqueFiles);
+
+        $rootPath = defined('ROOT_PATH') ? ROOT_PATH : str_replace('\\', '/', getcwd());
+        $jsConfigFile = rtrim(str_replace('\\', '/', $rootPath), '/') . '/jsConfig.json';
+
+        // Calcular hash incremental (archivos escaneados + jsConfig.json + reglas JIT)
+        $hashCtx = hash_init('sha256');
+        hash_update($hashCtx, $outPath . "\n");
+        foreach ($uniqueFiles as $path => $meta) {
+            hash_update($hashCtx, $path . '|' . $meta['mtime'] . '|' . $meta['size'] . "\n");
+        }
+        if (is_file($jsConfigFile)) {
+            hash_update($hashCtx, $jsConfigFile . '|' . (int)@filemtime($jsConfigFile) . '|' . (int)@filesize($jsConfigFile) . "\n");
+        }
+        $rulesDir = __DIR__ . '/../LibraryCssJit';
+        if (is_dir($rulesDir)) {
+            $ruleFiles = scandir($rulesDir) ?: [];
+            sort($ruleFiles);
+            foreach ($ruleFiles as $rf) {
+                if (str_ends_with($rf, '.php')) {
+                    $rfPath = $rulesDir . '/' . $rf;
+                    hash_update($hashCtx, $rf . '|' . (int)@filemtime($rfPath) . '|' . (int)@filesize($rfPath) . "\n");
                 }
+            }
+        }
+        $incrementalHash = hash_final($hashCtx);
 
-                $content = (string)file_get_contents($scanFile);
-                // Limpiar bloques de comentarios para evitar falsos positivos con palabras de documentación
+        $cacheStatePath = self::resolveIncrementalCachePath($outPath, $rootPath);
+        if (is_file($outPath) && is_file($cacheStatePath)) {
+            $cachedState = @include $cacheStatePath;
+            if (
+                is_array($cachedState)
+                && ($cachedState['hash'] ?? '') === $incrementalHash
+                && isset($cachedState['words'])
+                && is_array($cachedState['words'])
+            ) {
+                if ($verbose) {
+                    echo "⚡ JIT CSS sin cambios (caché incremental válida), omitiendo recompilación.\n\n";
+                }
+                return $cachedState['words'];
+            }
+        }
+
+        $words = [];
+        foreach ($uniqueFiles as $scanFile => $meta) {
+            $content = (string)@file_get_contents($scanFile);
+            if ($content === '') {
+                continue;
+            }
+            // Limpiar bloques de comentarios para evitar falsos positivos con palabras de documentación
+            if (str_contains($content, '/*')) {
                 $content = (string)preg_replace('/\/\*.*?\*\//s', ' ', $content);
+            }
 
-                if (preg_match_all('/[a-zA-Z0-9_-]+(?:\[[^\]\r\n\t "\'<>]+\])?(?:-[a-zA-Z0-9_-]+)?/', $content, $matches)) {
-                    foreach ($matches[0] as $word) {
-                        $words[$word] = true;
-                    }
+            if (preg_match_all('/[a-zA-Z0-9_-]+(?:\[[^\]\r\n\t "\'<>]+\])?(?:-[a-zA-Z0-9_-]+)?/', $content, $matches)) {
+                foreach ($matches[0] as $word) {
+                    $words[$word] = true;
                 }
             }
         }
 
-        // Incluir jsConfig.json de la raíz del proyecto si existe (para detectar clases pasadas por configuración JS)
-        $rootPath = defined('ROOT_PATH') ? ROOT_PATH : str_replace('\\', '/', getcwd());
-        $jsConfigFile = rtrim($rootPath, '/') . '/jsConfig.json';
+        // Incluir jsConfig.json de la raíz del proyecto si existe
         if (is_file($jsConfigFile)) {
-            $jsConfigContent = (string)file_get_contents($jsConfigFile);
+            $jsConfigContent = (string)@file_get_contents($jsConfigFile);
             if (preg_match_all('/[a-zA-Z0-9_-]+(?:\[[^\]\r\n\t "\'<>]+\])?(?:-[a-zA-Z0-9_-]+)?/', $jsConfigContent, $matches)) {
                 foreach ($matches[0] as $word) {
                     $words[$word] = true;
@@ -73,14 +230,28 @@ class JitCssModule
 
         // Cargar reglas dinámicamente
         $rules = self::loadRules();
-        
+
         if ($verbose) {
             echo "   ✓ " . count($rules) . " librerías JIT cargadas.\n";
         }
 
         $generatedCss = self::processWords(array_keys($words), $rules);
-        
+
+        $outDir = dirname($outPath);
+        if (!is_dir($outDir)) {
+            @mkdir($outDir, 0755, true);
+        }
         file_put_contents($outPath, $generatedCss);
+
+        $cacheDir = dirname($cacheStatePath);
+        if (!is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0755, true);
+        }
+        @file_put_contents(
+            $cacheStatePath,
+            "<?php\nreturn " . var_export(['hash' => $incrementalHash, 'words' => $words], true) . ";\n",
+            LOCK_EX
+        );
 
         if ($verbose) {
             $size = round(strlen($generatedCss) / 1024, 2);
@@ -327,39 +498,41 @@ CSS;
     }
 
     /**
-     * Escanea el directorio Base/LibraryCssJit e instancia todas las clases que implementen JitRuleInterface
+     * Escanea el directorio Base/LibraryCssJit (con caché estática de nombres de clase)
+     * e instancia todas las clases que implementen JitRuleInterface.
      */
     private static function loadRules(): array
     {
-        $rules = [];
-        $dir = __DIR__ . '/../LibraryCssJit';
-        if (!is_dir($dir)) {
-            return $rules;
-        }
-
-        $files = scandir($dir);
-        foreach ($files as $file) {
-            if (pathinfo($file, PATHINFO_EXTENSION) === 'php') {
-                $className = pathinfo($file, PATHINFO_FILENAME);
-                if ($className === 'JitRuleInterface' || $className === 'JitRuleBase') {
-                    continue; // Skip interface and base class
-                }
-                
-                $fullClass = "\\Base\\LibraryCssJit\\{$className}";
-                if (class_exists($fullClass)) {
-                    $instance = new $fullClass();
-                    if ($instance instanceof JitRuleInterface) {
-                        $rules[] = $instance;
+        if (self::$ruleClassNames === null) {
+            self::$ruleClassNames = [];
+            $dir = __DIR__ . '/../LibraryCssJit';
+            if (is_dir($dir)) {
+                $files = scandir($dir) ?: [];
+                foreach ($files as $file) {
+                    if (pathinfo($file, PATHINFO_EXTENSION) === 'php') {
+                        $className = pathinfo($file, PATHINFO_FILENAME);
+                        if ($className === 'JitRuleInterface' || $className === 'JitRuleBase') {
+                            continue;
+                        }
+                        $fullClass = "\\Base\\LibraryCssJit\\{$className}";
+                        if (class_exists($fullClass) && is_subclass_of($fullClass, JitRuleInterface::class)) {
+                            self::$ruleClassNames[] = $fullClass;
+                        }
                     }
                 }
             }
         }
 
+        $rules = [];
+        foreach (self::$ruleClassNames as $fullClass) {
+            $rules[] = new $fullClass();
+        }
         return $rules;
     }
 
     /**
-     * Pasa cada palabra por las librerías JIT cargadas
+     * Pasa cada palabra por las librerías JIT cargadas utilizando un mapa rápido en memoria
+     * para evitar re-evaluar tokens no coincidentes o repetir escaneos lineales.
      */
     private static function processWords(array $words, array $rules): string
     {
@@ -367,26 +540,56 @@ CSS;
 
         $baseCss = [];
         $mediaCss = [];
-        foreach ($rules as $rule) {
-            $baseCss[get_class($rule)] = '';
-            $mediaCss[get_class($rule)] = '';
+        $ruleClasses = [];
+        foreach ($rules as $idx => $rule) {
+            $cls = get_class($rule);
+            $ruleClasses[$idx] = $cls;
+            $baseCss[$cls] = '';
+            $mediaCss[$cls] = '';
         }
+
+        $rulesKey = implode('|', $ruleClasses);
+        if (!isset(self::$wordRuleMap[$rulesKey])) {
+            self::$wordRuleMap[$rulesKey] = [];
+        }
+        $ruleMap = &self::$wordRuleMap[$rulesKey];
 
         // Ordenar palabras alfabéticamente para evitar inconsistencias de orden
         sort($words);
 
         foreach ($words as $word) {
-            foreach ($rules as $rule) {
+            if (isset($ruleMap[$word])) {
+                $cachedRuleIdx = $ruleMap[$word];
+                if ($cachedRuleIdx === -1) {
+                    continue;
+                }
+                $generated = $rules[$cachedRuleIdx]->processWord($word);
+                if ($generated !== null) {
+                    $cls = $ruleClasses[$cachedRuleIdx];
+                    if (str_contains($generated, '@media')) {
+                        $mediaCss[$cls] .= $generated;
+                    } else {
+                        $baseCss[$cls] .= $generated;
+                    }
+                }
+                continue;
+            }
+
+            $matchedIdx = -1;
+            foreach ($rules as $idx => $rule) {
                 $generated = $rule->processWord($word);
                 if ($generated !== null) {
-                    if (strpos($generated, '@media') !== false) {
-                        $mediaCss[get_class($rule)] .= $generated;
+                    $matchedIdx = $idx;
+                    $cls = $ruleClasses[$idx];
+                    if (str_contains($generated, '@media')) {
+                        $mediaCss[$cls] .= $generated;
                     } else {
-                        $baseCss[get_class($rule)] .= $generated;
+                        $baseCss[$cls] .= $generated;
                     }
-                    break; // Ya fue procesada por esta librería
+                    break;
                 }
             }
+            $ruleMap[$word] = $matchedIdx;
         }
 
         foreach ($baseCss as $ruleCss) {

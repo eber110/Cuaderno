@@ -352,6 +352,26 @@ Route::middleware([AuthMiddleware::class])->group(function () {
 | `GraphicsModule` | `configStyle()`, `arcMeter()`, `stackedTones()`, `tileTreemap()`, `hybridSpline()`, `pillPillars()` — gráficos SVG puros con OKLCH y 400ms |
 | `LangModule` | `get()`, `choice()`, `detect()`, `setLocale()`, `getLocale()`, `localizedUrl()` — internacionalización (i18n) |
 
+### Nuevas APIs DX, Validación, Migraciones, Colas y Testing
+
+- **Entrada JSON y sesión flash (`Control`, `Session`):**
+  - En controladores: `$payload = $this->jsonInput();` lee y decodifica JSON de forma acotada y segura (`null` si es inválido o vacío).
+  - Mensajes flash de un solo uso y repoblación de formularios: `Session::flash("success", "Guardado")`, `Session::flash("success")`, `Session::flashOld($_POST)` y `Session::old("email", "")`.
+- **Rutas nombradas y REST API (`Core\Route`, helper `route()`):**
+  - `Route::get("/usuarios/:id", [UserControllers::class, "show"])->name("users.show");` y `route("users.show", ["id" => 7])`.
+  - `Route::apiResource("items", ItemControllers::class)` registra rutas REST JSON; usar `Route::withoutCsrf()` en endpoints API/webhooks autenticados por token o firma.
+- **Validación declarativa y `FormRequest`:**
+  - `ValidatorModule::validate($data, ["email" => "required|email", "age" => "integer|min:18"])` retorna `['valid', 'errors', 'validated']`.
+  - Subclases de `Base\Http\FormRequest` definen `authorize()`, `rules()`, `messages()` y exponen `$request->validate($data)` / `$request->validated()`.
+- **Migraciones, Colas y Scheduler (`Base\Database\`, `Base\Console\`):**
+  - `Base\Database\Migrator` administra `_migrations` (`frame migrate`, `frame migrate:rollback`, `frame migrate:status`, `frame db:seed`).
+  - `Base\Database\Queue` encola y procesa trabajos en `_jobs`/`_failed_jobs` (`push()`, `pop()`, `work()`, `failed()`, `retryFailed()`; CLI `frame queue:work`).
+  - `Base\Console\Scheduler` planifica tareas (`command()`, `call()`, `everyMinute()`, `hourly()`, `daily()`, `runDue()`; CLI `frame schedule:run`).
+- **Middlewares API y Pruebas (`Base\Middleware\`, `Base\Testing\TestCase`):**
+  - `Base\Middleware\BearerAuthMiddleware` valida `Authorization: Bearer <jwt>` con `TokenModule::validateJWT()` (401 JSON si falla) y expone `BearerAuthMiddleware::user()`.
+  - `Base\Middleware\RateLimitMiddleware` aplica límite de peticiones por IP con `SecurityModule::resolveClientIp()` (429 JSON + `Retry-After`).
+  - `Base\Testing\TestCase` permite pruebas in-process (`get()`, `post()`, `put()`, `delete()`, `withHeaders()`, `withToken()`, `actingAs()`, `assertStatus()`, `assertJsonPath()`, `assertContains()`; CLI `frame test`).
+
 ### Frame Studio (`/_frame/studio`)
 
 Panel visual de desarrollo integrado en el framework (accesible solo en entorno local/dev desde `127.0.0.1` / `::1` vía `/_frame/studio` o `frame theme:studio`; deshabilitado y excluido automáticamente en producción). Incluye módulos visuales para: **Theme & UI Studio** (colores, fuentes, iconos, gráficos e inputs), **JS Modules** (catálogo, autodetección en vistas y `jsConfig.json`), **Config & Vault** (`.env` local/producción, llaves, test PDO y compilación), **Logs** en vivo, **Sesiones/Tokens** y **Deploy**.
@@ -390,9 +410,16 @@ frame remote:sync-receiver                        # Regenera deploy.php local co
 frame font:install                   # Instalar fuentes woff2/ttf/otf (composer install-font)
 frame font:reset                     # Gestor/reset de fuentes instaladas (composer reset-font)
 
-# Base de Datos
+# Base de Datos, Colas y Tareas
 frame db:mysql                       # Inicializar tablas BD MySQL (composer create-table-mysql)
 frame db:pgsql                       # Inicializar tablas BD PostgreSQL (composer create-table-pgsql)
+frame migrate                        # Ejecuta migraciones pendientes en App/Database/Migrations/
+frame migrate:rollback [--steps=1]   # Revierte el último lote de migraciones
+frame migrate:status                 # Muestra el estado de migraciones ejecutadas/pendientes
+frame db:seed [SeederClass]          # Ejecuta seeders en App/Database/Seeders/
+frame queue:work [--queue=default]   # Procesa trabajos pendientes de la cola (_jobs)
+frame schedule:run                   # Ejecuta tareas vencidas definidas en App/Console/schedule.php
+frame test [--filter=patron]         # Ejecuta suites de pruebas (run_tests.php, Unit y Feature)
 
 # Seguridad y Servicios
 frame routes:scan                    # Escanear y cachear mapa de rutas (composer scan-routes)

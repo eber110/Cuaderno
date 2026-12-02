@@ -88,48 +88,35 @@ class GeminiModule
     }
 
     $cleanApiKey = str_replace(["\r", "\n", "\0"], '', $this->apiKey);
-    $ch = curl_init($apiUrl);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-      'Content-Type: application/json',
-      'x-goog-api-key: ' . $cleanApiKey,
+    if (!class_exists(\Base\Module\Security\SafeHttpClient::class) && is_file(__DIR__ . '/Security/SafeHttpClient.php')) {
+      require_once __DIR__ . '/Security/SafeHttpClient.php';
+    }
+
+    $res = \Base\Module\Security\SafeHttpClient::postJson($apiUrl, $payload, [
+      'requireHttps'   => true,
+      'allowedDomains' => ['generativelanguage.googleapis.com'],
+      'headers'        => [
+        'x-goog-api-key' => $cleanApiKey,
+      ],
+      'timeout'        => 30,
+      'connectTimeout' => 10,
     ]);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
-    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-    curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
-    curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
-    if (class_exists(\Base\Module\Security\SafeHttpClient::class)) {
-      curl_setopt($ch, CURLOPT_HEADERFUNCTION, \Base\Module\Security\SafeHttpClient::createHeaderGuard());
-    }
 
-    if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
-      $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
-      if ($caBundle && file_exists($caBundle)) {
-        curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
-      }
-    }
+    $httpCode = (int)($res['httpCode'] ?? 0);
+    $response = (string)($res['body'] ?? '');
 
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
-    curl_close($ch);
-
-    if ($curlError) {
-      error_log("GeminiModule cURL Error: " . $curlError);
+    if ($httpCode === 0 && empty($res['success'])) {
+      error_log("GeminiModule cURL Error: " . (string)($res['error'] ?? 'Error de conexión'));
       return '';
     }
 
-    if ($httpCode === 200 && $response) {
+    if (!empty($res['success']) && $response !== '') {
       $responseData = json_decode($response, true);
       if (!empty($responseData['candidates'][0]['content']['parts'][0]['text'])) {
         return trim((string)$responseData['candidates'][0]['content']['parts'][0]['text']);
       }
     } else {
-      error_log("GeminiModule API Error (HTTP {$httpCode}): " . $response);
+      error_log("GeminiModule API Error (HTTP {$httpCode}): " . ($response !== '' ? $response : (string)($res['error'] ?? '')));
     }
 
     return '';

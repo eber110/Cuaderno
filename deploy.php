@@ -28,7 +28,9 @@ $configuredDbPass = '';
 $configuredDbCharset = 'utf8mb4';
 $configuredExtraLogPaths = 'error_log';
 $deployEnabled = true;
+$allowInsecureHttp = false;
 $allowedIps = [];
+$trustedProxies = [];
 
 if (!defined('ROOT_PATH')) {
   define('ROOT_PATH', str_replace('\\', '/', __DIR__));
@@ -47,6 +49,12 @@ if (is_file($compiledCfgFile)) {
     }
     if (!empty($cEnv['DB_DATABASE'])) {
       $configuredDbDatabase = (string)$cEnv['DB_DATABASE'];
+    }
+    if (!empty($cEnv['TRUSTED_PROXIES'])) {
+      $trustedProxies = array_values(array_filter(array_map('trim', explode(',', (string)$cEnv['TRUSTED_PROXIES']))));
+    }
+    if (array_key_exists('DEPLOY_ALLOW_INSECURE_HTTP', $cEnv)) {
+      $allowInsecureHttp = filter_var($cEnv['DEPLOY_ALLOW_INSECURE_HTTP'], FILTER_VALIDATE_BOOLEAN);
     }
   }
 }
@@ -114,8 +122,14 @@ if (is_file($vaultFile)) {
         if (array_key_exists('DEPLOY_ENABLED', $vaultSecrets)) {
           $deployEnabled = filter_var($vaultSecrets['DEPLOY_ENABLED'], FILTER_VALIDATE_BOOLEAN);
         }
+        if (array_key_exists('DEPLOY_ALLOW_INSECURE_HTTP', $vaultSecrets)) {
+          $allowInsecureHttp = filter_var($vaultSecrets['DEPLOY_ALLOW_INSECURE_HTTP'], FILTER_VALIDATE_BOOLEAN);
+        }
         if (!empty($vaultSecrets['DEPLOY_ALLOWED_IPS'])) {
           $allowedIps = array_values(array_filter(array_map('trim', explode(',', (string)$vaultSecrets['DEPLOY_ALLOWED_IPS']))));
+        }
+        if (!empty($vaultSecrets['TRUSTED_PROXIES'])) {
+          $trustedProxies = array_values(array_filter(array_map('trim', explode(',', (string)$vaultSecrets['TRUSTED_PROXIES']))));
         }
       }
     }
@@ -177,13 +191,26 @@ if (file_exists($envFile)) {
     } elseif (str_starts_with($line, 'DEPLOY_ENABLED=')) {
       $val = strtolower(trim(substr($line, 15), " \"'"));
       $deployEnabled = !in_array($val, ['false', '0', 'off', 'no'], true);
+    } elseif (str_starts_with($line, 'DEPLOY_ALLOW_INSECURE_HTTP=')) {
+      $val = strtolower(trim(substr($line, 27), " \"'"));
+      $allowInsecureHttp = in_array($val, ['true', '1', 'on', 'yes'], true);
     } elseif (str_starts_with($line, 'DEPLOY_ALLOWED_IPS=')) {
       $val = trim(substr($line, 19), " \"'");
       if ($val !== '') {
         $allowedIps = array_values(array_filter(array_map('trim', explode(',', $val))));
       }
+    } elseif (str_starts_with($line, 'TRUSTED_PROXIES=')) {
+      $val = trim(substr($line, 16), " \"'");
+      if ($val !== '') {
+        $trustedProxies = array_values(array_filter(array_map('trim', explode(',', $val))));
+      }
     }
   }
+}
+
+$envAllowHttp = getenv('DEPLOY_ALLOW_INSECURE_HTTP');
+if ($envAllowHttp !== false && in_array(strtolower(trim((string)$envAllowHttp)), ['true', '1', 'on', 'yes'], true)) {
+  $allowInsecureHttp = true;
 }
 
 header('Content-Type: application/json; charset=utf-8');
@@ -194,15 +221,11 @@ if (!$deployEnabled) {
   exit;
 }
 
-// 3. Validar IP origen si DEPLOY_ALLOWED_IPS está definido
-$clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
-if (!empty($allowedIps)) {
-  $ipAllowed = false;
-  $ipBin = @inet_pton($clientIp);
-  foreach ($allowedIps as $rule) {
-    if ($rule === $clientIp) {
-      $ipAllowed = true;
-      break;
+$ipMatchesRules = static function (string $ip, array $rules): bool {
+  $ipBin = @inet_pton($ip);
+  foreach ($rules as $rule) {
+    if ($rule === $ip) {
+      return true;
     }
     if (str_contains($rule, '/') && $ipBin !== false) {
       [$net, $mask] = explode('/', $rule, 2);
@@ -219,18 +242,42 @@ if (!empty($allowedIps)) {
           }
           $maskBin = str_pad($maskBin, strlen($ipBin), "\x00");
           if (($ipBin & $maskBin) === ($netBin & $maskBin)) {
-            $ipAllowed = true;
-            break;
+            return true;
           }
         }
       }
     }
   }
-  if (!$ipAllowed) {
-    http_response_code(403);
-    echo json_encode(['error' => 'IP no autorizada para despliegue.']);
-    exit;
-  }
+  return false;
+};
+
+// 3. Validar IP origen si DEPLOY_ALLOWED_IPS está definido
+$clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+if (!empty($allowedIps) && !$ipMatchesRules($clientIp, $allowedIps)) {
+  http_response_code(403);
+  echo json_encode(['error' => 'IP no autorizada para despliegue.']);
+  exit;
+}
+
+// 3.5 Exigir HTTPS obligatorio en producción (permitiendo loopback local o DEPLOY_ALLOW_INSECURE_HTTP=true)
+$isDirectHttps = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+  || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+$isTrustedProxyHttps = !empty($trustedProxies)
+  && $ipMatchesRules($clientIp, $trustedProxies)
+  && (strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))) === 'https'
+    || strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_SSL'] ?? ''))) === 'on');
+$isHttps = $isDirectHttps || $isTrustedProxyHttps;
+$isLoopbackIp = in_array($clientIp, ['127.0.0.1', '::1'], true);
+$rawHostHeader = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')));
+$hostOnly = str_starts_with($rawHostHeader, '[')
+  ? (string)preg_replace('/^\[([^\]]+)\].*$/', '$1', $rawHostHeader)
+  : (string)explode(':', $rawHostHeader, 2)[0];
+$isLocalLoopback = $isLoopbackIp && ($rawHostHeader === '' || in_array($hostOnly, ['127.0.0.1', '::1', 'localhost'], true));
+
+if (!$isHttps && !$isLocalLoopback && !$allowInsecureHttp) {
+  http_response_code(403);
+  echo json_encode(['error' => 'HTTPS obligatorio para operar deploy.php en producción.']);
+  exit;
 }
 
 // 4. Fail-closed si no existe token válido configurado
@@ -240,11 +287,17 @@ if ($expectedToken === '' || $expectedToken === ('###' . 'DEPLOY_TOKEN' . '###')
   exit;
 }
 
-// 5. Rate limiting atómico contra fuerza bruta sobre DEPLOY_TOKEN / HMAC
-$rlFile = sys_get_temp_dir() . '/frame_deploy_rl_' . sha1(__FILE__) . '.json';
+// 5. Rate limiting atómico y caché anti-replay en App/Safety/ (0600)
+$safetyDir = __DIR__ . '/App/Safety';
+if (!is_dir($safetyDir)) {
+  @mkdir($safetyDir, 0755, true);
+}
+$rlFile = $safetyDir . '/deploy_rl_' . sha1(__FILE__) . '.json';
+$replayFile = $safetyDir . '/deploy_replay_' . sha1(__FILE__) . '.json';
 $now = time();
 $rlWindow = 900;
 $rlMaxAttempts = 5;
+$replayWindow = 300;
 
 $recordFailedAttempt = static function () use ($rlFile, $clientIp, $now, $rlWindow): void {
   $rlFp = @fopen($rlFile, 'c+');
@@ -264,6 +317,7 @@ $recordFailedAttempt = static function () use ($rlFile, $clientIp, $now, $rlWind
     rewind($rlFp);
     fwrite($rlFp, json_encode($rlData));
     fflush($rlFp);
+    @chmod($rlFile, 0600);
     flock($rlFp, LOCK_UN);
     fclose($rlFp);
   }
@@ -280,9 +334,46 @@ $clearRateLimit = static function () use ($rlFile, $clientIp): void {
       rewind($rlFp);
       fwrite($rlFp, json_encode($rlData));
       fflush($rlFp);
+      @chmod($rlFile, 0600);
     }
     flock($rlFp, LOCK_UN);
     fclose($rlFp);
+  }
+};
+
+$consumeReplayKey = static function (string $replayKey) use ($replayFile, $now, $replayWindow): bool {
+  $fp = @fopen($replayFile, 'c+');
+  if (!$fp) {
+    return false;
+  }
+  if (!@flock($fp, LOCK_EX)) {
+    fclose($fp);
+    return false;
+  }
+  try {
+    $raw = stream_get_contents($fp);
+    $entries = json_decode((string)$raw, true);
+    if (!is_array($entries)) {
+      $entries = [];
+    }
+    foreach ($entries as $k => $ts) {
+      if (!is_int($ts) || ($now - $ts) > $replayWindow) {
+        unset($entries[$k]);
+      }
+    }
+    if (isset($entries[$replayKey])) {
+      return false;
+    }
+    $entries[$replayKey] = $now;
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($entries));
+    fflush($fp);
+    @chmod($replayFile, 0600);
+    return true;
+  } finally {
+    flock($fp, LOCK_UN);
+    fclose($fp);
   }
 };
 
@@ -306,6 +397,7 @@ if ($rlFp && @flock($rlFp, LOCK_EX)) {
   rewind($rlFp);
   fwrite($rlFp, json_encode($rlData));
   fflush($rlFp);
+  @chmod($rlFile, 0600);
   flock($rlFp, LOCK_UN);
   fclose($rlFp);
 }
@@ -334,9 +426,10 @@ if ($remoteAction !== '') {
     exit;
   }
 
-  $hdrTs  = trim((string)($_SERVER['HTTP_X_DEPLOY_TIMESTAMP'] ?? ''));
-  $hdrSha = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SHA256'] ?? '')));
-  $hdrSig = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SIGNATURE'] ?? '')));
+  $hdrTs    = trim((string)($_SERVER['HTTP_X_DEPLOY_TIMESTAMP'] ?? ''));
+  $hdrSha   = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SHA256'] ?? '')));
+  $hdrSig   = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SIGNATURE'] ?? '')));
+  $hdrNonce = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_NONCE'] ?? '')));
 
   if ($hdrTs === '' || $hdrSha === '' || $hdrSig === '') {
     $recordFailedAttempt();
@@ -350,6 +443,16 @@ if ($remoteAction !== '') {
     http_response_code(403);
     echo json_encode(['error' => 'Firma remota expirada o timestamp inválido.']);
     exit;
+  }
+
+  if ($hdrNonce !== '') {
+    $validRemoteNonce = preg_match('/^[a-f0-9]{16,64}$/', $hdrNonce) === 1;
+    if (!$validRemoteNonce) {
+      $recordFailedAttempt();
+      http_response_code(403);
+      echo json_encode(['error' => 'Nonce de solicitud remota inválido.']);
+      exit;
+    }
   }
 
   $readBoundedRaw = static function (int $maxBytes): ?string {
@@ -438,12 +541,24 @@ if ($remoteAction !== '') {
     exit;
   }
 
-  $expectedSig = hash_hmac('sha256', $hdrTs . '|' . $remoteAction . '|' . $actualPayloadSha, $expectedToken . '|' . $expectedSeed);
+  $signingInput = $hdrNonce !== ''
+    ? $hdrTs . '|' . $hdrNonce . '|' . $remoteAction . '|' . $actualPayloadSha
+    : $hdrTs . '|' . $remoteAction . '|' . $actualPayloadSha;
+  $expectedSig = hash_hmac('sha256', $signingInput, $expectedToken . '|' . $expectedSeed);
   if (!hash_equals($expectedSig, $hdrSig)) {
     $recordFailedAttempt();
     header('Connection: close');
     http_response_code(403);
     echo json_encode(['error' => 'Firma HMAC remota inválida.']);
+    exit;
+  }
+
+  $remoteReplayKey = hash('sha256', $hdrNonce !== '' ? ('n:' . $hdrNonce) : ('s:' . $hdrTs . ':' . $remoteAction . ':' . $hdrSig));
+  if (!$consumeReplayKey($remoteReplayKey)) {
+    $recordFailedAttempt();
+    header('Connection: close');
+    http_response_code(403);
+    echo json_encode(['error' => 'Solicitud remota duplicada o replay attack detectado.']);
     exit;
   }
 
@@ -2253,28 +2368,75 @@ if (empty($_FILES['package']['tmp_name']) || !is_uploaded_file($_FILES['package'
 
 $zipPath = $_FILES['package']['tmp_name'];
 
-// 8. Validar firma HMAC + anti-replay si el cliente envió cabeceras firmadas
-$hdrTs  = (string)($_SERVER['HTTP_X_DEPLOY_TIMESTAMP'] ?? '');
-$hdrSha = (string)($_SERVER['HTTP_X_DEPLOY_SHA256'] ?? '');
-$hdrSig = (string)($_SERVER['HTTP_X_DEPLOY_SIGNATURE'] ?? '');
-if ($hdrTs !== '' || $hdrSha !== '' || $hdrSig !== '') {
-  if (!ctype_digit($hdrTs) || abs(time() - (int)$hdrTs) > 300) {
+// 8. Validar firma HMAC-SHA256 obligatoria (DEPLOY_TOKEN|SEED) + anti-replay para ZIP deploy
+if ($expectedSeed === '' || strlen($expectedSeed) < 16) {
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Receptor de despliegue sin SEED configurada en producción (.env o Vault).']);
+  exit;
+}
+
+$hdrTs    = trim((string)($_SERVER['HTTP_X_DEPLOY_TIMESTAMP'] ?? ''));
+$hdrSha   = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SHA256'] ?? '')));
+$hdrSig   = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SIGNATURE'] ?? '')));
+$hdrNonce = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_NONCE'] ?? '')));
+
+if ($hdrTs === '' || $hdrSha === '' || $hdrSig === '') {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Cabeceras criptográficas HMAC obligatorias ausentes en despliegue ZIP.']);
+  exit;
+}
+
+if (!ctype_digit($hdrTs) || abs(time() - (int)$hdrTs) > 300) {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Firma de despliegue expirada o timestamp inválido.']);
+  exit;
+}
+
+if ($hdrNonce !== '') {
+  $validZipNonce = preg_match('/^[a-f0-9]{16,64}$/', $hdrNonce) === 1;
+  if (!$validZipNonce) {
+    $recordFailedAttempt();
+    @unlink($zipPath);
     http_response_code(403);
-    echo json_encode(['error' => 'Firma de despliegue expirada o timestamp inválido.']);
+    echo json_encode(['error' => 'Nonce de despliegue inválido.']);
     exit;
   }
-  $actualSha = (string)@hash_file('sha256', $zipPath);
-  if ($actualSha === '' || !hash_equals(strtolower($hdrSha), strtolower($actualSha))) {
-    http_response_code(403);
-    echo json_encode(['error' => 'Integridad del paquete ZIP comprometida (SHA-256 no coincide).']);
-    exit;
-  }
-  $expectedSig = hash_hmac('sha256', $hdrTs . '|' . $actualSha, $expectedToken);
-  if (!hash_equals($expectedSig, $hdrSig)) {
-    http_response_code(403);
-    echo json_encode(['error' => 'Firma HMAC de despliegue inválida.']);
-    exit;
-  }
+}
+
+$actualSha = strtolower((string)@hash_file('sha256', $zipPath));
+if ($actualSha === '' || !hash_equals($hdrSha, $actualSha)) {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Integridad del paquete ZIP comprometida (SHA-256 no coincide).']);
+  exit;
+}
+
+$zipSigningInput = $hdrNonce !== ''
+  ? $hdrTs . '|' . $hdrNonce . '|' . $actualSha
+  : $hdrTs . '|' . $actualSha;
+$expectedSig = hash_hmac('sha256', $zipSigningInput, $expectedToken . '|' . $expectedSeed);
+if (!hash_equals($expectedSig, $hdrSig)) {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Firma HMAC de despliegue inválida.']);
+  exit;
+}
+
+$zipReplayKey = hash('sha256', $hdrNonce !== '' ? ('nz:' . $hdrNonce) : ('sz:' . $hdrTs . ':' . $hdrSig));
+if (!$consumeReplayKey($zipReplayKey)) {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  header('Connection: close');
+  http_response_code(403);
+  echo json_encode(['error' => 'Paquete de despliegue duplicado o replay attack detectado.']);
+  exit;
 }
 
 $startTime = microtime(true);
@@ -2302,8 +2464,7 @@ if ($zip->numFiles > $maxEntries) {
 $allowedFiles = [];
 $totalUncompressed = 0;
 
-$allowRotateKey = (($_SERVER['HTTP_X_DEPLOY_ROTATE_KEY'] ?? '') === '1')
-  && $hdrTs !== '' && $hdrSha !== '' && $hdrSig !== '';
+$allowRotateKey = (($_SERVER['HTTP_X_DEPLOY_ROTATE_KEY'] ?? '') === '1');
 
 for ($i = 0; $i < $zip->numFiles; $i++) {
   $stat = $zip->statIndex($i);

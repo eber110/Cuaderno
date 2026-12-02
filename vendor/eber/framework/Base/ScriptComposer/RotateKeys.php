@@ -72,29 +72,31 @@ class RotateKeys
       echo "\n";
     }
 
-    $envContent = (string)file_get_contents($envFile);
+    $autoload = file_exists($this->basePath . '/vendor/autoload.php')
+      ? $this->basePath . '/vendor/autoload.php'
+      : dirname(__DIR__, 2) . '/vendor/autoload.php';
+    if (file_exists($autoload)) {
+      require_once $autoload;
+    }
+    if (!class_exists(\Base\Module\EnvModule::class) && is_file(__DIR__ . '/../Module/EnvModule.php')) {
+      require_once __DIR__ . '/../Module/EnvModule.php';
+    }
+
     $newSeed = null;
     $newToken = null;
+    $envUpdates = [];
 
     // 1. Rotar SEED (64 caracteres hexadecimales)
     if ($rotateSeed) {
       $newSeed = bin2hex(random_bytes(32));
-      if (str_contains($envContent, 'SEED=')) {
-        $envContent = preg_replace('/^SEED\s*=.*$/m', 'SEED="' . $newSeed . '"', $envContent);
-      } else {
-        $envContent = "SEED=\"{$newSeed}\"\n" . $envContent;
-      }
+      $envUpdates['SEED'] = $newSeed;
       echo "✅ Nueva semilla de seguridad (SEED) generada y actualizada en .env.\n";
     }
 
     // 2. Rotar DEPLOY_TOKEN (32 caracteres hexadecimales)
     if ($rotateToken) {
       $newToken = bin2hex(random_bytes(16));
-      if (str_contains($envContent, 'DEPLOY_TOKEN=')) {
-        $envContent = preg_replace('/^DEPLOY_TOKEN\s*=.*$/m', 'DEPLOY_TOKEN="' . $newToken . '"', $envContent);
-      } else {
-        $envContent .= "\nDEPLOY_TOKEN=\"{$newToken}\"\n";
-      }
+      $envUpdates['DEPLOY_TOKEN'] = $newToken;
       echo "✅ Nuevo token de despliegue (DEPLOY_TOKEN) generado y actualizado en .env.\n";
 
       // Actualizar también deploy.php local si existe
@@ -107,17 +109,14 @@ class RotateKeys
       }
     }
 
-    file_put_contents($envFile, $envContent);
+    if (!empty($envUpdates) && !\Base\Module\EnvModule::write($envFile, $envUpdates)) {
+      echo "❌ Error: No se pudo actualizar el archivo .env.\n";
+      exit(1);
+    }
 
     // 3. Rotar Master Key del Vault y re-cifrar si existe o fue compilado
     $newMasterKey = null;
     if ($rotateMaster) {
-      $autoload = file_exists($this->basePath . '/vendor/autoload.php')
-        ? $this->basePath . '/vendor/autoload.php'
-        : dirname(__DIR__, 2) . '/vendor/autoload.php';
-      if (file_exists($autoload)) {
-        require_once $autoload;
-      }
       if (class_exists(\Base\Studio\Services\ConfigCompilerService::class)) {
         $compileRes = \Base\Studio\Services\ConfigCompilerService::compile($this->basePath, null, true);
         if (!empty($compileRes['success'])) {

@@ -49,6 +49,14 @@ class SecurityAudit
     }
 
     $envAudit = PhpRuntimeHardener::auditEnvironment();
+    $vaultCheck = self::checkVaultKeyExposure($baseDir);
+    if ($vaultCheck !== null) {
+      $envAudit['checks'][] = $vaultCheck;
+      $statusKey = $vaultCheck['status'];
+      if (isset($envAudit['summary'][$statusKey])) {
+        $envAudit['summary'][$statusKey]++;
+      }
+    }
 
     $scanTargets = [];
     if (!$noScan) {
@@ -103,6 +111,50 @@ class SecurityAudit
 
     self::renderReport($envAudit, $findings, $baseDir);
     exit(($strictMode && $hasCriticalOrHigh) ? 1 : 0);
+  }
+
+  /**
+   * Evalúa si `App/Safety/vault.key.php` existe en el webroot sin `FRAME_MASTER_KEY`
+   * configurada como variable de entorno del servidor.
+   *
+   * @param string $baseDir Directorio base del proyecto auditado.
+   * @return array<string, string>|null Registro de chequeo o null si no existe `vault.key.php`.
+   */
+  public static function checkVaultKeyExposure(string $baseDir): ?array
+  {
+    $relPath = class_exists(\Base\Module\Security\ConfigVault::class)
+      ? \Base\Module\Security\ConfigVault::VAULT_KEY_REL
+      : 'App/Safety/vault.key.php';
+    $vaultKeyPath = rtrim(str_replace('\\', '/', $baseDir), '/') . '/' . ltrim($relPath, '/');
+
+    if (!is_file($vaultKeyPath)) {
+      return null;
+    }
+
+    $envMasterKey = $_SERVER['FRAME_MASTER_KEY'] ?? $_ENV['FRAME_MASTER_KEY'] ?? getenv('FRAME_MASTER_KEY');
+    $hasEnvMasterKey = is_string($envMasterKey) && trim($envMasterKey) !== '';
+
+    if ($hasEnvMasterKey) {
+      return [
+        'id'          => 'vault_key_webroot',
+        'cve'         => 'Vault AEAD / Hardening',
+        'status'      => 'ok',
+        'label'       => 'Clave maestra del Vault (FRAME_MASTER_KEY)',
+        'current'     => 'FRAME_MASTER_KEY configurada en entorno (vault.key.php aún presente)',
+        'recommended' => 'Eliminar App/Safety/vault.key.php del webroot en producción',
+        'detail'      => 'FRAME_MASTER_KEY está configurada en el entorno; se recomienda retirar App/Safety/vault.key.php del webroot.',
+      ];
+    }
+
+    return [
+      'id'          => 'vault_key_webroot',
+      'cve'         => 'Vault AEAD / Hardening',
+      'status'      => 'medium',
+      'label'       => 'Clave maestra del Vault en webroot (App/Safety/vault.key.php)',
+      'current'     => 'App/Safety/vault.key.php presente sin FRAME_MASTER_KEY en entorno',
+      'recommended' => 'Configurar FRAME_MASTER_KEY como variable de entorno del servidor y retirar App/Safety/vault.key.php',
+      'detail'      => 'Advertencia: App/Safety/vault.key.php existe en el webroot del proyecto sin FRAME_MASTER_KEY configurada como variable de entorno del servidor.',
+    ];
   }
 
   /**

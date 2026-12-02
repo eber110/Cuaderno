@@ -788,5 +788,1121 @@
         "uri": "/_frame/studio/config-test-db",
         "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
         "context": []
+    },
+    {
+        "timestamp": "2026-12-01 22:46:13",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:44:29",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:44:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:45:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:45:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:46:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:46:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:47:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:47:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:48:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:48:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:49:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:49:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:50:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:50:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:51:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:51:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:52:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:52:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:53:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:53:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:54:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:54:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:55:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:55:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:56:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:56:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:57:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:57:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:58:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:58:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:59:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 15:59:44",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:00:14",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:00:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:01:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:01:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:02:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:02:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:03:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:03:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:04:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:04:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:05:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:05:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:06:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:06:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:07:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:07:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:08:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:08:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:09:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:09:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:10:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:10:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:11:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:11:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:12:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:12:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:13:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:13:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:14:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:14:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:15:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:15:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:16:15",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:16:45",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:17:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:17:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:18:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:18:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:19:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:19:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:20:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:20:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:21:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:21:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:22:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:22:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:23:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:23:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:24:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:24:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:25:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:25:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:26:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:26:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:27:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:27:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:28:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:28:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:29:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:29:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:30:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:30:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:31:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:31:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:32:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:32:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:33:16",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:33:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:34:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:34:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:35:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:35:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:36:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:36:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:37:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:37:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:38:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:38:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:39:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:39:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:40:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:40:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:41:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:41:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:42:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:42:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:43:17",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:43:47",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:43:58",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:49:38",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/config-save",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/config-save",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 16:49:39",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/api/actions/config-build",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/api/actions/config-build",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
     }
 ]

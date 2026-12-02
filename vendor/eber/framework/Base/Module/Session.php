@@ -146,6 +146,113 @@ class Session
   }
 
   /**
+   * Indica si la sesión ya fue iniciada en la petición actual.
+   *
+   * @return bool
+   */
+  public static function isStarted(): bool
+  {
+    return self::$started || session_status() === PHP_SESSION_ACTIVE;
+  }
+
+  /**
+   * Verifica si la petición entrante contiene una cookie de sesión PHP o JWT persistente.
+   *
+   * @return bool
+   */
+  public static function hasSessionCookie(): bool
+  {
+    $sessName = session_name();
+    return ($sessName !== '' && !empty($_COOKIE[$sessName])) || !empty($_COOKIE['auth_token']);
+  }
+
+  /**
+   * Inicialización perezosa: inicia la sesión únicamente si ya existe una cookie de sesión
+   * activa o un token JWT persistente en la petición actual.
+   *
+   * @return bool True si la sesión quedó activa, false si se difirió por ausencia de cookie.
+   */
+  public static function startIfExists(): bool
+  {
+    if (self::isStarted()) {
+      self::checkJwtSession();
+      return true;
+    }
+
+    if (!self::hasSessionCookie()) {
+      return false;
+    }
+
+    self::start();
+    return true;
+  }
+
+  /**
+   * Garantiza la inicialización perezosa de la sesión cuando se accede o escribe en ella.
+   *
+   * @return void
+   */
+  private static function ensureSessionStorage(): void
+  {
+    if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+      self::start();
+    }
+    if (!isset($_SESSION) || !is_array($_SESSION)) {
+      $_SESSION = [];
+    }
+  }
+
+  /**
+   * Obtiene un valor de la sesión iniciándola de forma perezosa si es necesario.
+   *
+   * @param string $key Clave en sesión.
+   * @param mixed $default Valor por defecto si no existe.
+   * @return mixed
+   */
+  public static function get(string $key, mixed $default = null): mixed
+  {
+    self::ensureSessionStorage();
+    return array_key_exists($key, $_SESSION) ? $_SESSION[$key] : $default;
+  }
+
+  /**
+   * Almacena un valor en la sesión iniciándola de forma perezosa si es necesario.
+   *
+   * @param string $key Clave en sesión.
+   * @param mixed $value Valor a almacenar.
+   * @return void
+   */
+  public static function set(string $key, mixed $value): void
+  {
+    self::ensureSessionStorage();
+    $_SESSION[$key] = $value;
+  }
+
+  /**
+   * Verifica si existe una clave en la sesión iniciándola de forma perezosa si es necesario.
+   *
+   * @param string $key Clave en sesión.
+   * @return bool
+   */
+  public static function has(string $key): bool
+  {
+    self::ensureSessionStorage();
+    return array_key_exists($key, $_SESSION);
+  }
+
+  /**
+   * Elimina una clave de la sesión iniciándola de forma perezosa si es necesario.
+   *
+   * @param string $key Clave en sesión.
+   * @return void
+   */
+  public static function remove(string $key): void
+  {
+    self::ensureSessionStorage();
+    unset($_SESSION[$key]);
+  }
+
+  /**
    * Cierra la escritura de la sesión de forma segura antes de finalizar la petición (mitigación CVE-2026-129481).
    *
    * @return void
@@ -379,6 +486,10 @@ class Session
    */
   public static function create_user_session($data, $noSelect = null): void
   {
+    if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+      self::start();
+    }
+
     // Regenerar ID de sesión en login (previene session fixation)
     self::regenerateId(true);
 
@@ -440,6 +551,20 @@ class Session
   }
 
   /**
+   * Asegura que una sesión existente (cookie PHP o JWT) esté restaurada sin crear sesiones nuevas en visitantes anónimos.
+   */
+  private static function syncExistingSession(): void
+  {
+    if (session_status() === PHP_SESSION_NONE && self::hasSessionCookie()) {
+      if (!headers_sent()) {
+        self::start();
+        return;
+      }
+    }
+    self::checkJwtSession();
+  }
+
+  /**
    * Verifica si la sesión pertenece al usuario especificado.
    * 
    * @param mixed $my_id ID del usuario a verificar.
@@ -448,7 +573,7 @@ class Session
    */
   public static function my_session($my_id = null, $camp = 'user_id'): bool
   {
-    self::checkJwtSession();
+    self::syncExistingSession();
     $my_post = false;
 
     if (!is_null($my_id)) {
@@ -475,7 +600,7 @@ class Session
    */
   public static function user_session_show()
   {
-    self::checkJwtSession();
+    self::syncExistingSession();
     if (!empty($_SESSION['user'])) {
       return $_SESSION['user'];
     } else {
@@ -490,7 +615,7 @@ class Session
    */
   public static function session_active(): bool
   {
-    self::checkJwtSession();
+    self::syncExistingSession();
     return !empty($_SESSION['user']);
   }
 
@@ -502,7 +627,7 @@ class Session
    */
   public static function session_data($request_data)
   {
-    self::checkJwtSession();
+    self::syncExistingSession();
     return $_SESSION['user'][$request_data] ?? null;
   }
 
@@ -537,9 +662,11 @@ class Session
     // Eliminar cookie JWT y cookie de sesión con atributos completos
     self::clearSessionCookies();
 
-    // Destruir la sesión
-    session_unset();
-    session_destroy();
+    // Destruir la sesión si está activa
+    if (session_status() === PHP_SESSION_ACTIVE) {
+      @session_unset();
+      @session_destroy();
+    }
     self::$started = false;
   }
 
@@ -661,12 +788,7 @@ class Session
    */
   private static function ensureFlashStorage(): void
   {
-    if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
-      self::start();
-    }
-    if (!isset($_SESSION) || !is_array($_SESSION)) {
-      $_SESSION = [];
-    }
+    self::ensureSessionStorage();
   }
 
   /**

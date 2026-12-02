@@ -58,8 +58,7 @@ class JsModulesController extends Control
       return;
     }
 
-    $raw = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
-    $data = json_decode((string)$raw, true);
+    $data = $this->jsonInput();
     if (!is_array($data)) {
       $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
       return;

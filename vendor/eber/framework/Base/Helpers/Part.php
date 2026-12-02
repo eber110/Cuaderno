@@ -179,17 +179,35 @@ function resolvePath(string $rute, string $baseDir): ?string
     return null;
   }
 
+  static $resolvedPathCache = [];
+  static $realBaseCache = [];
+  static $realCandidateCache = [];
+
+  $cleanBase = rtrim(str_replace('\\', '/', $baseDir), '/') . '/';
+  $cacheKey = $cleanBase . '|' . $rute;
+  if (isset($resolvedPathCache[$cacheKey])) {
+    if (is_file($resolvedPathCache[$cacheKey])) {
+      return $resolvedPathCache[$cacheKey];
+    }
+    unset($resolvedPathCache[$cacheKey]);
+  }
+
   $parts = explode('.', $rute, 2);
   if (count($parts) < 2) {
     return null;
   }
 
   [$module, $filename] = $parts;
-  $cleanBase = rtrim(str_replace('\\', '/', $baseDir), '/') . '/';
-  $realBase = realpath($cleanBase);
+  if (!array_key_exists($cleanBase, $realBaseCache)) {
+    $realBaseCache[$cleanBase] = realpath($cleanBase);
+  }
+  $realBase = $realBaseCache[$cleanBase];
 
-  $isInsideBase = static function (string $candidate) use ($realBase): bool {
-    $realCandidate = realpath($candidate);
+  $isInsideBase = static function (string $candidate) use ($realBase, &$realCandidateCache): bool {
+    if (!array_key_exists($candidate, $realCandidateCache)) {
+      $realCandidateCache[$candidate] = realpath($candidate);
+    }
+    $realCandidate = $realCandidateCache[$candidate];
     if ($realCandidate === false || $realBase === false) {
       return true; // Permite rutas aún no verificadas cuando realBase no existe
     }
@@ -201,7 +219,10 @@ function resolvePath(string $rute, string $baseDir): ?string
   // 1. Intento directo (estructura plana o con subcarpetas)
   $directPath = $cleanBase . str_replace('.', '/', $rute) . '.php';
   if (file_exists($directPath)) {
-    return $isInsideBase($directPath) ? $directPath : null;
+    if ($isInsideBase($directPath)) {
+      return $resolvedPathCache[$cacheKey] = $directPath;
+    }
+    return null;
   }
 
   // 2. Si tiene "/" es una ruta con subcarpetas, extraer solo el filename
@@ -212,7 +233,10 @@ function resolvePath(string $rute, string $baseDir): ?string
   // 3. Búsqueda recursiva con caché
   $foundPath = findFile($cleanBase, $module, $filename);
   if ($foundPath !== null) {
-    return $isInsideBase($foundPath) ? $foundPath : null;
+    if ($isInsideBase($foundPath)) {
+      return $resolvedPathCache[$cacheKey] = $foundPath;
+    }
+    return null;
   }
 
   return $isInsideBase($directPath) ? $directPath : null;
@@ -564,13 +588,21 @@ function _componentToString(string $component, mixed $params = []): string
   }
 
   try {
+    static $componentMetaCache = [];
 
-    // Extraer $view y $viewType de los valores por defecto de data()
-    $ref = new ReflectionMethod($className, 'data');
-    $parameters = $ref->getParameters();
+    if (!isset($componentMetaCache[$className])) {
+      // Extraer $view y $viewType de los valores por defecto de data() una sola vez por clase
+      $ref = new ReflectionMethod($className, 'data');
+      $parameters = $ref->getParameters();
 
-    $view = $parameters[0]->getDefaultValue() ?? '';
-    $viewType = $parameters[1]->getDefaultValue() ?? 'part';
+      $componentMetaCache[$className] = [
+        'view' => isset($parameters[0]) && $parameters[0]->isDefaultValueAvailable() ? ($parameters[0]->getDefaultValue() ?? '') : '',
+        'viewType' => isset($parameters[1]) && $parameters[1]->isDefaultValueAvailable() ? ($parameters[1]->getDefaultValue() ?? 'part') : 'part',
+      ];
+    }
+
+    $view = $componentMetaCache[$className]['view'];
+    $viewType = $componentMetaCache[$className]['viewType'];
 
     // Resolver ruta usando la función centralizada
     $path = resolveComponentViewPath($view, $viewType);
@@ -1138,4 +1170,19 @@ function theme_name(): string
     return (string)THEME_NAME;
   }
   return \Base\Module\ThemeModule::getActiveThemeSlug();
+}
+
+if (!function_exists('route')) {
+  /**
+   * Genera la URL correspondiente a una ruta nombrada registrada en Core\Route.
+   *
+   * @param string $name Nombre de la ruta (ej. 'users.show').
+   * @param array<int|string, mixed> $params Parámetros de ruta o query string adicional.
+   * @param bool $absolute Si es true, antepone DOMAIN cuando está definido.
+   * @return string URL generada.
+   */
+  function route(string $name, array $params = [], bool $absolute = false): string
+  {
+    return \Core\Route::route($name, $params, $absolute);
+  }
 }

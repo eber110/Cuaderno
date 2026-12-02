@@ -91,50 +91,33 @@ class HttpPostModule
       ];
     }
 
-    // Inicializar cURL con verificación TLS activa y protección contra cabeceras plegadas
-    $ch = curl_init();
-
-    $curlOpts = [
-      CURLOPT_URL => $url,
-      CURLOPT_POST => true,
-      CURLOPT_POSTFIELDS => http_build_query($data),
-      CURLOPT_RETURNTRANSFER => true,
-      CURLOPT_TIMEOUT => $timeout,
-      CURLOPT_FOLLOWLOCATION => false,
-      CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-      CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-      CURLOPT_HTTPHEADER => array_merge([
-        'Content-Type: application/x-www-form-urlencoded'
-      ], $headers),
-      CURLOPT_SSL_VERIFYPEER => true,
-      CURLOPT_SSL_VERIFYHOST => 2,
-    ];
-
-    if (class_exists(\Base\Module\Security\SafeHttpClient::class)) {
-      $curlOpts[CURLOPT_HEADERFUNCTION] = \Base\Module\Security\SafeHttpClient::createHeaderGuard();
+    if (!class_exists(\Base\Module\Security\SafeHttpClient::class) && is_file(__DIR__ . '/Security/SafeHttpClient.php')) {
+      require_once __DIR__ . '/Security/SafeHttpClient.php';
     }
 
-    if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
-      $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
-      if ($caBundle && file_exists($caBundle)) {
-        $curlOpts[CURLOPT_CAINFO] = $caBundle;
-      }
-    }
+    $parsedHost = strtolower(trim((string)(parse_url($url, PHP_URL_HOST) ?? ''), '[]'));
+    $isLoopback = in_array($parsedHost, ['127.0.0.1', 'localhost', '::1'], true);
+    $allowPrivateHosts = array_key_exists('allowPrivateHosts', $options)
+      ? (bool)$options['allowPrivateHosts']
+      : (empty($options['baseUrl']) || $isLoopback);
 
-    curl_setopt_array($ch, $curlOpts);
+    $res = \Base\Module\Security\SafeHttpClient::request('POST', $url, [
+      'body'              => http_build_query($data),
+      'headers'           => array_merge(['Content-Type: application/x-www-form-urlencoded'], $headers),
+      'timeout'           => max(1, $timeout),
+      'connectTimeout'    => (int)($options['connectTimeout'] ?? 10),
+      'requireHttps'      => (bool)($options['requireHttps'] ?? false),
+      'allowPrivateHosts' => $allowPrivateHosts,
+      'allowInsecureSsl'  => (bool)($options['allowInsecureSsl'] ?? false),
+    ]);
 
-    // Ejecutar petición
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $error = curl_error($ch);
-
-    curl_close($ch);
-
+    $httpCode = (int)($res['httpCode'] ?? 0);
+    $ok = !empty($res['success']);
     return [
-      'success' => $httpCode >= 200 && $httpCode < 300 && $error === '',
-      'response' => $response,
+      'success'  => $ok,
+      'response' => ($httpCode === 0 && !$ok) ? false : $res['body'],
       'httpCode' => $httpCode,
-      'error' => $error ?: null
+      'error'    => $ok ? null : ($res['error'] ?? null),
     ];
   }
 

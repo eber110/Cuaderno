@@ -4241,7 +4241,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
     <!-- Right Live Real Project View Stage -->
     <main class="ts-sandbox-stage">
-      
+      <?php require __DIR__ . '/partials/workflow_bar.php'; ?>
+
       <!-- Barra Superior de Navegación del Canvas & Resoluciones Viewport -->
       <div class="ts-canvas-bar">
         <!-- Izquierda: Toggle de Sidebar, Conmutador de Escenario y Barra de Direcciones del Proyecto -->

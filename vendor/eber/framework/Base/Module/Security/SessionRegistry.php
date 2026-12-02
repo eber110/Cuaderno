@@ -220,58 +220,23 @@ class SessionRegistry
       return self::$cachedPdo;
     }
 
-    try {
-      if ($driver === 'sqlite') {
-        $sqlitePath = $dbName;
-        if ($sqlitePath !== ':memory:' && defined('ROOT_PATH')) {
-          if (!str_starts_with($sqlitePath, '/') && !preg_match('/^[a-zA-Z]:[\\\\\/]/', $sqlitePath)) {
-            $sqlitePath = rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/') . '/' . ltrim(str_replace('\\', '/', $sqlitePath), '/');
-          }
-        }
-        $sqlitePath = str_replace('\\', '/', $sqlitePath);
-        if ($sqlitePath !== ':memory:') {
-          $dir = dirname($sqlitePath);
-          if (!is_dir($dir)) {
-            @mkdir($dir, 0755, true);
-          }
-        }
-        $pdo = new \PDO('sqlite:' . $sqlitePath, null, null, [
-          \PDO::ATTR_ERRMODE            => \PDO::ERRMODE_EXCEPTION,
-          \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
-          \PDO::ATTR_TIMEOUT            => 3,
-        ]);
-        $pdo->exec('PRAGMA journal_mode = WAL;');
-        $pdo->exec('PRAGMA synchronous = NORMAL;');
-        $pdo->exec('PRAGMA busy_timeout = 5000;');
-      } elseif ($driver === 'pgsql') {
-        $portStr = $port !== '' ? ';port=' . (int)$port : '';
-        $dsn = "pgsql:host={$host}{$portStr};dbname={$dbName}";
-        if ($charset !== '') {
-          $dsn .= ";options='--client_encoding={$charset}'";
-        }
-        $pdo = new \PDO($dsn, $user, $pass, [
-          \PDO::ATTR_ERRMODE            => \PDO::ERRMODE_EXCEPTION,
-          \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
-          \PDO::ATTR_TIMEOUT            => 3,
-        ]);
-      } else {
-        $portStr = $port !== '' ? ';port=' . (int)$port : '';
-        $dsn = "mysql:host={$host}{$portStr};dbname={$dbName};charset={$charset}";
-        $pdo = new \PDO($dsn, $user, $pass, [
-          \PDO::ATTR_ERRMODE            => \PDO::ERRMODE_EXCEPTION,
-          \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
-          \PDO::ATTR_EMULATE_PREPARES   => false,
-          \PDO::ATTR_TIMEOUT            => 3,
-        ]);
-      }
+    $pdo = \Core\Conexion::tryGetPdo([
+      'driver'   => $driver,
+      'database' => $dbName,
+      'host'     => $host,
+      'port'     => $port,
+      'user'     => $user,
+      'password' => $pass,
+      'charset'  => $charset,
+      'timeout'  => 3,
+    ]);
 
+    if ($pdo !== null) {
       self::$cachedPdo = $pdo;
       self::$cachedDsnKey = $dsnKey;
-      return $pdo;
-    } catch (\Throwable $e) {
-      error_log('[SessionRegistry::resolvePdo] Error de conexión: ' . $e->getMessage());
-      return null;
     }
+
+    return $pdo;
   }
 
   /**

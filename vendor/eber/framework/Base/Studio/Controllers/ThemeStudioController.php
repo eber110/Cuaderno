@@ -247,16 +247,7 @@ class ThemeStudioController extends Control
       return;
     }
 
-    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
-    if (trim($rawInput) === '') {
-      $this->json([
-        'success' => false,
-        'message' => 'Cuerpo de la petición vacío.'
-      ], 400);
-      return;
-    }
-
-    $data = json_decode($rawInput, true);
+    $data = $this->jsonInput();
     if (!is_array($data)) {
       $this->json([
         'success' => false,
@@ -299,8 +290,7 @@ class ThemeStudioController extends Control
       return;
     }
 
-    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
-    $data = json_decode($rawInput, true) ?: [];
+    $data = $this->jsonInput(null, true) ?? [];
     $slug = trim((string)($data['slug'] ?? 'default'));
 
     // Si viene la configuración completa actualizada desde el editor, persistirla primero
@@ -352,8 +342,7 @@ class ThemeStudioController extends Control
       return;
     }
 
-    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
-    $data = json_decode($rawInput, true) ?: [];
+    $data = $this->jsonInput(null, true) ?? [];
     $slug = trim((string)($data['slug'] ?? ''));
 
     if ($slug === '' || $slug === 'default') {
@@ -1129,18 +1118,13 @@ class ThemeStudioController extends Control
       return;
     }
 
-    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
-    $data = [];
-    if (trim($rawInput) !== '') {
-      $decoded = json_decode($rawInput, true);
-      if (!is_array($decoded)) {
-        $this->json([
-          'success' => false,
-          'message' => 'Formato JSON no válido.'
-        ], 400);
-        return;
-      }
-      $data = $decoded;
+    $data = $this->jsonInput(null, true);
+    if (!is_array($data)) {
+      $this->json([
+        'success' => false,
+        'message' => 'Formato JSON no válido.'
+      ], 400);
+      return;
     }
 
     $result = self::renderChartPayload($data);
@@ -1818,18 +1802,13 @@ JS;
       return;
     }
 
-    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
-    $data = [];
-    if (trim($rawInput) !== '') {
-      $decoded = json_decode($rawInput, true);
-      if (!is_array($decoded)) {
-        $this->json([
-          'success' => false,
-          'message' => 'Formato JSON no válido.'
-        ], 400);
-        return;
-      }
-      $data = $decoded;
+    $data = $this->jsonInput(null, true);
+    if (!is_array($data)) {
+      $this->json([
+        'success' => false,
+        'message' => 'Formato JSON no válido.'
+      ], 400);
+      return;
     }
 
     $result = self::renderFormPayload($data);
@@ -1846,18 +1825,13 @@ JS;
       return;
     }
 
-    $rawInput = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput()['body'];
-    $data = [];
-    if (trim($rawInput) !== '') {
-      $decoded = json_decode($rawInput, true);
-      if (!is_array($decoded)) {
-        $this->json([
-          'success' => false,
-          'message' => 'Formato JSON no válido.'
-        ], 400);
-        return;
-      }
-      $data = $decoded;
+    $data = $this->jsonInput(null, true);
+    if (!is_array($data)) {
+      $this->json([
+        'success' => false,
+        'message' => 'Formato JSON no válido.'
+      ], 400);
+      return;
     }
 
     $result = self::renderInputPayload($data);

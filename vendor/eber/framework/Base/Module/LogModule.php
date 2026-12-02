@@ -43,7 +43,7 @@ class LogModule
     }
 
     // 1. Normalizar y resolver el directorio confinado dentro de ROOT_PATH/Logs
-    $fullPath = self::resolveFilePath($config['dir'], true);
+    $fullPath = self::resolveSafePath($config['dir'], true);
     if ($fullPath === null) {
       error_log("LogModule [Security]: Ruta fuera de Logs/ rechazada: " . (string)$config['dir']);
       return false;
@@ -91,7 +91,7 @@ class LogModule
       return [];
     }
 
-    $fullPath = self::resolveFilePath($config['dir'], true);
+    $fullPath = self::resolveSafePath($config['dir'], true);
     if ($fullPath === null || !is_dir($fullPath)) {
       return [];
     }
@@ -110,7 +110,7 @@ class LogModule
    */
   public static function readLogLines(string $filePath): array
   {
-    $resolvedPath = self::resolveFilePath($filePath);
+    $resolvedPath = self::resolveSafePath($filePath);
     if ($resolvedPath === null || !file_exists($resolvedPath) || !is_readable($resolvedPath)) {
       return [];
     }
@@ -139,7 +139,7 @@ class LogModule
    */
   public static function deleteLog(string $filePath): bool
   {
-    $resolvedPath = self::resolveFilePath($filePath);
+    $resolvedPath = self::resolveSafePath($filePath);
     if ($resolvedPath !== null && file_exists($resolvedPath)) {
       return @unlink($resolvedPath);
     }
@@ -155,13 +155,13 @@ class LogModule
    */
   public static function renameLog(string $filePath, string $newPathOrName): bool
   {
-    $resolvedSource = self::resolveFilePath($filePath);
+    $resolvedSource = self::resolveSafePath($filePath);
     if ($resolvedSource === null || !file_exists($resolvedSource)) {
       return false;
     }
 
     if (str_contains($newPathOrName, '/') || str_contains($newPathOrName, '\\')) {
-      $resolvedTarget = self::resolveFilePath($newPathOrName);
+      $resolvedTarget = self::resolveSafePath($newPathOrName);
       if ($resolvedTarget === null) {
         return false;
       }
@@ -185,17 +185,329 @@ class LogModule
   }
 
   /**
+   * Lista de forma recursiva los archivos de log dentro de Logs/ (o de una subcarpeta).
+   *
+   * @param string $subDir Subcarpeta opcional dentro de Logs/.
+   * @param string|null $basePath Directorio raíz del proyecto (opcional).
+   * @return array<int, array<string, mixed>> Lista ordenada de descriptores de archivos.
+   */
+  public static function listFilesRecursive(string $subDir = '', ?string $basePath = null): array
+  {
+    $root = self::resolveRootPath($basePath);
+    $logsDir = $root . '/Logs';
+    $logsReal = realpath($logsDir);
+    if ($logsReal === false || !is_dir($logsReal)) {
+      return [];
+    }
+
+    $logsNorm = rtrim(str_replace('\\', '/', $logsReal), '/');
+    $scanRoot = $logsReal;
+
+    if (trim($subDir) !== '') {
+      $resolvedSub = self::resolveSafePath($subDir, false, $root);
+      if ($resolvedSub === null || !is_dir($resolvedSub)) {
+        return [];
+      }
+      $scanRoot = $resolvedSub;
+    }
+
+    $files = [];
+    $it = new \RecursiveIteratorIterator(
+      new \RecursiveDirectoryIterator($scanRoot, \RecursiveDirectoryIterator::SKIP_DOTS)
+    );
+    foreach ($it as $entry) {
+      if (!$entry->isFile() || $entry->isLink()) {
+        continue;
+      }
+      $base = $entry->getFilename();
+      if ($base === '.gitkeep' || $base === '.htaccess') {
+        continue;
+      }
+      $fullNorm = str_replace('\\', '/', (string)$entry->getRealPath());
+      if (!str_starts_with($fullNorm, $logsNorm . '/')) {
+        continue;
+      }
+      $rel = substr($fullNorm, strlen($logsNorm) + 1);
+      $dirPart = dirname($rel);
+      $folder = ($dirPart === '.' || $dirPart === '') ? '(raíz)' : $dirPart;
+      $files[] = [
+        'file'       => $rel,
+        'folder'     => $folder,
+        'path'       => $fullNorm,
+        'format'     => str_ends_with(strtolower($rel), '.json') ? 'jsonl' : 'text',
+        'size_bytes' => (int)$entry->getSize(),
+        'mtime'      => date('c', (int)$entry->getMTime()),
+        'mtime_ts'   => (int)$entry->getMTime(),
+      ];
+    }
+
+    usort($files, static fn(array $a, array $b): int => strcmp($a['file'], $b['file']));
+    return $files;
+  }
+
+  /**
+   * Lee las últimas líneas o el delta incremental desde `$offset` de un archivo en Logs/.
+   *
+   * @param string $filePath Ruta del archivo dentro de Logs/.
+   * @param int $lines Máximo de líneas finales cuando `$offset` es null.
+   * @param int|null $offset Offset en bytes para lectura incremental.
+   * @param int $mtimeTs Marca de tiempo previa para detectar ausencia de cambios.
+   * @param string|null $basePath Directorio raíz del proyecto (opcional).
+   * @return array<string, mixed>
+   */
+  public static function tail(
+    string $filePath,
+    int $lines = 100,
+    ?int $offset = null,
+    int $mtimeTs = 0,
+    ?string $basePath = null
+  ): array {
+    $root = self::resolveRootPath($basePath);
+    $logsReal = realpath($root . '/Logs');
+    if ($logsReal === false || !is_dir($logsReal)) {
+      return ['success' => false, 'http_code' => 404, 'message' => 'Directorio Logs/ no encontrado.'];
+    }
+
+    $resolved = self::resolveSafePath($filePath, false, $root);
+    if ($resolved === null) {
+      return ['success' => false, 'http_code' => 403, 'message' => 'Ruta de log no permitida.'];
+    }
+    if (is_link($resolved)) {
+      return ['success' => false, 'http_code' => 403, 'message' => 'Enlaces simbólicos no permitidos.'];
+    }
+    if (!is_file($resolved)) {
+      return ['success' => false, 'http_code' => 404, 'message' => 'Archivo de log no encontrado.'];
+    }
+
+    $base = basename($resolved);
+    if ($base === '.gitkeep' || $base === '.htaccess') {
+      return ['success' => false, 'http_code' => 403, 'message' => 'Archivo de sistema protegido.'];
+    }
+
+    $logsNorm = rtrim(str_replace('\\', '/', $logsReal), '/');
+    $resolvedNorm = str_replace('\\', '/', $resolved);
+    $relative = str_starts_with($resolvedNorm, $logsNorm . '/')
+      ? substr($resolvedNorm, strlen($logsNorm) + 1)
+      : $base;
+
+    $result = self::readFileTail($resolvedNorm, $lines, $offset, $mtimeTs);
+    $result['file'] = $relative;
+    return $result;
+  }
+
+  /**
+   * Lee las últimas líneas o el delta incremental desde `$offset` sobre un archivo ya validado.
+   *
+   * @param string $absolutePath Ruta absoluta validada.
+   * @param int $lines Cantidad de líneas a devolver cuando `$offset` es null.
+   * @param int|null $offset Offset en bytes para lectura incremental.
+   * @param int $mtimeTs Marca de tiempo previa del archivo.
+   * @return array<string, mixed>
+   */
+  public static function readFileTail(
+    string $absolutePath,
+    int $lines = 100,
+    ?int $offset = null,
+    int $mtimeTs = 0
+  ): array {
+    $safeLines = max(1, min(5000, $lines));
+    clearstatcache(true, $absolutePath);
+    $size = (int)@filesize($absolutePath);
+    $currentMtime = (int)@filemtime($absolutePath);
+
+    if ($offset !== null) {
+      $safeOffset = max(0, $offset);
+      if ($safeOffset === $size && ($mtimeTs <= 0 || $mtimeTs === $currentMtime)) {
+        return [
+          'success'         => true,
+          'changed'         => false,
+          'truncated'       => false,
+          'size_bytes'      => $size,
+          'mtime'           => date('c', $currentMtime),
+          'mtime_ts'        => $currentMtime,
+          'offset'          => $safeOffset,
+          'next_offset'     => $safeOffset,
+          'has_more'        => false,
+          'lines_requested' => $safeLines,
+          'lines'           => [],
+        ];
+      }
+
+      $truncated = false;
+      if ($safeOffset > $size) {
+        $safeOffset = 0;
+        $truncated = true;
+      }
+
+      $linesOut = [];
+      $nextOffset = $safeOffset;
+      $hasMore = false;
+      if ($size > $safeOffset) {
+        $fp = @fopen($absolutePath, 'rb');
+        if ($fp) {
+          @fseek($fp, $safeOffset);
+          $chunk = (string)@fread($fp, 131072);
+          $eofReached = feof($fp);
+          fclose($fp);
+
+          if ($chunk !== '') {
+            if (!$eofReached) {
+              $lastNl = strrpos($chunk, "\n");
+              if ($lastNl !== false) {
+                $chunk = substr($chunk, 0, $lastNl + 1);
+                $hasMore = true;
+              }
+            }
+            $nextOffset = $safeOffset + strlen($chunk);
+            if ($nextOffset < $size) {
+              $hasMore = true;
+            }
+            $rawLines = preg_split("/\r\n|\n|\r/", rtrim($chunk, "\r\n")) ?: [];
+            foreach ($rawLines as $ln) {
+              if ($ln !== '') {
+                $linesOut[] = $ln;
+              }
+            }
+          }
+        }
+      }
+
+      return [
+        'success'         => true,
+        'changed'         => true,
+        'truncated'       => $truncated,
+        'size_bytes'      => $size,
+        'mtime'           => date('c', $currentMtime),
+        'mtime_ts'        => $currentMtime,
+        'offset'          => $safeOffset,
+        'next_offset'     => $nextOffset,
+        'has_more'        => $hasMore,
+        'lines_requested' => $safeLines,
+        'lines'           => $linesOut,
+      ];
+    }
+
+    $ring = [];
+    $totalLines = 0;
+    if ($size > 0) {
+      $fp = @fopen($absolutePath, 'rb');
+      if ($fp) {
+        if ($size <= 2097152) {
+          while (($line = fgets($fp)) !== false) {
+            $totalLines++;
+            $ring[] = rtrim($line, "\r\n");
+            if (count($ring) > $safeLines) {
+              array_shift($ring);
+            }
+          }
+        } else {
+          $chunkSize = 16384;
+          $pos = $size;
+          $buffer = '';
+          $bytesScanned = 0;
+          while ($pos > 0 && $bytesScanned < 2097152) {
+            $readLen = min($chunkSize, $pos);
+            $pos -= $readLen;
+            $bytesScanned += $readLen;
+            fseek($fp, $pos);
+            $data = (string)fread($fp, $readLen);
+            $buffer = $data . $buffer;
+            if (substr_count($buffer, "\n") > ($safeLines + 2)) {
+              break;
+            }
+          }
+          $split = preg_split("/\r\n|\n|\r/", rtrim($buffer, "\r\n")) ?: [];
+          if ($pos > 0 && count($split) > 1) {
+            array_shift($split);
+          }
+          $ring = array_slice($split, -$safeLines);
+          $totalLines = count($ring);
+        }
+        fclose($fp);
+      }
+    }
+
+    return [
+      'success'         => true,
+      'changed'         => true,
+      'truncated'       => false,
+      'size_bytes'      => $size,
+      'mtime'           => date('c', $currentMtime),
+      'mtime_ts'        => $currentMtime,
+      'next_offset'     => $size,
+      'has_more'        => false,
+      'lines_requested' => $safeLines,
+      'total_lines'     => $totalLines,
+      'lines'           => $ring,
+    ];
+  }
+
+  /**
+   * Vacía a 0 bytes un archivo de log confinado en Logs/ usando bloqueo exclusivo flock().
+   *
+   * @param string $filePath Ruta del archivo dentro de Logs/.
+   * @param string|null $basePath Directorio raíz del proyecto (opcional).
+   * @return bool True si se truncó correctamente.
+   */
+  public static function clearLog(string $filePath, ?string $basePath = null): bool
+  {
+    $resolved = self::resolveSafePath($filePath, false, $basePath);
+    if ($resolved === null || is_link($resolved) || !is_file($resolved)) {
+      return false;
+    }
+    $base = basename($resolved);
+    if ($base === '.gitkeep' || $base === '.htaccess') {
+      return false;
+    }
+    return self::truncateLockedFile($resolved);
+  }
+
+  /**
+   * Trunca a 0 bytes un archivo ya validado bajo bloqueo exclusivo flock(LOCK_EX).
+   *
+   * @param string $absolutePath Ruta absoluta del archivo.
+   * @return bool
+   */
+  public static function truncateLockedFile(string $absolutePath): bool
+  {
+    $fp = @fopen($absolutePath, 'c+b');
+    if ($fp && @flock($fp, LOCK_EX)) {
+      ftruncate($fp, 0);
+      fflush($fp);
+      flock($fp, LOCK_UN);
+      fclose($fp);
+      return true;
+    }
+    if ($fp) {
+      fclose($fp);
+    }
+    return false;
+  }
+
+  /**
+   * Normaliza el directorio raíz base para resolución de logs.
+   */
+  private static function resolveRootPath(?string $basePath = null): string
+  {
+    $raw = ($basePath !== null && trim($basePath) !== '')
+      ? $basePath
+      : (defined('ROOT_PATH') ? ROOT_PATH : getcwd());
+    return rtrim(str_replace('\\', '/', (string)$raw), '/');
+  }
+
+  /**
    * Resuelve una ruta y verifica confinamiento estricto dentro de ROOT_PATH/Logs
-   * previniendo ataques de Path Traversal y lectura/eliminación arbitraria.
+   * previniendo ataques de Path Traversal, enlaces simbólicos y lectura/eliminación arbitraria.
    * 
    * @param string $path Ruta a resolver.
-   * @param bool $allowNewDirectory Si permite directorios aún inexistentes bajo Logs/.
+   * @param bool $allowNewDirectory Si permite crear/resolver directorios aún inexistentes bajo Logs/.
+   * @param string|null $basePath Directorio raíz del proyecto (opcional).
    * @return string|null Ruta absoluta validada o null si intenta salir de Logs/.
    */
-  private static function resolveFilePath(string $path, bool $allowNewDirectory = false): ?string
+  public static function resolveSafePath(string $path, bool $allowNewDirectory = false, ?string $basePath = null): ?string
   {
     $clean = trim($path);
-    if ($clean === '' || str_contains($clean, "\0") || preg_match('/^[a-zA-Z0-9+.-]+:\/\//', $clean)) {
+    if ($clean === '' || str_contains($clean, "\0") || str_contains($clean, '://') || preg_match('/^[a-zA-Z0-9+.-]+:\/\//', $clean)) {
       return null;
     }
 
@@ -207,9 +519,12 @@ class LogModule
       }
     }
 
-    $root = defined('ROOT_PATH') ? ROOT_PATH : getcwd();
-    $logsBase = rtrim(str_replace('\\', '/', (string)$root), '/') . '/Logs';
+    $root = self::resolveRootPath($basePath);
+    $logsBase = $root . '/Logs';
     if (!is_dir($logsBase)) {
+      if (!$allowNewDirectory) {
+        return null;
+      }
       @mkdir($logsBase, 0755, true);
     }
     $realLogsBase = realpath($logsBase);
@@ -229,24 +544,30 @@ class LogModule
       // En Unix una ruta /Logs/... se resuelve respecto a ROOT_PATH si no existe como ruta bajo Logs reales
       $trimmed = ltrim($normalized, '/');
       if (str_starts_with($trimmed, 'Logs/') || $trimmed === 'Logs') {
-        $candidate = rtrim(str_replace('\\', '/', (string)$root), '/') . '/' . $trimmed;
+        $candidate = $root . '/' . $trimmed;
       } else {
         return null;
       }
     } else {
       $trimmed = ltrim($normalized, '/');
+      if ($trimmed === '') {
+        return null;
+      }
       if (str_starts_with($trimmed, 'Logs/') || $trimmed === 'Logs') {
-        $candidate = rtrim(str_replace('\\', '/', (string)$root), '/') . '/' . $trimmed;
+        $candidate = $root . '/' . $trimmed;
       } else {
         $candidate = $realLogsNorm . '/' . $trimmed;
       }
     }
 
-    // Verificar confinamiento por realpath()
+    // Verificar confinamiento por realpath() y rechazar enlaces simbólicos
     $candidateNative = str_replace('/', DIRECTORY_SEPARATOR, $candidate);
+    if (is_link($candidateNative)) {
+      return null;
+    }
     if (file_exists($candidateNative)) {
       $realCandidate = realpath($candidateNative);
-      if ($realCandidate === false) {
+      if ($realCandidate === false || is_link($realCandidate)) {
         return null;
       }
       $realCandNorm = str_replace('\\', '/', $realCandidate);
@@ -256,14 +577,16 @@ class LogModule
     }
 
     // Para archivos o subdirectorios nuevos: verificar el ancestro existente más cercano
+    if (!$allowNewDirectory) {
+      return null;
+    }
+
     $probe = $candidateNative;
-    $pendingSegments = [];
     while ($probe !== '' && !file_exists($probe)) {
       $parent = dirname($probe);
       if ($parent === $probe) {
         return null;
       }
-      array_unshift($pendingSegments, basename($probe));
       $probe = $parent;
     }
 

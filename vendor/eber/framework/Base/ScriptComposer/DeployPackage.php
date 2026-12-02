@@ -88,6 +88,22 @@ class DeployPackage
     return false;
   }
 
+  /**
+   * Asegura la carga de EnvModule, RemoteDeployClient y SafeHttpClient sin depender del autoloader.
+   */
+  private static function ensureSupportModules(): void
+  {
+    if (!class_exists(\Base\Module\EnvModule::class) && is_file(__DIR__ . '/../Module/EnvModule.php')) {
+      require_once __DIR__ . '/../Module/EnvModule.php';
+    }
+    if (!class_exists(\Base\Module\Security\SafeHttpClient::class) && is_file(__DIR__ . '/../Module/Security/SafeHttpClient.php')) {
+      require_once __DIR__ . '/../Module/Security/SafeHttpClient.php';
+    }
+    if (!class_exists(\Base\Module\RemoteDeployClient::class) && is_file(__DIR__ . '/../Module/RemoteDeployClient.php')) {
+      require_once __DIR__ . '/../Module/RemoteDeployClient.php';
+    }
+  }
+
   public function __construct(?string $basePath = null)
   {
     $this->basePath = rtrim(str_replace('\\', '/', $basePath ?? (string)getcwd()), '/');
@@ -101,6 +117,7 @@ class DeployPackage
     if (file_exists($autoload)) {
       require_once $autoload;
     }
+    self::ensureSupportModules();
 
     // Si hay composer.json, intentar leer el nombre del paquete
     $composerJson = $this->basePath . '/composer.json';
@@ -372,10 +389,10 @@ class DeployPackage
       $includeConfig = true;
     }
 
-    // 1. Leer configuración desde .env local o deploy.json
+    // 1. Leer configuración desde .env local, perfil producción o deploy.json
     $config = $this->loadDeployConfig();
 
-    if (empty($config['url']) || empty($config['token']) || empty($config['seed'])) {
+    if (empty($config['url']) || empty($config['token'])) {
       echo "❌ Error: Configuración de despliegue incompleta.\n";
       echo "   Debes definir en tu archivo .env local:\n";
       echo "   DEPLOY_URL=https://tudominio.com/deploy.php\n";
@@ -384,23 +401,19 @@ class DeployPackage
       exit(1);
     }
 
-    if (strlen($config['token']) < 16 || strlen($config['seed']) < 16) {
-      echo "❌ Error: DEPLOY_TOKEN o SEED no cumplen la longitud mínima segura (16+ caracteres).\n\n";
+    if (strlen($config['token']) < 16) {
+      echo "❌ Error: DEPLOY_TOKEN no cumple la longitud mínima segura (16+ caracteres).\n\n";
       exit(1);
     }
 
-    $deployUrl = $config['url'];
-    if (!str_ends_with(strtolower($deployUrl), '.php')) {
-      $deployUrl = rtrim($deployUrl, '/') . '/deploy.php';
-    }
+    $deployUrl = \Base\Module\RemoteDeployClient::normalizeDeployUrl($config['url']);
     $deployToken = $config['token'];
-    $deploySeed = $config['seed'];
     $httpOptIn = $allowInsecureHttp || !empty($config['allow_insecure_http']);
 
     $lowerUrl = strtolower($deployUrl);
     if (str_starts_with($lowerUrl, 'http://')) {
-      $host = strtolower((string)(parse_url($deployUrl, PHP_URL_HOST) ?? ''));
-      $isLocalHost = in_array($host, ['127.0.0.1', 'localhost', '::1', '[::1]'], true);
+      $host = strtolower(trim((string)(parse_url($deployUrl, PHP_URL_HOST) ?? ''), '[]'));
+      $isLocalHost = in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
       $isDevEnv = in_array(strtolower(trim((string)(getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? '')))), ['dev', 'development', 'local', 'testing', 'test'], true);
       if (!$httpOptIn || (!$isLocalHost && !$isDevEnv)) {
         echo "❌ Bloqueado por seguridad: el despliegue requiere HTTPS obligatorio ({$deployUrl}).\n";
@@ -420,6 +433,12 @@ class DeployPackage
       return;
     }
     echo "\n";
+
+    if (empty($config['seed']) || strlen($config['seed']) < 16) {
+      echo "❌ Error: SEED ausente o no cumple la longitud mínima segura (16+ caracteres) en .env local.\n\n";
+      exit(1);
+    }
+    $deploySeed = $config['seed'];
 
     // 2. Compilar assets locales
     echo "🎨 Compilando assets JIT (min-script)...\n";
@@ -718,39 +737,35 @@ class DeployPackage
       }
     }
 
-    $envContent = (string)file_get_contents($envFile);
-    $modified = false;
+    self::ensureSupportModules();
+    $envVars = \Base\Module\EnvModule::read($envFile);
+    $updates = [];
 
-    // 1. Generar SEED si está vacía
-    if (!str_contains($envContent, 'SEED=')) {
-      $seed = bin2hex(random_bytes(32));
-      $envContent = "SEED=\"{$seed}\"\n" . $envContent;
-      $modified = true;
-      echo "🔑 Semilla de seguridad (SEED) configurada en .env\n";
-    } elseif (preg_match('/^SEED\s*=\s*["\']?["\']?\s*$/m', $envContent)) {
-      $seed = bin2hex(random_bytes(32));
-      $envContent = preg_replace('/^SEED\s*=\s*["\']?["\']?\s*$/m', 'SEED="' . $seed . '"', $envContent);
-      $modified = true;
+    // 1. Generar SEED si está vacía o no existe
+    if (trim((string)($envVars['SEED'] ?? '')) === '') {
+      $updates['SEED'] = bin2hex(random_bytes(32));
       echo "🔑 Semilla de seguridad (SEED) configurada en .env\n";
     } else {
       echo "🔒 Semilla de seguridad (SEED) existente conservada.\n";
     }
 
     // 2. Configurar DEPLOY_TOKEN
-    if (!str_contains($envContent, 'DEPLOY_TOKEN')) {
-      $envContent .= "\n# ==================== DEPLOYMENT ====================\nDEPLOY_URL=\"\"\nDEPLOY_TOKEN=\"{$token}\"\n";
-      $modified = true;
-      echo "🚀 Clave de despliegue (DEPLOY_TOKEN) configurada en .env\n";
-    } elseif (preg_match('/^DEPLOY_TOKEN\s*=\s*["\']?["\']?\s*$/m', $envContent)) {
-      $envContent = preg_replace('/^DEPLOY_TOKEN\s*=\s*["\']?["\']?\s*$/m', 'DEPLOY_TOKEN="' . $token . '"', $envContent);
-      $modified = true;
+    $sectionHeader = null;
+    if (!array_key_exists('DEPLOY_TOKEN', $envVars) || trim((string)$envVars['DEPLOY_TOKEN']) === '') {
+      if (!array_key_exists('DEPLOY_URL', $envVars)) {
+        $updates['DEPLOY_URL'] = '';
+      }
+      $updates['DEPLOY_TOKEN'] = $token;
+      if (!array_key_exists('DEPLOY_TOKEN', $envVars)) {
+        $sectionHeader = '# ==================== DEPLOYMENT ====================';
+      }
       echo "🚀 Clave de despliegue (DEPLOY_TOKEN) configurada en .env\n";
     } else {
       echo "🔒 Token de despliegue (DEPLOY_TOKEN) existente conservado.\n";
     }
 
-    if ($modified) {
-      file_put_contents($envFile, $envContent);
+    if (!empty($updates)) {
+      \Base\Module\EnvModule::write($envFile, $updates, $sectionHeader);
     }
   }
 
@@ -759,65 +774,12 @@ class DeployPackage
    */
   private function loadDeployConfig(): array
   {
-    $config = [
-      'url' => '',
-      'token' => '',
-      'seed' => '',
-      'allow_insecure_http' => false,
-    ];
-
-    // 1. Probar con .env
-    $envFile = $this->basePath . '/.env';
-    if (file_exists($envFile)) {
-      $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-      foreach ($lines as $line) {
-        $line = trim($line);
-        if (str_starts_with($line, '#')) continue;
-        if (str_starts_with($line, 'DEPLOY_URL=')) {
-          $config['url'] = trim(substr($line, 11), " \"'");
-        } elseif (str_starts_with($line, 'DEPLOY_TOKEN=')) {
-          $config['token'] = trim(substr($line, 13), " \"'");
-        } elseif (str_starts_with($line, 'SEED=')) {
-          $config['seed'] = trim(substr($line, 5), " \"'");
-        } elseif (str_starts_with($line, 'DEPLOY_ALLOW_INSECURE_HTTP=')) {
-          $val = strtolower(trim(substr($line, 27), " \"'"));
-          $config['allow_insecure_http'] = in_array($val, ['true', '1', 'on', 'yes'], true);
-        }
-      }
-    }
-
-    // 1.5 Probar con perfil de producción local si faltan credenciales
-    $prodDraft = $this->basePath . '/App/Config/.studio.production.local.json';
-    if (is_file($prodDraft)) {
-      $draft = json_decode((string)@file_get_contents($prodDraft), true);
-      if (is_array($draft)) {
-        if ($config['token'] === '' && !empty($draft['DEPLOY_TOKEN'])) {
-          $config['token'] = trim((string)$draft['DEPLOY_TOKEN']);
-        }
-        if ($config['seed'] === '' && !empty($draft['SEED'])) {
-          $config['seed'] = trim((string)$draft['SEED']);
-        }
-      }
-    }
-
-    // 2. Probar con deploy.json
-    $jsonFile = $this->basePath . '/deploy.json';
-    if (file_exists($jsonFile)) {
-      $data = json_decode((string)file_get_contents($jsonFile), true);
-      if (!empty($data['url'])) $config['url'] = $data['url'];
-      if (!empty($data['token'])) $config['token'] = $data['token'];
-    }
-
-    $envFlag = getenv('DEPLOY_ALLOW_INSECURE_HTTP');
-    if ($envFlag !== false && in_array(strtolower(trim((string)$envFlag)), ['true', '1', 'on', 'yes'], true)) {
-      $config['allow_insecure_http'] = true;
-    }
-
-    return $config;
+    self::ensureSupportModules();
+    return \Base\Module\RemoteDeployClient::loadCredentials($this->basePath);
   }
 
   /**
-   * Envía el paquete ZIP al servidor mediante cURL con HTTPS obligatorio y validación TLS estricta por defecto.
+   * Envía el paquete ZIP al servidor mediante SafeHttpClient con HTTPS obligatorio y validación TLS estricta por defecto.
    */
   private function sendPackage(
     string $url,
@@ -828,17 +790,15 @@ class DeployPackage
     string $seed = '',
     bool $allowInsecureHttp = false
   ): array {
-    if (!str_ends_with(strtolower($url), '.php')) {
-      $url = rtrim($url, '/') . '/deploy.php';
-    }
+    self::ensureSupportModules();
+    $url = \Base\Module\RemoteDeployClient::normalizeDeployUrl($url);
 
     $lowerUrl = strtolower($url);
     $envAllowHttp = getenv('DEPLOY_ALLOW_INSECURE_HTTP');
-    $httpOptIn = $allowInsecureHttp || ($envAllowHttp !== false && in_array(strtolower(trim((string)$envAllowHttp)), ['true', '1', 'on', 'yes'], true));
+    $httpOptIn = $allowInsecureHttp || ($envAllowHttp !== false && \Base\Module\EnvModule::parseBool($envAllowHttp, false));
 
     if (str_starts_with($lowerUrl, 'http://')) {
-      $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
-      $isLocalHost = in_array($host, ['127.0.0.1', 'localhost', '::1', '[::1]'], true);
+      $isLocalHost = \Base\Module\RemoteDeployClient::isLoopbackUrl($url);
       $isDevEnv = in_array(strtolower(trim((string)(getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? '')))), ['dev', 'development', 'local', 'testing', 'test'], true);
       if (!$httpOptIn || (!$isLocalHost && !$isDevEnv)) {
         return [
@@ -869,7 +829,6 @@ class DeployPackage
       'package' => new CURLFile($zipPath, 'application/zip', basename($zipPath))
     ];
 
-    $timestamp = (string)time();
     $zipSha256 = (string)(@hash_file('sha256', $zipPath) ?: '');
     if ($zipSha256 === '') {
       return [
@@ -877,17 +836,14 @@ class DeployPackage
         'error' => 'No se pudo calcular el hash SHA-256 del paquete ZIP.'
       ];
     }
-    $hmacSignature = hash_hmac('sha256', $timestamp . '|' . $zipSha256, $token . '|' . $seed);
+
+    $sigHeaders = \Base\Module\RemoteDeployClient::buildPackageSignatureHeaders($zipSha256, $token, $seed, $rotateKey);
+    $timestamp = (string)($sigHeaders['X-Deploy-Timestamp'] ?? time());
+    $nonce = (string)($sigHeaders['X-Deploy-Nonce'] ?? '');
+    $hmacSignature = (string)($sigHeaders['X-Deploy-Signature'] ?? '');
 
     // Detectar CA bundle de certificados (Composer / Mozilla) para Windows
-    $caBundle = null;
-    if (class_exists('Composer\CaBundle\CaBundle')) {
-      $caBundle = Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
-    } elseif (file_exists($this->frameworkPath . '/vendor/composer/ca-bundle/res/cacert.pem')) {
-      $caBundle = $this->frameworkPath . '/vendor/composer/ca-bundle/res/cacert.pem';
-    } elseif (file_exists($this->basePath . '/vendor/composer/ca-bundle/res/cacert.pem')) {
-      $caBundle = $this->basePath . '/vendor/composer/ca-bundle/res/cacert.pem';
-    }
+    $caBundle = \Base\Module\Security\SafeHttpClient::resolveCaBundle($this->basePath);
 
     // Validación TLS estricta por defecto (sin degradación silenciosa ante fallos de certificado)
     $verifySsl = !$allowInsecureSsl;
@@ -895,7 +851,7 @@ class DeployPackage
       echo "⚠️  ADVERTENCIA DE SEGURIDAD: --allow-insecure-ssl activo. Validación de certificado TLS deshabilitada bajo responsabilidad del operador.\n";
     }
 
-    $response = $this->executeCurl($url, $token, $postData, $verifySsl, $caBundle, $timestamp, $zipSha256, $hmacSignature, $rotateKey, $httpOptIn);
+    $response = $this->executeCurl($url, $token, $postData, $verifySsl, $caBundle, $timestamp, $zipSha256, $hmacSignature, $rotateKey, $httpOptIn, $nonce);
 
     if (!$response['success'] && $verifySsl && isset($response['error']) && str_contains(strtolower($response['error']), 'certificate')) {
       $response['error'] .= "\n   💡 Sugerencia: Configura 'curl.cainfo' en php.ini o instala composer/ca-bundle. "
@@ -915,64 +871,58 @@ class DeployPackage
     string $timestamp = '',
     string $zipSha256 = '',
     string $hmacSignature = '',
-    bool $rotateKey = false
+    bool $rotateKey = false,
+    bool $allowInsecureHttp = false,
+    string $nonce = ''
   ): array {
-    $ch = curl_init();
+    self::ensureSupportModules();
 
     $headers = [
-      'X-Deploy-Token: ' . $token,
-      'Accept: application/json',
+      'X-Deploy-Token' => $token,
+      'Accept'         => 'application/json',
     ];
     if ($rotateKey) {
-      $headers[] = 'X-Deploy-Rotate-Key: 1';
+      $headers['X-Deploy-Rotate-Key'] = '1';
     }
     if ($timestamp !== '' && $zipSha256 !== '' && $hmacSignature !== '') {
-      $headers[] = 'X-Deploy-Timestamp: ' . $timestamp;
-      $headers[] = 'X-Deploy-Sha256: ' . $zipSha256;
-      $headers[] = 'X-Deploy-Signature: ' . $hmacSignature;
-    }
-
-    curl_setopt($ch, CURLOPT_URL, $url);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, $postData);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-    curl_setopt($ch, CURLOPT_USERAGENT, 'EberFrame-Deploy/1.0');
-    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 300);
-
-    if (defined('CURLPROTO_HTTPS') && defined('CURLPROTO_HTTP')) {
-      curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS | CURLPROTO_HTTP);
-    }
-
-    if ($verifySsl) {
-      curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-      curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-      if ($caBundle && file_exists($caBundle)) {
-        curl_setopt($ch, CURLOPT_CAINFO, $caBundle);
+      $headers['X-Deploy-Timestamp'] = $timestamp;
+      $headers['X-Deploy-Sha256'] = $zipSha256;
+      $headers['X-Deploy-Signature'] = $hmacSignature;
+      if ($nonce !== '') {
+        $headers['X-Deploy-Nonce'] = $nonce;
       }
-    } else {
-      curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-      curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
     }
 
-    $raw = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
-    curl_close($ch);
+    $isHttps = str_starts_with(strtolower($url), 'https://');
+    $allowPrivate = $allowInsecureHttp || \Base\Module\RemoteDeployClient::isLoopbackUrl($url);
 
-    if ($raw === false) {
-      return ['success' => false, 'error' => "Error de conexión cURL: {$curlError}"];
+    $res = \Base\Module\Security\SafeHttpClient::postMultipart($url, $postData, [
+      'headers'           => $headers,
+      'timeout'           => 300,
+      'connectTimeout'    => 15,
+      'userAgent'         => 'EberFrame-Deploy/1.0',
+      'requireHttps'      => $isHttps && !$allowInsecureHttp,
+      'allowInsecureSsl'  => !$verifySsl,
+      'caBundle'          => $caBundle,
+      'basePath'          => $this->basePath,
+      'allowPrivateHosts' => $allowPrivate,
+    ]);
+
+    $httpCode = (int)($res['httpCode'] ?? 0);
+    $raw = (string)($res['body'] ?? '');
+
+    if ($httpCode === 0 && empty($res['success'])) {
+      return ['success' => false, 'error' => 'Error de conexión cURL: ' . (string)($res['error'] ?? 'sin respuesta')];
     }
 
-    $json = json_decode((string)$raw, true);
+    $json = json_decode($raw, true);
     if ($httpCode === 200 && is_array($json) && !empty($json['success'])) {
       return $json;
     }
 
     return [
       'success' => false,
-      'error' => "Servidor respondió con código HTTP {$httpCode}: " . ($json['error'] ?? substr((string)$raw, 0, 300))
+      'error'   => "Servidor respondió con código HTTP {$httpCode}: " . ($json['error'] ?? substr($raw, 0, 300))
     ];
   }
 
@@ -1086,7 +1036,9 @@ $configuredDbPass = '';
 $configuredDbCharset = 'utf8mb4';
 $configuredExtraLogPaths = 'error_log';
 $deployEnabled = true;
+$allowInsecureHttp = false;
 $allowedIps = [];
+$trustedProxies = [];
 
 if (!defined('ROOT_PATH')) {
   define('ROOT_PATH', str_replace('\\', '/', __DIR__));
@@ -1105,6 +1057,12 @@ if (is_file($compiledCfgFile)) {
     }
     if (!empty($cEnv['DB_DATABASE'])) {
       $configuredDbDatabase = (string)$cEnv['DB_DATABASE'];
+    }
+    if (!empty($cEnv['TRUSTED_PROXIES'])) {
+      $trustedProxies = array_values(array_filter(array_map('trim', explode(',', (string)$cEnv['TRUSTED_PROXIES']))));
+    }
+    if (array_key_exists('DEPLOY_ALLOW_INSECURE_HTTP', $cEnv)) {
+      $allowInsecureHttp = filter_var($cEnv['DEPLOY_ALLOW_INSECURE_HTTP'], FILTER_VALIDATE_BOOLEAN);
     }
   }
 }
@@ -1172,8 +1130,14 @@ if (is_file($vaultFile)) {
         if (array_key_exists('DEPLOY_ENABLED', $vaultSecrets)) {
           $deployEnabled = filter_var($vaultSecrets['DEPLOY_ENABLED'], FILTER_VALIDATE_BOOLEAN);
         }
+        if (array_key_exists('DEPLOY_ALLOW_INSECURE_HTTP', $vaultSecrets)) {
+          $allowInsecureHttp = filter_var($vaultSecrets['DEPLOY_ALLOW_INSECURE_HTTP'], FILTER_VALIDATE_BOOLEAN);
+        }
         if (!empty($vaultSecrets['DEPLOY_ALLOWED_IPS'])) {
           $allowedIps = array_values(array_filter(array_map('trim', explode(',', (string)$vaultSecrets['DEPLOY_ALLOWED_IPS']))));
+        }
+        if (!empty($vaultSecrets['TRUSTED_PROXIES'])) {
+          $trustedProxies = array_values(array_filter(array_map('trim', explode(',', (string)$vaultSecrets['TRUSTED_PROXIES']))));
         }
       }
     }
@@ -1235,13 +1199,26 @@ if (file_exists($envFile)) {
     } elseif (str_starts_with($line, 'DEPLOY_ENABLED=')) {
       $val = strtolower(trim(substr($line, 15), " \"'"));
       $deployEnabled = !in_array($val, ['false', '0', 'off', 'no'], true);
+    } elseif (str_starts_with($line, 'DEPLOY_ALLOW_INSECURE_HTTP=')) {
+      $val = strtolower(trim(substr($line, 27), " \"'"));
+      $allowInsecureHttp = in_array($val, ['true', '1', 'on', 'yes'], true);
     } elseif (str_starts_with($line, 'DEPLOY_ALLOWED_IPS=')) {
       $val = trim(substr($line, 19), " \"'");
       if ($val !== '') {
         $allowedIps = array_values(array_filter(array_map('trim', explode(',', $val))));
       }
+    } elseif (str_starts_with($line, 'TRUSTED_PROXIES=')) {
+      $val = trim(substr($line, 16), " \"'");
+      if ($val !== '') {
+        $trustedProxies = array_values(array_filter(array_map('trim', explode(',', $val))));
+      }
     }
   }
+}
+
+$envAllowHttp = getenv('DEPLOY_ALLOW_INSECURE_HTTP');
+if ($envAllowHttp !== false && in_array(strtolower(trim((string)$envAllowHttp)), ['true', '1', 'on', 'yes'], true)) {
+  $allowInsecureHttp = true;
 }
 
 header('Content-Type: application/json; charset=utf-8');
@@ -1252,15 +1229,11 @@ if (!$deployEnabled) {
   exit;
 }
 
-// 3. Validar IP origen si DEPLOY_ALLOWED_IPS está definido
-$clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
-if (!empty($allowedIps)) {
-  $ipAllowed = false;
-  $ipBin = @inet_pton($clientIp);
-  foreach ($allowedIps as $rule) {
-    if ($rule === $clientIp) {
-      $ipAllowed = true;
-      break;
+$ipMatchesRules = static function (string $ip, array $rules): bool {
+  $ipBin = @inet_pton($ip);
+  foreach ($rules as $rule) {
+    if ($rule === $ip) {
+      return true;
     }
     if (str_contains($rule, '/') && $ipBin !== false) {
       [$net, $mask] = explode('/', $rule, 2);
@@ -1277,18 +1250,42 @@ if (!empty($allowedIps)) {
           }
           $maskBin = str_pad($maskBin, strlen($ipBin), "\x00");
           if (($ipBin & $maskBin) === ($netBin & $maskBin)) {
-            $ipAllowed = true;
-            break;
+            return true;
           }
         }
       }
     }
   }
-  if (!$ipAllowed) {
-    http_response_code(403);
-    echo json_encode(['error' => 'IP no autorizada para despliegue.']);
-    exit;
-  }
+  return false;
+};
+
+// 3. Validar IP origen si DEPLOY_ALLOWED_IPS está definido
+$clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+if (!empty($allowedIps) && !$ipMatchesRules($clientIp, $allowedIps)) {
+  http_response_code(403);
+  echo json_encode(['error' => 'IP no autorizada para despliegue.']);
+  exit;
+}
+
+// 3.5 Exigir HTTPS obligatorio en producción (permitiendo loopback local o DEPLOY_ALLOW_INSECURE_HTTP=true)
+$isDirectHttps = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+  || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+$isTrustedProxyHttps = !empty($trustedProxies)
+  && $ipMatchesRules($clientIp, $trustedProxies)
+  && (strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))) === 'https'
+    || strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_SSL'] ?? ''))) === 'on');
+$isHttps = $isDirectHttps || $isTrustedProxyHttps;
+$isLoopbackIp = in_array($clientIp, ['127.0.0.1', '::1'], true);
+$rawHostHeader = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')));
+$hostOnly = str_starts_with($rawHostHeader, '[')
+  ? (string)preg_replace('/^\[([^\]]+)\].*$/', '$1', $rawHostHeader)
+  : (string)explode(':', $rawHostHeader, 2)[0];
+$isLocalLoopback = $isLoopbackIp && ($rawHostHeader === '' || in_array($hostOnly, ['127.0.0.1', '::1', 'localhost'], true));
+
+if (!$isHttps && !$isLocalLoopback && !$allowInsecureHttp) {
+  http_response_code(403);
+  echo json_encode(['error' => 'HTTPS obligatorio para operar deploy.php en producción.']);
+  exit;
 }
 
 // 4. Fail-closed si no existe token válido configurado
@@ -1298,11 +1295,17 @@ if ($expectedToken === '' || $expectedToken === ('###' . 'DEPLOY_TOKEN' . '###')
   exit;
 }
 
-// 5. Rate limiting atómico contra fuerza bruta sobre DEPLOY_TOKEN / HMAC
-$rlFile = sys_get_temp_dir() . '/frame_deploy_rl_' . sha1(__FILE__) . '.json';
+// 5. Rate limiting atómico y caché anti-replay en App/Safety/ (0600)
+$safetyDir = __DIR__ . '/App/Safety';
+if (!is_dir($safetyDir)) {
+  @mkdir($safetyDir, 0755, true);
+}
+$rlFile = $safetyDir . '/deploy_rl_' . sha1(__FILE__) . '.json';
+$replayFile = $safetyDir . '/deploy_replay_' . sha1(__FILE__) . '.json';
 $now = time();
 $rlWindow = 900;
 $rlMaxAttempts = 5;
+$replayWindow = 300;
 
 $recordFailedAttempt = static function () use ($rlFile, $clientIp, $now, $rlWindow): void {
   $rlFp = @fopen($rlFile, 'c+');
@@ -1322,6 +1325,7 @@ $recordFailedAttempt = static function () use ($rlFile, $clientIp, $now, $rlWind
     rewind($rlFp);
     fwrite($rlFp, json_encode($rlData));
     fflush($rlFp);
+    @chmod($rlFile, 0600);
     flock($rlFp, LOCK_UN);
     fclose($rlFp);
   }
@@ -1338,9 +1342,46 @@ $clearRateLimit = static function () use ($rlFile, $clientIp): void {
       rewind($rlFp);
       fwrite($rlFp, json_encode($rlData));
       fflush($rlFp);
+      @chmod($rlFile, 0600);
     }
     flock($rlFp, LOCK_UN);
     fclose($rlFp);
+  }
+};
+
+$consumeReplayKey = static function (string $replayKey) use ($replayFile, $now, $replayWindow): bool {
+  $fp = @fopen($replayFile, 'c+');
+  if (!$fp) {
+    return false;
+  }
+  if (!@flock($fp, LOCK_EX)) {
+    fclose($fp);
+    return false;
+  }
+  try {
+    $raw = stream_get_contents($fp);
+    $entries = json_decode((string)$raw, true);
+    if (!is_array($entries)) {
+      $entries = [];
+    }
+    foreach ($entries as $k => $ts) {
+      if (!is_int($ts) || ($now - $ts) > $replayWindow) {
+        unset($entries[$k]);
+      }
+    }
+    if (isset($entries[$replayKey])) {
+      return false;
+    }
+    $entries[$replayKey] = $now;
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($entries));
+    fflush($fp);
+    @chmod($replayFile, 0600);
+    return true;
+  } finally {
+    flock($fp, LOCK_UN);
+    fclose($fp);
   }
 };
 
@@ -1364,6 +1405,7 @@ if ($rlFp && @flock($rlFp, LOCK_EX)) {
   rewind($rlFp);
   fwrite($rlFp, json_encode($rlData));
   fflush($rlFp);
+  @chmod($rlFile, 0600);
   flock($rlFp, LOCK_UN);
   fclose($rlFp);
 }
@@ -1392,9 +1434,10 @@ if ($remoteAction !== '') {
     exit;
   }
 
-  $hdrTs  = trim((string)($_SERVER['HTTP_X_DEPLOY_TIMESTAMP'] ?? ''));
-  $hdrSha = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SHA256'] ?? '')));
-  $hdrSig = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SIGNATURE'] ?? '')));
+  $hdrTs    = trim((string)($_SERVER['HTTP_X_DEPLOY_TIMESTAMP'] ?? ''));
+  $hdrSha   = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SHA256'] ?? '')));
+  $hdrSig   = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SIGNATURE'] ?? '')));
+  $hdrNonce = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_NONCE'] ?? '')));
 
   if ($hdrTs === '' || $hdrSha === '' || $hdrSig === '') {
     $recordFailedAttempt();
@@ -1408,6 +1451,16 @@ if ($remoteAction !== '') {
     http_response_code(403);
     echo json_encode(['error' => 'Firma remota expirada o timestamp inválido.']);
     exit;
+  }
+
+  if ($hdrNonce !== '') {
+    $validRemoteNonce = preg_match('/^[a-f0-9]{16,64}$/', $hdrNonce) === 1;
+    if (!$validRemoteNonce) {
+      $recordFailedAttempt();
+      http_response_code(403);
+      echo json_encode(['error' => 'Nonce de solicitud remota inválido.']);
+      exit;
+    }
   }
 
   $readBoundedRaw = static function (int $maxBytes): ?string {
@@ -1496,12 +1549,24 @@ if ($remoteAction !== '') {
     exit;
   }
 
-  $expectedSig = hash_hmac('sha256', $hdrTs . '|' . $remoteAction . '|' . $actualPayloadSha, $expectedToken . '|' . $expectedSeed);
+  $signingInput = $hdrNonce !== ''
+    ? $hdrTs . '|' . $hdrNonce . '|' . $remoteAction . '|' . $actualPayloadSha
+    : $hdrTs . '|' . $remoteAction . '|' . $actualPayloadSha;
+  $expectedSig = hash_hmac('sha256', $signingInput, $expectedToken . '|' . $expectedSeed);
   if (!hash_equals($expectedSig, $hdrSig)) {
     $recordFailedAttempt();
     header('Connection: close');
     http_response_code(403);
     echo json_encode(['error' => 'Firma HMAC remota inválida.']);
+    exit;
+  }
+
+  $remoteReplayKey = hash('sha256', $hdrNonce !== '' ? ('n:' . $hdrNonce) : ('s:' . $hdrTs . ':' . $remoteAction . ':' . $hdrSig));
+  if (!$consumeReplayKey($remoteReplayKey)) {
+    $recordFailedAttempt();
+    header('Connection: close');
+    http_response_code(403);
+    echo json_encode(['error' => 'Solicitud remota duplicada o replay attack detectado.']);
     exit;
   }
 
@@ -3311,28 +3376,75 @@ if (empty($_FILES['package']['tmp_name']) || !is_uploaded_file($_FILES['package'
 
 $zipPath = $_FILES['package']['tmp_name'];
 
-// 8. Validar firma HMAC + anti-replay si el cliente envió cabeceras firmadas
-$hdrTs  = (string)($_SERVER['HTTP_X_DEPLOY_TIMESTAMP'] ?? '');
-$hdrSha = (string)($_SERVER['HTTP_X_DEPLOY_SHA256'] ?? '');
-$hdrSig = (string)($_SERVER['HTTP_X_DEPLOY_SIGNATURE'] ?? '');
-if ($hdrTs !== '' || $hdrSha !== '' || $hdrSig !== '') {
-  if (!ctype_digit($hdrTs) || abs(time() - (int)$hdrTs) > 300) {
+// 8. Validar firma HMAC-SHA256 obligatoria (DEPLOY_TOKEN|SEED) + anti-replay para ZIP deploy
+if ($expectedSeed === '' || strlen($expectedSeed) < 16) {
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Receptor de despliegue sin SEED configurada en producción (.env o Vault).']);
+  exit;
+}
+
+$hdrTs    = trim((string)($_SERVER['HTTP_X_DEPLOY_TIMESTAMP'] ?? ''));
+$hdrSha   = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SHA256'] ?? '')));
+$hdrSig   = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_SIGNATURE'] ?? '')));
+$hdrNonce = strtolower(trim((string)($_SERVER['HTTP_X_DEPLOY_NONCE'] ?? '')));
+
+if ($hdrTs === '' || $hdrSha === '' || $hdrSig === '') {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Cabeceras criptográficas HMAC obligatorias ausentes en despliegue ZIP.']);
+  exit;
+}
+
+if (!ctype_digit($hdrTs) || abs(time() - (int)$hdrTs) > 300) {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Firma de despliegue expirada o timestamp inválido.']);
+  exit;
+}
+
+if ($hdrNonce !== '') {
+  $validZipNonce = preg_match('/^[a-f0-9]{16,64}$/', $hdrNonce) === 1;
+  if (!$validZipNonce) {
+    $recordFailedAttempt();
+    @unlink($zipPath);
     http_response_code(403);
-    echo json_encode(['error' => 'Firma de despliegue expirada o timestamp inválido.']);
+    echo json_encode(['error' => 'Nonce de despliegue inválido.']);
     exit;
   }
-  $actualSha = (string)@hash_file('sha256', $zipPath);
-  if ($actualSha === '' || !hash_equals(strtolower($hdrSha), strtolower($actualSha))) {
-    http_response_code(403);
-    echo json_encode(['error' => 'Integridad del paquete ZIP comprometida (SHA-256 no coincide).']);
-    exit;
-  }
-  $expectedSig = hash_hmac('sha256', $hdrTs . '|' . $actualSha, $expectedToken);
-  if (!hash_equals($expectedSig, $hdrSig)) {
-    http_response_code(403);
-    echo json_encode(['error' => 'Firma HMAC de despliegue inválida.']);
-    exit;
-  }
+}
+
+$actualSha = strtolower((string)@hash_file('sha256', $zipPath));
+if ($actualSha === '' || !hash_equals($hdrSha, $actualSha)) {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Integridad del paquete ZIP comprometida (SHA-256 no coincide).']);
+  exit;
+}
+
+$zipSigningInput = $hdrNonce !== ''
+  ? $hdrTs . '|' . $hdrNonce . '|' . $actualSha
+  : $hdrTs . '|' . $actualSha;
+$expectedSig = hash_hmac('sha256', $zipSigningInput, $expectedToken . '|' . $expectedSeed);
+if (!hash_equals($expectedSig, $hdrSig)) {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  http_response_code(403);
+  echo json_encode(['error' => 'Firma HMAC de despliegue inválida.']);
+  exit;
+}
+
+$zipReplayKey = hash('sha256', $hdrNonce !== '' ? ('nz:' . $hdrNonce) : ('sz:' . $hdrTs . ':' . $hdrSig));
+if (!$consumeReplayKey($zipReplayKey)) {
+  $recordFailedAttempt();
+  @unlink($zipPath);
+  header('Connection: close');
+  http_response_code(403);
+  echo json_encode(['error' => 'Paquete de despliegue duplicado o replay attack detectado.']);
+  exit;
 }
 
 $startTime = microtime(true);
@@ -3360,8 +3472,7 @@ if ($zip->numFiles > $maxEntries) {
 $allowedFiles = [];
 $totalUncompressed = 0;
 
-$allowRotateKey = (($_SERVER['HTTP_X_DEPLOY_ROTATE_KEY'] ?? '') === '1')
-  && $hdrTs !== '' && $hdrSha !== '' && $hdrSig !== '';
+$allowRotateKey = (($_SERVER['HTTP_X_DEPLOY_ROTATE_KEY'] ?? '') === '1');
 
 for ($i = 0; $i < $zip->numFiles; $i++) {
   $stat = $zip->statIndex($i);

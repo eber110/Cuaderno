@@ -29,22 +29,43 @@ class Conexion
    */
   private static ?string $lastError = null;
 
-  private $host;
-  private $db;
-  private $user;
-  private $password;
-  private $charset;
-  private $pdo;
-  private $error;
-  private $state = [];
+  /**
+   * DSNs SQLite persistentes cuya configuración PRAGMA ya fue aplicada en este proceso.
+   *
+   * @var array<string, bool>
+   */
+  private static array $initializedSqliteDsns = [];
 
-  public function __construct($host = null, $db = null, $user = null, $password = null, $charset = null)
-  {
-    $this->host = $host ?? (defined('NAMESERVER') ? NAMESERVER : '127.0.0.1');
-    $this->db = $db ?? (defined('BD') ? BD : '');
-    $this->user = $user ?? (defined('USER') ? USER : 'root');
-    $this->password = $password ?? (defined('PASS') ? PASS : '');
-    $this->charset = $charset ?? (defined('CHARSET') ? CHARSET : 'utf8mb4');
+  private string $host;
+  private string $db;
+  private string $user;
+  private string $password;
+  private string $charset;
+  private ?PDO $pdo = null;
+  private ?string $error = null;
+  private array $state = [];
+
+  /**
+   * Inicializa la conexión a la base de datos reutilizando el Singleton cuando aplica.
+   *
+   * @param string|null $host Host de la base de datos.
+   * @param string|null $db Nombre de la base de datos o ruta SQLite.
+   * @param string|null $user Usuario de conexión.
+   * @param string|null $password Contraseña de conexión.
+   * @param string|null $charset Conjunto de caracteres.
+   */
+  public function __construct(
+    ?string $host = null,
+    ?string $db = null,
+    ?string $user = null,
+    ?string $password = null,
+    ?string $charset = null
+  ) {
+    $this->host = $host ?? (defined('NAMESERVER') ? (string)NAMESERVER : '127.0.0.1');
+    $this->db = $db ?? (defined('BD') ? (string)BD : '');
+    $this->user = $user ?? (defined('USER') ? (string)USER : 'root');
+    $this->password = $password ?? (defined('PASS') ? (string)PASS : '');
+    $this->charset = $charset ?? (defined('CHARSET') ? (string)CHARSET : 'utf8mb4');
 
     // Reutilizar conexión compartida si es la conexión por defecto y ya existe
     if ($this->isDefaultConnection() && self::$sharedPdo !== null) {
@@ -68,58 +89,191 @@ class Conexion
    */
   private function isDefaultConnection(): bool
   {
-    $defaultHost = defined('NAMESERVER') ? NAMESERVER : '127.0.0.1';
-    $defaultDb = defined('BD') ? BD : '';
-    $defaultUser = defined('USER') ? USER : 'root';
+    $defaultHost = defined('NAMESERVER') ? (string)NAMESERVER : '127.0.0.1';
+    $defaultDb = defined('BD') ? (string)BD : '';
+    $defaultUser = defined('USER') ? (string)USER : 'root';
 
     return $this->host === $defaultHost && $this->db === $defaultDb && $this->user === $defaultUser;
   }
 
-  private function connect()
+  /**
+   * Normaliza parámetros de conexión combinando overrides con constantes y variables de entorno.
+   *
+   * @param array<string, mixed>|null $overrideConfig Configuración opcional que sobrescribe el entorno.
+   * @return array<string, mixed>
+   */
+  private static function buildConnectionParams(?array $overrideConfig = null): array
   {
-    $port = defined('DB_PORT') && !empty(DB_PORT) ? DB_PORT : ($_ENV['DB_PORT'] ?? '');
-    $portStr = !empty($port) ? ";port={$port}" : '';
+    $cfg = $overrideConfig ?? [];
+    $hasSqliteOverride = isset($cfg['sqlite_path']) && trim((string)$cfg['sqlite_path']) !== '';
 
-    if (defined('DB_DRIVER') && DB_DRIVER === 'sqlite') {
-      $sqlitePath = $this->db;
-      if ($sqlitePath !== ':memory:' && !empty($sqlitePath) && defined('ROOT_PATH')) {
-        // Si la ruta es relativa, resolverla contra ROOT_PATH para garantizar compatibilidad con Linux (PHP-FPM) y Windows
-        if (!str_starts_with($sqlitePath, '/') && !preg_match('/^[a-zA-Z]:[\\\\\/]/', $sqlitePath)) {
-          $sqlitePath = rtrim(ROOT_PATH, '/\\') . '/' . ltrim($sqlitePath, '/\\');
-        }
-        $sqlitePath = str_replace('\\', '/', $sqlitePath);
-        $sqliteDir  = dirname($sqlitePath);
-        if (!is_dir($sqliteDir)) {
-          @mkdir($sqliteDir, 0775, true);
-        }
-      }
-      $dsn = "sqlite:{$sqlitePath}";
-    } elseif (defined('DB_DRIVER') && DB_DRIVER === 'pgsql') {
-      $dsn = "pgsql:host={$this->host}{$portStr};dbname={$this->db};options='--client_encoding={$this->charset}'";
-    } else {
-      $dsn = "mysql:host={$this->host}{$portStr};dbname={$this->db};charset={$this->charset}";
+    $rawDriver = $cfg['driver']
+      ?? ($hasSqliteOverride ? 'sqlite' : (defined('DB_DRIVER') ? DB_DRIVER : ($_ENV['DB_CONNECTION'] ?? $_SERVER['DB_CONNECTION'] ?? '')));
+    $driver = strtolower(trim((string)$rawDriver));
+    if ($driver === '' || $driver === 'mysqli') {
+      $driver = 'mysql';
+    } elseif ($driver === 'postgres' || $driver === 'postgresql') {
+      $driver = 'pgsql';
     }
+
+    $database = $driver === 'sqlite' && $hasSqliteOverride
+      ? trim((string)$cfg['sqlite_path'])
+      : trim((string)($cfg['database'] ?? $cfg['db'] ?? (defined('BD') ? BD : ($_ENV['DB_DATABASE'] ?? $_SERVER['DB_DATABASE'] ?? ''))));
+
+    $host = trim((string)($cfg['host'] ?? (defined('NAMESERVER') ? NAMESERVER : ($_ENV['DB_HOST'] ?? $_SERVER['DB_HOST'] ?? '127.0.0.1'))));
+    $port = trim((string)($cfg['port'] ?? (defined('DB_PORT') ? DB_PORT : ($_ENV['DB_PORT'] ?? $_SERVER['DB_PORT'] ?? ''))));
+    $user = (string)($cfg['user'] ?? $cfg['username'] ?? (defined('USER') ? USER : ($_ENV['DB_USERNAME'] ?? $_SERVER['DB_USERNAME'] ?? 'root')));
+    $password = (string)($cfg['password'] ?? $cfg['pass'] ?? (defined('PASS') ? PASS : ($_ENV['DB_PASSWORD'] ?? $_SERVER['DB_PASSWORD'] ?? '')));
+    $charset = trim((string)($cfg['charset'] ?? (defined('CHARSET') ? CHARSET : ($_ENV['DB_CHARSET'] ?? $_SERVER['DB_CHARSET'] ?? 'utf8mb4'))));
+    $persistent = array_key_exists('persistent', $cfg)
+      ? (bool)$cfg['persistent']
+      : (defined('DB_POOLING') && DB_POOLING);
+    $timeout = isset($cfg['timeout']) ? max(1, (int)$cfg['timeout']) : 3;
+    $rootPath = (string)($cfg['root_path'] ?? (defined('ROOT_PATH') ? ROOT_PATH : getcwd()));
+
+    return [
+      'driver'     => $driver,
+      'database'   => $database,
+      'host'       => $host,
+      'port'       => $port,
+      'user'       => $user,
+      'password'   => $password,
+      'charset'    => $charset !== '' ? $charset : 'utf8mb4',
+      'persistent' => $persistent,
+      'timeout'    => $timeout,
+      'root_path'  => $rootPath,
+    ];
+  }
+
+  /**
+   * Resuelve una ruta SQLite relativa contra root_path y crea su directorio padre si no existe.
+   */
+  private static function resolveSqlitePath(string $sqlitePath, string $rootPath): string
+  {
+    if ($sqlitePath === ':memory:' || $sqlitePath === '') {
+      return $sqlitePath;
+    }
+
+    $normalized = str_replace('\\', '/', $sqlitePath);
+    if (!str_starts_with($normalized, '/') && !preg_match('/^[a-zA-Z]:\//', $normalized)) {
+      $normalized = rtrim(str_replace('\\', '/', $rootPath), '/') . '/' . ltrim($normalized, '/');
+    }
+
+    $dir = dirname($normalized);
+    if ($dir !== '' && $dir !== '.' && !is_dir($dir)) {
+      @mkdir($dir, 0775, true);
+    }
+
+    return $normalized;
+  }
+
+  /**
+   * Aplica PRAGMAs de rendimiento en SQLite evitando re-ejecutar WAL en conexiones ya inicializadas.
+   */
+  private static function configureSqlitePragmas(PDO $pdo, string $sqlitePath, string $dsn, bool $isPersistent): void
+  {
+    if ($isPersistent && isset(self::$initializedSqliteDsns[$dsn])) {
+      return;
+    }
+
+    if ($sqlitePath !== ':memory:') {
+      $currentMode = strtolower((string)$pdo->query("PRAGMA journal_mode;")->fetchColumn());
+      if ($currentMode !== 'wal') {
+        $pdo->exec("PRAGMA journal_mode = WAL;");
+      }
+    }
+
+    $pdo->exec("PRAGMA synchronous = NORMAL;");
+    $pdo->exec("PRAGMA busy_timeout = 5000;");
+    $pdo->exec("PRAGMA cache_size = -64000;");
+    $pdo->exec("PRAGMA mmap_size = 268435456;");
+    $pdo->exec("PRAGMA temp_store = MEMORY;");
+
+    if ($isPersistent) {
+      self::$initializedSqliteDsns[$dsn] = true;
+    }
+  }
+
+  /**
+   * Abre una instancia PDO configurada para SQLite, PostgreSQL o MySQL.
+   *
+   * @param array<string, mixed> $params Parámetros normalizados de conexión.
+   * @return PDO
+   */
+  private static function openPdo(array $params): PDO
+  {
+    $driver = (string)$params['driver'];
+    $port = (string)$params['port'];
+    $portStr = $port !== '' ? ";port={$port}" : '';
+    $isPersistent = (bool)$params['persistent'];
+    $timeout = (int)($params['timeout'] ?? 3);
 
     $options = [
       PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
       PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-      PDO::ATTR_EMULATE_PREPARES   => false,
-      // Conexión persistente para mejor rendimiento si DB_POOLING está habilitado
-      PDO::ATTR_PERSISTENT         => defined('DB_POOLING') && DB_POOLING,
+      PDO::ATTR_PERSISTENT         => $isPersistent,
+      PDO::ATTR_TIMEOUT            => $timeout,
     ];
 
+    if ($driver === 'sqlite') {
+      $sqlitePath = self::resolveSqlitePath((string)$params['database'], (string)$params['root_path']);
+      $dsn = "sqlite:{$sqlitePath}";
+      $pdo = new PDO($dsn, null, null, $options);
+      self::configureSqlitePragmas($pdo, $sqlitePath, $dsn, $isPersistent);
+      return $pdo;
+    }
+
+    if ($driver === 'pgsql') {
+      $dsn = "pgsql:host={$params['host']}{$portStr};dbname={$params['database']};options='--client_encoding={$params['charset']}'";
+      return new PDO($dsn, (string)$params['user'], (string)$params['password'], $options);
+    }
+
+    $options[PDO::ATTR_EMULATE_PREPARES] = false;
+    $dsn = "mysql:host={$params['host']}{$portStr};dbname={$params['database']};charset={$params['charset']}";
+    return new PDO($dsn, (string)$params['user'], (string)$params['password'], $options);
+  }
+
+  /**
+   * Intenta obtener una conexión PDO de forma segura (fail-soft) sin invocar ErrorHandler ni exit.
+   *
+   * @param array<string, mixed>|null $overrideConfig Configuración opcional (ej. driver, sqlite_path, database, host, port, user, password, charset).
+   * @return PDO|null Instancia PDO lista para usar o null si no hay configuración o falla la conexión.
+   */
+  public static function tryGetPdo(?array $overrideConfig = null): ?PDO
+  {
+    $params = self::buildConnectionParams($overrideConfig);
+    if ($params['database'] === '') {
+      return null;
+    }
+
     try {
-      $this->pdo = new PDO($dsn, $this->user, $this->password, $options);
+      $pdo = self::openPdo($params);
+      self::$lastError = null;
+      return $pdo;
+    } catch (\Throwable $e) {
+      self::$lastError = $e->getMessage();
+      error_log('[Core\Conexion::tryGetPdo] Error de conexión: ' . $e->getMessage());
+      return null;
+    }
+  }
 
-      if (defined('DB_DRIVER') && DB_DRIVER === 'sqlite') {
-        $this->pdo->exec("PRAGMA journal_mode = WAL;");
-        $this->pdo->exec("PRAGMA synchronous = NORMAL;");
-        $this->pdo->exec("PRAGMA busy_timeout = 5000;");
-        $this->pdo->exec("PRAGMA cache_size = -64000;");
-        $this->pdo->exec("PRAGMA mmap_size = 268435456;");
-        $this->pdo->exec("PRAGMA temp_store = MEMORY;");
-      }
+  /**
+   * Establece la conexión PDO de la instancia actual.
+   *
+   * @return array{0: bool, 1: string}
+   */
+  private function connect(): array
+  {
+    $params = self::buildConnectionParams([
+      'host'     => $this->host,
+      'database' => $this->db,
+      'user'     => $this->user,
+      'password' => $this->password,
+      'charset'  => $this->charset,
+    ]);
 
+    try {
+      $this->pdo = self::openPdo($params);
       $this->state = [true, "Conexión exitosa"];
       self::$lastError = null;
       return $this->state;
@@ -171,12 +325,20 @@ class Conexion
     }
   }
 
-  public function pdo_state()
+  /**
+   * Devuelve el estado de la conexión actual.
+   *
+   * @return array<int, mixed>
+   */
+  public function pdo_state(): array
   {
     return $this->state;
   }
 
-  public function pdo_conexion()
+  /**
+   * Devuelve la instancia PDO de esta conexión.
+   */
+  public function pdo_conexion(): ?PDO
   {
     return $this->pdo;
   }
@@ -197,6 +359,7 @@ class Conexion
     self::$sharedPdo = null;
     self::$sharedState = [];
     self::$lastError = null;
+    self::$initializedSqliteDsns = [];
   }
 
   /**

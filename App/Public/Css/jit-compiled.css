@@ -267,7 +267,6 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
 .bottom { bottom: 0%; }
 .fixed { position: fixed !important; }
 .left { left: 0%; }
-.left-8 { left: 8%; }
 .left0 { left: 0%; }
 .relative { position: relative; }
 .right { right: 0%; }
@@ -725,20 +724,6 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
 .flex-row.center-start-sml { align-items: center !important; justify-content: flex-start !important; }
 .flex-column-sml.center-start-sml { justify-content: center !important; align-items: flex-start !important; }
 .flex-row-sml.center-start-sml { align-items: center !important; justify-content: flex-start !important; }
-}
-.flex-column.end-start { justify-content: flex-end; align-items: flex-start; }
-.flex-row.end-start { align-items: flex-end; justify-content: flex-start; }
-@media screen and (min-width: 993px) {
-  .flex-column-desk.end-start { justify-content: flex-end; align-items: flex-start; }
-  .flex-row-desk.end-start { align-items: flex-end; justify-content: flex-start; }
-}
-@media screen and (min-width: 577px) and (max-width: 992px) {
-  .flex-column-mid.end-start { justify-content: flex-end; align-items: flex-start; }
-  .flex-row-mid.end-start { align-items: flex-end; justify-content: flex-start; }
-}
-@media screen and (max-width: 576px) {
-  .flex-column-sml.end-start { justify-content: flex-end; align-items: flex-start; }
-  .flex-row-sml.end-start { align-items: flex-end; justify-content: flex-start; }
 }
 @media screen and (min-width: 577px) and (max-width: 992px) {
   .flex-column-mid { display: flex !important; flex-direction: column !important; }
