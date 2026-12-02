@@ -117,12 +117,28 @@ class WorkflowReadinessService
     $draftVars = $draftExists ? (json_decode((string)@file_get_contents($draftPath), true) ?: []) : [];
     $draftMtime = $draftExists ? (int)@filemtime($draftPath) : 0;
 
+    $compiledPath = $root . "/" . ConfigVault::COMPILED_CONFIG_REL;
+    $compiledEnv = [];
+    if (is_file($compiledPath)) {
+      if (!defined("ROOT_PATH")) {
+        define("ROOT_PATH", $root);
+      }
+      try {
+        $loadedCompiled = @require $compiledPath;
+        if (is_array($loadedCompiled) && is_array($loadedCompiled["env"] ?? null)) {
+          $compiledEnv = $loadedCompiled["env"];
+        }
+      } catch (\Throwable $e) {
+        $compiledEnv = [];
+      }
+    }
+
     $creds = RemoteDeployClient::loadCredentials($root);
     $remoteStatus = RemoteDeployClient::getStatus($root);
 
-    $appUrl = trim((string)($envVars["APP_URL"] ?? ""));
-    $forceDomain = trim((string)($envVars["FORCE_DOMAIN"] ?? $draftVars["FORCE_DOMAIN"] ?? ""));
-    $allowedHosts = trim((string)($envVars["ALLOWED_HOSTS"] ?? $draftVars["ALLOWED_HOSTS"] ?? ""));
+    $appUrl = self::firstNonEmpty($draftVars["APP_URL"] ?? "", $compiledEnv["APP_URL"] ?? "", $envVars["APP_URL"] ?? "");
+    $forceDomain = self::firstNonEmpty($draftVars["FORCE_DOMAIN"] ?? "", $compiledEnv["FORCE_DOMAIN"] ?? "", $envVars["FORCE_DOMAIN"] ?? "");
+    $allowedHosts = self::firstNonEmpty($draftVars["ALLOWED_HOSTS"] ?? "", $compiledEnv["ALLOWED_HOSTS"] ?? "", $envVars["ALLOWED_HOSTS"] ?? "");
 
     // Etapa 2: Assets y Tema
     $themeJsonPath = $root . "/App/Config/theme.json";
@@ -158,8 +174,7 @@ class WorkflowReadinessService
       self::latestFileMtime($root . "/Resources/Js", ["js"])
     );
 
-    // Etapa 3: Vault
-    $compiledPath = $root . "/" . ConfigVault::COMPILED_CONFIG_REL;
+    // Etapa 3: Vault (compiledPath ya resuelto arriba)
     $vaultPath = $root . "/" . ConfigVault::SECRETS_VAULT_REL;
     $keyPath = $root . "/" . ConfigVault::VAULT_KEY_REL;
 
@@ -204,7 +219,7 @@ class WorkflowReadinessService
 
     $appUrlValid = false;
     $appUrlStatus = "warning";
-    $appUrlDetail = "Define APP_URL o FORCE_DOMAIN en Config (.env) para producción.";
+    $appUrlDetail = "Define APP_URL, FORCE_DOMAIN o ALLOWED_HOSTS en Config (Local o Producción).";
     if ($appUrl !== "") {
       $parsed = @parse_url($appUrl);
       $scheme = strtolower((string)($parsed["scheme"] ?? ""));
@@ -688,6 +703,23 @@ class WorkflowReadinessService
       "blocked_by" => $blockedBy,
       "warnings"   => $warnings,
     ];
+  }
+
+  /**
+   * Retorna el primer valor no vacío tras aplicar trim(), o cadena vacía si todos están vacíos.
+   *
+   * @param mixed ...$values Valores candidatos en orden de prioridad.
+   * @return string
+   */
+  private static function firstNonEmpty(mixed ...$values): string
+  {
+    foreach ($values as $value) {
+      $trimmed = trim((string)$value);
+      if ($trimmed !== "") {
+        return $trimmed;
+      }
+    }
+    return "";
   }
 
   /**

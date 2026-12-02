@@ -1904,5 +1904,59 @@
         "uri": "/_frame/studio/api/actions/config-build",
         "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
         "context": []
+    },
+    {
+        "timestamp": "2026-12-02 17:03:46",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/sessions-search",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/sessions-search",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 17:03:48",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/sessions-search",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/sessions-search",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 17:03:48",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/sessions-search",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/sessions-search",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 17:03:49",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/sessions-search",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/sessions-search",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 17:03:49",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/sessions-search",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/sessions-search",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 17:03:52",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/sessions-search",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/sessions-search",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
     }
 ]

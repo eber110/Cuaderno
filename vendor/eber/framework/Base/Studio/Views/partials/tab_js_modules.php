@@ -12,18 +12,6 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <span id="jsModulesCountBadge" style="font-size:0.75rem; color:var(--ts-muted);">—</span>
     </div>
 
-    <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
-      <button type="button" class="ts-btn ts-btn-primary" style="width:100%; justify-content:center;" onclick="detectJsUsage(true)">
-        🔍 Auto-detectar Usados en el Proyecto
-      </button>
-      <button type="button" class="ts-btn ts-btn-secondary" style="width:100%; justify-content:center;" onclick="applyRecommendedJsModules()">
-        ⚡ Aplicar Recomendación Óptima
-      </button>
-      <button type="button" class="ts-btn ts-btn-success" style="width:100%; justify-content:center;" onclick="saveJsModulesConfig()">
-        💾 Guardar y Minificar js.min.js
-      </button>
-    </div>
-
     <div id="jsModulesSummaryBox" style="background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:10px; font-size:0.78rem; color:var(--ts-muted); line-height:1.5;">
       Cargando catálogo de módulos...
     </div>

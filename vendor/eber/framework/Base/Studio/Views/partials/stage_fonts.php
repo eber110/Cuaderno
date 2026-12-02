@@ -546,7 +546,15 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       return parts.join(' ').trim();
     };
 
-    window.initFontStudio = function() {
+    window.initFontStudio = function(seedCatalog) {
+      const sourceCatalog = seedCatalog || (typeof initialFontsCatalog !== 'undefined' ? initialFontsCatalog : null);
+      if (sourceCatalog && typeof sourceCatalog === 'object') {
+        window.fontsCatalog = normalizeFontsCatalog(sourceCatalog);
+        const facesStyle = document.getElementById('ts-fonts-live-faces');
+        if (facesStyle && !facesStyle.textContent.trim() && window.fontsCatalog.previewFontFacesCss) {
+          facesStyle.textContent = window.fontsCatalog.previewFontFacesCss;
+        }
+      }
       const list = window.fontsCatalog.families || [];
       if (!window.activeFontId && list.length) {
         window.activeFontId = list[0].id;

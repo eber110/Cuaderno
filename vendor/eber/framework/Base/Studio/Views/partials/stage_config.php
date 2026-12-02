@@ -11,32 +11,33 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <h2 style="font-size:1.1rem; font-weight:700; color:var(--ts-text); margin-bottom:4px;">⚙️ Configuración de Entorno y Vault Cifrado</h2>
       <p id="cfgStageSubtitle" style="font-size:0.82rem; color:var(--ts-muted);">Editando perfil Local (.env). Las constantes críticas del núcleo y URLs dinámicas están protegidas automáticamente.</p>
     </div>
-    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-      <button type="button" class="ts-btn ts-btn-secondary" onclick="testConfigDatabase()">🔌 Probar BD</button>
-      <button type="button" class="ts-btn ts-btn-success" onclick="saveConfigProfile(false)">💾 Guardar Perfil</button>
-      <button type="button" class="ts-btn ts-btn-primary" data-wf-action="config-build" onclick="compileProductionVault()">🔐 Compilar Vault</button>
-    </div>
+    <span id="cfgHeaderProfilePill" class="ts-badge" style="font-size:0.76rem; padding:4px 10px;">💻 Local (.env)</span>
   </div>
 
-  <!-- Tarjeta integrada: Flujo Guiado en 4 Etapas + Acciones 1-Click + Profiler -->
-  <section id="cfgWorkflowSection" style="background:var(--ts-surface); border:1px solid var(--ts-border); border-radius:12px; padding:14px 18px; display:flex; flex-direction:column; gap:12px;">
-    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
-      <div>
-        <h3 style="font-size:0.94rem; font-weight:700; color:var(--ts-text);">⚡ Estado del Pipeline de Despliegue y Profiler</h3>
-        <p style="font-size:0.75rem; color:var(--ts-muted);">Completa las 4 etapas en orden o ejecuta acciones 1-Click con validación guiada de requisitos.</p>
-      </div>
-      <div style="display:flex; flex-wrap:wrap; gap:6px;">
-        <button type="button" class="wf-action-btn wf-btn-primary" data-wf-action="min" onclick="window.studioWorkflow && window.studioWorkflow.runAction('min')"><span>⚡ Compilar Assets (frame min)</span></button>
-        <button type="button" class="wf-action-btn" data-wf-action="theme-build" onclick="window.studioWorkflow && window.studioWorkflow.runAction('theme-build')"><span>🎨 Compilar Tema</span></button>
-        <button type="button" class="wf-action-btn" data-wf-action="routes-scan" onclick="window.studioWorkflow && window.studioWorkflow.runAction('routes-scan')"><span>🔍 Escanear Rutas</span></button>
-        <button type="button" class="wf-action-btn" data-wf-action="cache-clear" onclick="window.studioWorkflow && window.studioWorkflow.runAction('cache-clear')"><span>🧹 Limpiar Caché</span></button>
-        <button type="button" class="wf-action-btn" data-wf-action="package" onclick="window.studioWorkflow && window.studioWorkflow.runAction('package')"><span>📦 Empaquetar ZIP</span></button>
-        <button type="button" class="wf-action-btn wf-btn-deploy" data-wf-action="deploy" onclick="window.studioWorkflow && window.studioWorkflow.runAction('deploy')"><span>🚀 Desplegar a Producción</span></button>
-      </div>
+  <!-- Barra de sincronización en vivo con Producción (solo perfil Producción) -->
+  <section id="cfgRemoteSyncBar" style="display:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; background:var(--ts-surface); border:1px solid var(--ts-border); border-radius:12px; padding:12px 16px;">
+    <div style="display:flex; flex-direction:column; gap:3px; min-width:220px; flex:1;">
+      <div id="cfgRemoteSyncTitle" style="font-size:0.84rem; font-weight:700; color:var(--ts-text);">☁️ Estado en Producción</div>
+      <div id="cfgRemoteSyncDetail" style="font-size:0.75rem; color:var(--ts-muted); line-height:1.4;">Consultando configuración activa en el servidor…</div>
     </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <button type="button" class="ts-btn ts-btn-secondary" id="cfgBtnApplyRemote" style="display:none; padding:6px 10px; font-size:0.76rem;" onclick="applyRemoteValuesToProductionForm()">📥 Cargar valores de Producción</button>
+      <button type="button" class="ts-btn ts-btn-secondary" id="cfgBtnPullRemote" style="padding:6px 10px; font-size:0.76rem;" onclick="pullRemoteProductionConfig(true)">☁️ Leer de Producción</button>
+    </div>
+  </section>
 
-    <div id="cfgWorkflowMirrorStages" class="wf-stages-grid"></div>
-    <div id="cfgProfilerMirrorMetrics" class="wf-profiler-metrics"></div>
+  <!-- Backups locales automáticos de configuración (solo PC local, 30 días) -->
+  <section id="cfgBackupsSection" style="display:none; flex-direction:column; gap:10px; background:var(--ts-surface); border:1px solid var(--ts-border); border-radius:12px; padding:14px 18px;">
+    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+      <div>
+        <h3 style="font-size:0.92rem; font-weight:700; color:var(--ts-text);">🕒 Backups Locales de Configuración (30 días · Solo PC local)</h3>
+        <p style="font-size:0.74rem; color:var(--ts-muted);">Se crean automáticamente antes de desplegar cambios de configuración. Nunca se suben al servidor y expiran a los 30 días.</p>
+      </div>
+      <button type="button" class="ts-btn ts-btn-secondary" style="padding:5px 10px; font-size:0.74rem;" onclick="loadConfigBackups()">🔄 Actualizar</button>
+    </div>
+    <div id="cfgBackupsList" style="display:flex; flex-direction:column; gap:8px; font-size:0.77rem; color:var(--ts-muted);">
+      Cargando backups locales…
+    </div>
   </section>
 
   <div id="cfgSectionsContainer" style="display:flex; flex-direction:column; gap:16px;"></div>
@@ -46,10 +47,19 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
   let __cfgState = null;
   let __cfgActiveProfile = 'local';
   let __cfgActiveSection = 'all';
+  let __cfgRemotePullState = null;
+  let __cfgLastRemotePullAt = 0;
+  let __cfgRemotePulling = false;
+  let __cfgBackupsList = [];
+  window.__cfgHasPendingProdChanges = false;
 
   async function loadConfigState(forceRefresh = false) {
     if (__cfgState && !forceRefresh) {
       renderConfigStage();
+      if (__cfgActiveProfile === 'production') {
+        pullRemoteProductionConfig(false);
+        loadConfigBackups();
+      }
       return;
     }
     try {
@@ -61,37 +71,58 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       }
       __cfgState = data;
       renderConfigStage();
+      if (__cfgActiveProfile === 'production') {
+        pullRemoteProductionConfig(false);
+        loadConfigBackups();
+      }
     } catch (e) {
       showToast('❌ Error de red cargando configuración');
     }
   }
 
-  function setConfigProfile(profile) {
+  function setConfigProfile(profile, opts = {}) {
     __cfgActiveProfile = (profile === 'production') ? 'production' : 'local';
-    const btnLocal = document.getElementById('btnCfgProfileLocal');
-    const btnProd = document.getElementById('btnCfgProfileProd');
+    if (!opts.fromTopbar && typeof window.setStudioEnvMode === 'function' && typeof window.getStudioEnvMode === 'function' && window.getStudioEnvMode() !== __cfgActiveProfile) {
+      window.setStudioEnvMode(__cfgActiveProfile, { fromConfig: true, skipNetwork: !!opts.skipNetwork });
+      return;
+    }
     const badge = document.getElementById('cfgProfileBadge');
+    const headerPill = document.getElementById('cfgHeaderProfilePill');
     const btnClone = document.getElementById('btnCfgCloneLocal');
     const subtitle = document.getElementById('cfgStageSubtitle');
+    const syncBar = document.getElementById('cfgRemoteSyncBar');
+    const backupsSec = document.getElementById('cfgBackupsSection');
 
-    if (btnLocal) {
-      btnLocal.className = 'ts-btn ' + (__cfgActiveProfile === 'local' ? 'ts-btn-primary' : 'ts-btn-secondary');
-    }
-    if (btnProd) {
-      btnProd.className = 'ts-btn ' + (__cfgActiveProfile === 'production' ? 'ts-btn-primary' : 'ts-btn-secondary');
-    }
     if (badge) {
       badge.textContent = __cfgActiveProfile === 'production' ? 'Producción (Vault)' : 'Local (.env)';
+    }
+    if (headerPill) {
+      headerPill.textContent = __cfgActiveProfile === 'production' ? '🛡️ Producción (Vault)' : '💻 Dev Local (.env)';
+      headerPill.style.color = __cfgActiveProfile === 'production' ? '#6ee7b7' : 'var(--ts-primary)';
+      headerPill.style.borderColor = __cfgActiveProfile === 'production' ? 'rgba(16, 185, 129, 0.4)' : 'rgba(56, 189, 248, 0.3)';
+      headerPill.style.background = __cfgActiveProfile === 'production' ? 'rgba(16, 185, 129, 0.14)' : 'rgba(56, 189, 248, 0.15)';
     }
     if (btnClone) {
       btnClone.style.display = __cfgActiveProfile === 'production' ? 'flex' : 'none';
     }
+    if (syncBar) {
+      syncBar.style.display = __cfgActiveProfile === 'production' ? 'flex' : 'none';
+    }
+    if (backupsSec) {
+      backupsSec.style.display = __cfgActiveProfile === 'production' ? 'flex' : 'none';
+    }
     if (subtitle) {
       subtitle.textContent = __cfgActiveProfile === 'production'
-        ? 'Editando perfil de Producción (guardado localmente sin subir texto plano). Al compilar se cifra el Vault en App/Config/.'
+        ? 'Editando perfil de Producción (sincronizado con el servidor al abrir y guardado localmente antes de cifrar al Vault).'
         : 'Editando perfil Local (.env). Las constantes críticas del núcleo y URLs dinámicas están protegidas automáticamente.';
     }
-    renderConfigStage();
+    if (__cfgState) {
+      renderConfigStage();
+    }
+    if (__cfgActiveProfile === 'production' && !opts.skipNetwork) {
+      pullRemoteProductionConfig(false);
+      loadConfigBackups();
+    }
   }
 
   function setConfigSectionFilter(secId) {
@@ -120,7 +151,332 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       __cfgState.profiles[__cfgActiveProfile] = {};
     }
     __cfgState.profiles[__cfgActiveProfile][key] = value;
+    if (__cfgActiveProfile === 'production') {
+      recomputePendingProdChanges();
+    }
   }
+
+  function recomputePendingProdChanges() {
+    if (!__cfgState || !__cfgRemotePullState || !__cfgRemotePullState.success || !__cfgRemotePullState.values) {
+      return;
+    }
+    const localProd = __cfgState.profiles.production || {};
+    const remoteVals = __cfgRemotePullState.values || {};
+    const diffs = [];
+    (__cfgState.fields || []).forEach(f => {
+      if (f.storage === 'local_only' || f.key === 'DEPLOY_URL') return;
+      const a = localProd[f.key];
+      const b = remoteVals[f.key];
+      const normA = Array.isArray(a) ? a.join(',') : String(a ?? '');
+      const normB = Array.isArray(b) ? b.join(',') : String(b ?? '');
+      if (normA !== normB) diffs.push(f.key);
+    });
+    window.__cfgHasPendingProdChanges = diffs.length > 0;
+    renderRemoteSyncBar(diffs);
+  }
+
+  function renderRemoteSyncBar(localDiffKeys = null) {
+    const titleEl = document.getElementById('cfgRemoteSyncTitle');
+    const detailEl = document.getElementById('cfgRemoteSyncDetail');
+    const applyBtn = document.getElementById('cfgBtnApplyRemote');
+    if (!titleEl || !detailEl) return;
+
+    if (__cfgRemotePulling) {
+      titleEl.textContent = '⏳ Consultando producción…';
+      detailEl.textContent = 'Leyendo configuración y estado del Vault desde tu servidor sin afectar el tráfico.';
+      if (applyBtn) applyBtn.style.display = 'none';
+      return;
+    }
+
+    const st = __cfgRemotePullState;
+    if (!st) {
+      titleEl.textContent = '☁️ Estado en Producción';
+      detailEl.textContent = 'Pulsa "Leer de Producción" para consultar la configuración activa en el servidor.';
+      if (applyBtn) applyBtn.style.display = 'none';
+      return;
+    }
+
+    if (!st.success) {
+      if (st.needs_receiver_sync) {
+        titleEl.textContent = '⚠️ Receptor remoto desactualizado';
+        detailEl.textContent = st.message || 'Ejecuta Sync deploy.php (--push) una vez para habilitar la lectura en vivo.';
+      } else if (st.not_configured) {
+        titleEl.textContent = '⚪ Puente remoto no configurado';
+        detailEl.textContent = st.message || 'Configura DEPLOY_URL, DEPLOY_TOKEN y SEED para consultar producción.';
+      } else {
+        titleEl.textContent = '⚠️ No se pudo consultar producción';
+        detailEl.textContent = st.message || 'Verifica conexión HTTPS con el servidor.';
+      }
+      if (applyBtn) applyBtn.style.display = 'none';
+      return;
+    }
+
+    const diffs = Array.isArray(localDiffKeys) ? localDiffKeys : (Array.isArray(st.diff_keys) ? st.diff_keys : []);
+    window.__cfgHasPendingProdChanges = diffs.length > 0;
+
+    const srcLabel = st.source === 'vault'
+      ? `Vault AEAD (${st.cipher || 'cifrado'})`
+      : (st.source === 'compiled_only' ? 'compiled.config.php' : (st.source === 'env' ? '.env remoto' : 'sin compilar'));
+    const genInfo = st.generated_at ? ` · Compilado: ${st.generated_at}` : '';
+    const keyInfo = st.key_matches === false ? ' · ⚠️ La clave maestra remota difiere de la local' : '';
+
+    if (diffs.length === 0) {
+      titleEl.textContent = '🟢 Sincronizado con Producción';
+      detailEl.textContent = `Origen remoto: ${srcLabel}${genInfo}${keyInfo}`;
+      if (applyBtn) applyBtn.style.display = 'none';
+    } else {
+      titleEl.textContent = `🟡 ${diffs.length} diferencia(s) respecto a Producción`;
+      detailEl.textContent = `Claves distintas (${srcLabel}): ${diffs.slice(0, 8).join(', ')}${diffs.length > 8 ? '…' : ''}${keyInfo}`;
+      if (applyBtn) applyBtn.style.display = 'inline-flex';
+    }
+  }
+
+  async function pullRemoteProductionConfig(force = false) {
+    const now = Date.now();
+    if (!force && __cfgLastRemotePullAt > 0 && (now - __cfgLastRemotePullAt) < 30000 && __cfgRemotePullState) {
+      renderRemoteSyncBar();
+      return;
+    }
+    if (__cfgRemotePulling) return;
+
+    __cfgRemotePulling = true;
+    renderRemoteSyncBar();
+    const pullBtn = document.getElementById('cfgBtnPullRemote');
+    if (pullBtn) pullBtn.disabled = true;
+
+    try {
+      const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      const res = await fetch('/_frame/studio/config-pull-remote', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': csrfMeta ? csrfMeta.content : ''
+        },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      __cfgRemotePullState = data;
+      __cfgLastRemotePullAt = Date.now();
+
+      if (data.success && data.values && __cfgState && !data.draft_exists) {
+        __cfgState.profiles.production = Object.assign({}, __cfgState.profiles.production || {}, data.values);
+        renderConfigStage();
+      }
+      if (force && data.success) {
+        showToast(data.in_sync ? '🟢 Producción sincronizada con tu perfil local.' : `🟡 Producción leída: ${data.diff_keys.length} diferencia(s).`);
+      }
+    } catch (e) {
+      __cfgRemotePullState = { success: false, message: 'Error de red consultando producción.' };
+    } finally {
+      __cfgRemotePulling = false;
+      if (pullBtn) pullBtn.disabled = false;
+      renderRemoteSyncBar();
+    }
+  }
+
+  function applyRemoteValuesToProductionForm() {
+    if (!__cfgState || !__cfgRemotePullState || !__cfgRemotePullState.values) return;
+    __cfgState.profiles.production = Object.assign({}, __cfgState.profiles.production || {}, __cfgRemotePullState.values);
+    window.__cfgHasPendingProdChanges = false;
+    renderConfigStage();
+    renderRemoteSyncBar([]);
+    showToast('📥 Valores reales de producción cargados en el editor. Pulsa Guardar/Compilar si deseas conservarlos en local.');
+  }
+
+  async function loadConfigBackups() {
+    const listEl = document.getElementById('cfgBackupsList');
+    try {
+      const res = await fetch('/_frame/studio/config-backups');
+      const data = await res.json();
+      if (data && data.success) {
+        __cfgBackupsList = Array.isArray(data.backups) ? data.backups : [];
+        renderConfigBackupsList();
+      }
+    } catch (e) {
+      if (listEl) listEl.textContent = 'No se pudieron cargar los backups locales.';
+    }
+  }
+
+  function renderConfigBackupsList() {
+    const listEl = document.getElementById('cfgBackupsList');
+    if (!listEl) return;
+    if (!Array.isArray(__cfgBackupsList) || __cfgBackupsList.length === 0) {
+      listEl.innerHTML = '<div style="padding:8px 10px; background:var(--ts-bg); border:1px dashed var(--ts-border); border-radius:8px;">Aún no hay backups locales. Se generará uno automáticamente cada vez que despliegues cambios de configuración.</div>';
+      return;
+    }
+
+    const busy = window.studioWorkflow && typeof window.studioWorkflow.isBusy === 'function' && window.studioWorkflow.isBusy();
+    const sourceLabels = {
+      'remote_pre_deploy': 'Pre-Deploy (desde Producción)',
+      'local_pre_deploy': 'Pre-Deploy (desde Local)',
+      'pre_rollback': 'Pre-Rollback',
+      'manual': 'Manual'
+    };
+
+    listEl.innerHTML = __cfgBackupsList.map(b => {
+      const idEsc = escapeHtmlStudio(b.id || '');
+      const dateStr = escapeHtmlStudio((b.created_at || '').replace('T', ' ').slice(0, 19));
+      const daysLeft = Number(b.days_left ?? 0);
+      const srcLabel = escapeHtmlStudio(sourceLabels[b.source] || b.source || 'Backup');
+      const keys = Array.isArray(b.changed_keys) ? b.changed_keys : [];
+      const keysHtml = keys.length > 0
+        ? `Claves modificadas: <code>${escapeHtmlStudio(keys.slice(0, 6).join(', '))}${keys.length > 6 ? '…' : ''}</code>`
+        : 'Snapshot completo';
+      const compatWarn = b.key_compatible === false
+        ? ' <span style="color:#f87171;">⚠️ Clave rotada</span>'
+        : '';
+
+      return `
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:9px 12px;">
+          <div style="display:flex; flex-direction:column; gap:2px; min-width:220px; flex:1;">
+            <div style="font-size:0.8rem; font-weight:700; color:var(--ts-text);">📦 ${dateStr} <span style="font-weight:500; font-size:0.71rem; color:var(--ts-primary);">· ${srcLabel}</span>${compatWarn}</div>
+            <div style="font-size:0.71rem; color:var(--ts-muted);">${keysHtml} · Expira en <strong>${daysLeft} día(s)</strong></div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="ts-btn ts-btn-secondary" style="padding:4px 9px; font-size:0.73rem;" onclick="loadBackupIntoEditor('${idEsc}')">👁️ Cargar</button>
+            <button type="button" class="ts-btn ts-btn-primary cfg-backup-rollback-btn ${busy ? 'wf-btn-locked' : ''}" ${busy ? 'disabled' : ''} style="padding:4px 9px; font-size:0.73rem;" onclick="confirmRollbackBackup('${idEsc}')">⏪ Rollback</button>
+            <button type="button" class="ts-btn ts-btn-secondary" style="padding:4px 8px; font-size:0.73rem;" title="Eliminar backup local" onclick="deleteConfigBackup('${idEsc}')">🗑️</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function loadBackupIntoEditor(backupId) {
+    try {
+      const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      const res = await fetch('/_frame/studio/config-backups/load', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': csrfMeta ? csrfMeta.content : ''
+        },
+        body: JSON.stringify({ id: backupId })
+      });
+      const data = await res.json();
+      if (!data.success || !data.values) {
+        showToast('❌ ' + (data.message || 'No se pudo cargar el backup'), 'error');
+        return;
+      }
+      if (__cfgState) {
+        __cfgState.profiles.production = data.values;
+        setConfigProfile('production');
+        recomputePendingProdChanges();
+      }
+      showToast('👁️ Backup cargado en el editor (aún no guardado ni desplegado).');
+    } catch (e) {
+      showToast('❌ Error de red cargando backup');
+    }
+  }
+
+  function confirmRollbackBackup(backupId) {
+    if (window.studioWorkflow && window.studioWorkflow.isBusy()) {
+      showToast('⏳ Ya hay un proceso en ejecución. Espera a que termine.', 'error');
+      return;
+    }
+    openConfirmModal({
+      icon: '⏪',
+      title: 'Rollback de Configuración',
+      message: `Se restaurará el snapshot ${backupId} en tu perfil de Producción y se recompilará el Vault. Antes se guardará un respaldo de seguridad del estado actual.`,
+      acceptText: 'Ejecutar Rollback',
+      acceptClass: 'ts-btn-primary',
+      checkboxes: [
+        {
+          id: 'chkRollbackDeployNow',
+          label: 'Desplegar inmediatamente a Producción (--config)',
+          hint: 'Sube el Vault restaurado al servidor remoto automáticamente.',
+          checked: true
+        }
+      ],
+      onAccept: async (checkedMap) => {
+        const deployNow = !!(checkedMap && checkedMap.chkRollbackDeployNow);
+        if (window.studioWorkflow) window.studioWorkflow.setGlobalBusy('config-rollback');
+        try {
+          const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+          const res = await fetch('/_frame/studio/config-backups/rollback', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-TOKEN': csrfMeta ? csrfMeta.content : ''
+            },
+            body: JSON.stringify({ id: backupId, deploy: deployNow })
+          });
+          const data = await res.json();
+          if (data.status && __cfgState) {
+            __cfgState.status = data.status;
+            renderConfigStatusBox();
+          }
+          if (Array.isArray(data.backups)) {
+            __cfgBackupsList = data.backups;
+            renderConfigBackupsList();
+          }
+          if (window.studioWorkflow) {
+            window.studioWorkflow.refreshAll();
+          }
+          if (data.success) {
+            showToast('⏪ ' + (data.message || 'Rollback completado'));
+            await loadConfigState(true);
+            if (deployNow) {
+              __cfgLastRemotePullAt = 0;
+              await pullRemoteProductionConfig(true);
+            }
+          } else {
+            showToast('❌ ' + (data.message || 'Error ejecutando rollback'), 'error');
+          }
+        } catch (e) {
+          showToast('❌ Error de red ejecutando rollback', 'error');
+        } finally {
+          if (window.studioWorkflow) window.studioWorkflow.setGlobalBusy(null);
+        }
+      }
+    });
+  }
+
+  function deleteConfigBackup(backupId) {
+    openConfirmModal({
+      icon: '🗑️',
+      title: 'Eliminar Backup Local',
+      message: `¿Deseas eliminar el backup local ${backupId}? Esta acción no afecta al servidor remoto.`,
+      acceptText: 'Eliminar',
+      acceptClass: 'ts-btn-danger',
+      onAccept: async () => {
+        try {
+          const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+          const res = await fetch('/_frame/studio/config-backups/delete', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-TOKEN': csrfMeta ? csrfMeta.content : ''
+            },
+            body: JSON.stringify({ id: backupId })
+          });
+          const data = await res.json();
+          if (data.success) {
+            __cfgBackupsList = Array.isArray(data.backups) ? data.backups : [];
+            renderConfigBackupsList();
+            showToast('🗑️ ' + (data.message || 'Backup eliminado'));
+          } else {
+            showToast('❌ ' + (data.message || 'No se pudo eliminar el backup'), 'error');
+          }
+        } catch (e) {
+          showToast('❌ Error de red eliminando backup');
+        }
+      }
+    });
+  }
+
+  window.onStudioDeployCompleted = function (data, includedConfig) {
+    if (Array.isArray(data?.backups)) {
+      __cfgBackupsList = data.backups;
+      renderConfigBackupsList();
+    } else if (includedConfig) {
+      loadConfigBackups();
+    }
+    if (includedConfig && __cfgActiveProfile === 'production') {
+      __cfgLastRemotePullAt = 0;
+      pullRemoteProductionConfig(false);
+    }
+  };
 
   function toggleSecretInputVisibility(key) {
     const inp = document.getElementById('cfgInput_' + key);
@@ -291,6 +647,11 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
   async function compileProductionVault() {
     if (!__cfgState) return;
+    if (window.studioWorkflow && window.studioWorkflow.isBusy()) {
+      showToast('⏳ Ya hay un proceso en ejecución. Espera a que termine.', 'error');
+      return;
+    }
+    if (window.studioWorkflow) window.studioWorkflow.setGlobalBusy('config-build');
     try {
       const csrfMeta = document.querySelector('meta[name="csrf-token"]');
       const res = await fetch('/_frame/studio/api/actions/config-build', {
@@ -310,6 +671,12 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (res.status === 422 && data.blocked) {
         if (window.studioWorkflow) {
           window.studioWorkflow.openPrerequisiteModal('config-build', data.missingSteps || [], data.message);
+          window.studioWorkflow.appendConsoleEntry({
+            action: 'config-build',
+            title: data.message || 'Compilación de Vault bloqueada',
+            ok: false,
+            output: Array.isArray(data.missingSteps) ? data.missingSteps.map(s => `• ${s.label}: ${s.detail || ''}`).join('\n') : ''
+          });
         }
         showToast('⚠️ ' + (data.message || 'Completa los pasos previos antes de compilar el Vault'), 'error');
         return;
@@ -319,13 +686,40 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         renderConfigStatusBox();
         const cfgOpsBox = document.getElementById('cfgRemoteOpsBox');
         if (cfgOpsBox) cfgOpsBox.style.display = 'flex';
-        if (window.studioWorkflow) window.studioWorkflow.refreshAll();
+        if (window.studioWorkflow) {
+          window.studioWorkflow.refreshAll();
+          window.studioWorkflow.appendConsoleEntry({
+            action: 'config-build',
+            title: `Vault compilado (${data.cipher}): ${data.envCount} vars + ${data.secretsCount} secretos`,
+            ok: true,
+            output: data.output || ''
+          });
+        }
+        recomputePendingProdChanges();
         showToast(`🔐 Compilado (${data.cipher}): ${data.envCount} vars + ${data.secretsCount} secretos cifrados.`);
       } else {
+        if (window.studioWorkflow) {
+          window.studioWorkflow.appendConsoleEntry({
+            action: 'config-build',
+            title: data.message || 'No se pudo compilar el Vault',
+            ok: false,
+            output: data.output || ''
+          });
+        }
         showToast('❌ ' + (data.message || 'No se pudo compilar el Vault'));
       }
     } catch (e) {
+      if (window.studioWorkflow) {
+        window.studioWorkflow.appendConsoleEntry({
+          action: 'config-build',
+          title: 'Error de red al compilar producción',
+          ok: false,
+          output: String(e && e.message ? e.message : '')
+        });
+      }
       showToast('❌ Error de red al compilar producción');
+    } finally {
+      if (window.studioWorkflow) window.studioWorkflow.setGlobalBusy(null);
     }
   }
 
@@ -399,6 +793,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
   }
 
   window.studioTriggerSyncReceiver = function (ctx) {
+    if (window.studioWorkflow && window.studioWorkflow.isBusy()) {
+      showToast('⏳ Ya hay un proceso en ejecución. Espera a que termine.', 'error');
+      return;
+    }
     openConfirmModal({
       icon: '🔄',
       title: 'Sincronizar deploy.php (--push)',
@@ -406,6 +804,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       acceptText: 'Sincronizar y subir',
       acceptClass: 'ts-btn-primary',
       onAccept: async () => {
+        if (window.studioWorkflow) window.studioWorkflow.setGlobalBusy('sync-receiver');
         const btn = document.getElementById(ctx + 'BtnSyncReceiver');
         const prevTxt = btn ? btn.textContent : '';
         if (btn) {
@@ -424,9 +823,21 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           });
           const data = await res.json();
           renderStudioDeployResult(ctx, data);
-          if (window.studioWorkflow) window.studioWorkflow.refreshStatus();
+          if (window.studioWorkflow) {
+            window.studioWorkflow.refreshStatus();
+            window.studioWorkflow.appendConsoleEntry({
+              action: 'sync-receiver',
+              title: data.message || (data.success ? 'deploy.php sincronizado' : 'Error en sync-receiver'),
+              ok: !!data.success,
+              output: data.output || ''
+            });
+          }
           if (data.success) {
             showToast('✅ deploy.php actualizado en producción');
+            if (__cfgActiveProfile === 'production') {
+              __cfgLastRemotePullAt = 0;
+              pullRemoteProductionConfig(false);
+            }
             if (ctx === 'logs' && typeof loadLogsCatalog === 'function') loadLogsCatalog(true);
             if (ctx === 'sessions' && typeof searchUserSessions === 'function') searchUserSessions();
           } else if (data.needs_manual_first_upload) {
@@ -437,6 +848,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         } catch (e) {
           showToast('❌ Error de red ejecutando sync-receiver');
         } finally {
+          if (window.studioWorkflow) window.studioWorkflow.setGlobalBusy(null);
           if (btn) {
             btn.disabled = false;
             btn.textContent = prevTxt || '🔄 1. Sync deploy.php (--push)';
@@ -447,20 +859,25 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
   };
 
   window.studioTriggerDeploy = function (ctx) {
+    if (window.studioWorkflow && window.studioWorkflow.isBusy()) {
+      showToast('⏳ Ya hay un proceso en ejecución. Espera a que termine.', 'error');
+      return;
+    }
     const chk = document.getElementById(ctx + 'DeployIncludeConfig');
     const includeConfig = chk ? !!chk.checked : false;
     openConfirmModal({
       icon: '🚀',
       title: 'Ejecutar frame deploy',
-      message: 'Se compilarán los assets locales y se desplegará el código actualizado hacia producción' + (includeConfig ? ' (incluyendo Config/Vault)' : '') + '.',
+      message: 'Se compilarán los assets locales y se desplegará el código actualizado hacia producción' + (includeConfig ? ' (incluyendo Config/Vault + backup local previo)' : '') + '.',
       acceptText: 'Desplegar ahora',
       acceptClass: 'ts-btn-primary',
       onAccept: async () => {
+        if (window.studioWorkflow) window.studioWorkflow.setGlobalBusy('deploy');
         const btn = document.getElementById(ctx + 'BtnRunDeploy');
         const prevTxt = btn ? btn.textContent : '';
         if (btn) {
           btn.disabled = true;
-          btn.textContent = '⏳ Desplegando…';
+          btn.textContent = '⏳ Desplegar…';
         }
         try {
           const csrfMeta = document.querySelector('meta[name="csrf-token"]');
@@ -474,7 +891,15 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           });
           const data = await res.json();
           renderStudioDeployResult(ctx, data);
-          if (window.studioWorkflow) window.studioWorkflow.refreshStatus();
+          if (window.studioWorkflow) {
+            window.studioWorkflow.refreshStatus();
+            window.studioWorkflow.appendConsoleEntry({
+              action: 'deploy',
+              title: data.message || (data.success ? 'Despliegue completado con éxito' : 'Error ejecutando deploy'),
+              ok: !!data.success,
+              output: data.output || ''
+            });
+          }
           if (res.status === 422 && data.blocked) {
             if (window.studioWorkflow) {
               window.studioWorkflow.openPrerequisiteModal('deploy', data.missingSteps || [], data.message);
@@ -484,6 +909,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           }
           if (data.success) {
             showToast('🚀 Despliegue completado con éxito');
+            if (typeof window.onStudioDeployCompleted === 'function') {
+              window.onStudioDeployCompleted(data, includeConfig);
+            }
             if (ctx === 'logs' && typeof loadLogsCatalog === 'function') loadLogsCatalog(true);
             if (ctx === 'sessions' && typeof searchUserSessions === 'function') searchUserSessions();
           } else {
@@ -492,6 +920,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         } catch (e) {
           showToast('❌ Error de red ejecutando deploy');
         } finally {
+          if (window.studioWorkflow) window.studioWorkflow.setGlobalBusy(null);
           if (btn) {
             btn.disabled = false;
             btn.textContent = prevTxt || '🚀 2. Ejecutar frame deploy';

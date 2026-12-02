@@ -5,6 +5,7 @@ namespace Base\Studio\Controllers;
 use Base\Control\Control;
 use Base\Module\CacheModule;
 use Base\Module\EnvModule;
+use Base\Module\PhpCliResolver;
 use Base\Module\Session;
 use Base\Module\ThemeModule;
 use Base\ScriptComposer\FrameworkGuard;
@@ -61,6 +62,10 @@ class DeployController extends Control
       Session::safeClose();
     }
 
+    if (function_exists("set_time_limit")) {
+      @set_time_limit(0);
+    }
+
     $proc = @proc_open(
       $cmd,
       [0 => ["pipe", "r"], 1 => ["pipe", "w"], 2 => ["pipe", "w"]],
@@ -69,7 +74,12 @@ class DeployController extends Control
     );
 
     if (!is_resource($proc)) {
-      return ["code" => 1, "output" => "No se pudo iniciar el subproceso CLI."];
+      $attempted = (string)($cmd[0] ?? "php");
+      return [
+        "code"   => 1,
+        "output" => "No se pudo iniciar el subproceso CLI (binario intentado: {$attempted}). "
+          . "Si tu entorno usa una ruta personalizada de PHP, define PHP_CLI_BINARY en .env.",
+      ];
     }
 
     fclose($pipes[0]);
@@ -205,7 +215,8 @@ class DeployController extends Control
       return;
     }
 
-    $exec = $this->runCliSubprocess([PHP_BINARY, $script], $basePath);
+    $phpCli = PhpCliResolver::resolve($basePath);
+    $exec = $this->runCliSubprocess([$phpCli, $script], $basePath);
     $ok = ($exec["code"] === 0);
 
     $this->json([
@@ -312,7 +323,8 @@ class DeployController extends Control
       return;
     }
 
-    $exec = $this->runCliSubprocess([PHP_BINARY, $script, "package"], $basePath);
+    $phpCli = PhpCliResolver::resolve($basePath);
+    $exec = $this->runCliSubprocess([$phpCli, $script, "package"], $basePath);
     $ok = ($exec["code"] === 0);
 
     $this->json([
@@ -386,7 +398,8 @@ class DeployController extends Control
       return;
     }
 
-    $exec = $this->runCliSubprocess([PHP_BINARY, $script], $basePath);
+    $phpCli = PhpCliResolver::resolve($basePath);
+    $exec = $this->runCliSubprocess([$phpCli, $script], $basePath);
     $ok = ($exec["code"] === 0);
 
     $summary = null;
@@ -485,6 +498,7 @@ class DeployController extends Control
       "is_framework_repo" => $isFramework,
       "php_version"       => PHP_VERSION,
       "php_sapi"          => PHP_SAPI,
+      "php_cli_binary"    => PhpCliResolver::resolve($basePath),
       "opcache"           => $opcache,
       "routes"            => [
         "app_routes_count"    => $appRoutesCount,

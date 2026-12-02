@@ -146,6 +146,17 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       white-space: nowrap;
       flex-shrink: 0;
     }
+    .ts-actions-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ts-actions-divider {
+      width: 1px;
+      height: 22px;
+      background: var(--ts-border);
+      flex-shrink: 0;
+    }
     .ts-btn {
       border: none;
       cursor: pointer;
@@ -169,6 +180,23 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       background: var(--ts-success-hover);
       transform: translateY(-1px);
     }
+    .ts-btn-success {
+      background: #10b981;
+      color: #fff;
+    }
+    .ts-btn-success:hover {
+      background: #059669;
+      transform: translateY(-1px);
+    }
+    .ts-btn-info {
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+    }
+    .ts-btn-info:hover {
+      background: rgba(56, 189, 248, 0.25);
+      color: #fff;
+    }
     .ts-btn-secondary {
       background: var(--ts-surface-hover);
       color: var(--ts-text);
@@ -182,6 +210,89 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     }
     .ts-btn-danger:hover {
       background: #dc2626;
+    }
+    .ts-btn-danger-outline {
+      background: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+    .ts-btn-danger-outline:hover {
+      background: rgba(239, 68, 68, 0.24);
+      color: #fff;
+    }
+    .ts-wf-alert-btn {
+      font-size: 0.8rem;
+      padding: 6px 12px;
+      border-radius: 8px;
+    }
+    .ts-wf-alert-btn.is-warning {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.65);
+    }
+    .ts-wf-alert-btn.is-warning:hover {
+      background: rgba(245, 158, 11, 0.32);
+      color: #fff;
+    }
+    .ts-wf-alert-btn.is-blocked {
+      background: rgba(239, 68, 68, 0.22);
+      color: #fecaca;
+      border: 1px solid rgba(239, 68, 68, 0.72);
+      box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.2);
+    }
+    .ts-wf-alert-btn.is-blocked:hover {
+      background: rgba(239, 68, 68, 0.34);
+      color: #fff;
+    }
+    .ts-wf-alert-btn.is-running {
+      background: rgba(56, 189, 248, 0.18);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+    }
+    .ts-env-segmented {
+      display: inline-flex;
+      align-items: center;
+      background: var(--ts-bg);
+      border: 1px solid var(--ts-border);
+      border-radius: 9px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .ts-env-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--ts-muted);
+      cursor: pointer;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      font-family: inherit;
+    }
+    .ts-env-btn:hover {
+      color: #fff;
+    }
+    .ts-env-btn.is-local-active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
+    .ts-env-btn.is-prod-active {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #6ee7b7;
+    }
+    .ts-tab-btn-full {
+      grid-column: 1 / -1;
+      display: flex !important;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px !important;
     }
 
     /* Dedicated Canvas Navigation & Viewport Bar */
@@ -427,6 +538,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     #logsSandboxView,
     #logsConsoleBox,
     #sessionsSandboxView,
+    #workflowSandboxView,
+    #wfConsoleBody,
     #chartSandboxStage,
     #fontSandboxStage,
     #iconSandboxStage,
@@ -443,6 +556,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     #logsSandboxView::-webkit-scrollbar,
     #logsConsoleBox::-webkit-scrollbar,
     #sessionsSandboxView::-webkit-scrollbar,
+    #workflowSandboxView::-webkit-scrollbar,
+    #wfConsoleBody::-webkit-scrollbar,
     #chartSandboxStage::-webkit-scrollbar,
     #fontSandboxStage::-webkit-scrollbar,
     #iconSandboxStage::-webkit-scrollbar,
@@ -2763,47 +2878,140 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <span class="ts-badge">dev mode</span>
     </div>
 
-    <!-- Center: Theme Selector & Color Mode Switcher -->
+    <!-- Center: Contextual Workspace Controls -->
     <div class="ts-header-center">
-      <!-- Selector de Tema / Paleta Guardada -->
-      <div class="ts-theme-bar">
-        <span class="ts-theme-label">🏷️ Tema:</span>
-        <select id="themeSelector" class="ts-theme-select" onchange="switchThemeTo(this.value)" title="Paletas guardadas">
-          <?php foreach (($allThemes ?? ['default' => $config]) as $s => $thm): ?>
-            <?php 
-              $isAct = ($s === ($activeThemeSlug ?? 'default'));
-              $isSched = !empty($thm['schedule']['enabled']);
-              $b = $isAct ? ' ⭐' : ($isSched ? ' 📅' : '');
-            ?>
-            <option value="<?= htmlspecialchars($s) ?>" <?= $s === ($config['themeSlug'] ?? 'default') ? 'selected' : '' ?>>
-              <?= htmlspecialchars($thm['name'] ?? $s) ?><?= $b ?>
-            </option>
-          <?php endforeach; ?>
-        </select>
-        <button type="button" class="ts-icon-btn" onclick="openSaveThemeModal()" title="Guardar paleta actual como nuevo tema...">
-          ➕
-        </button>
+      <!-- Contexto Tema (Temas, Colores, Layout, Gráficos, Inputs, Iconos, Fuentes, WCAG, Gradientes, JSON) -->
+      <div id="tsTopCenterTheme" style="display:flex; align-items:center; gap:12px; min-width:0;">
+        <!-- Selector de Tema / Paleta Guardada -->
+        <div class="ts-theme-bar">
+          <span class="ts-theme-label">🏷️ Tema:</span>
+          <select id="themeSelector" class="ts-theme-select" onchange="switchThemeTo(this.value)" title="Paletas guardadas">
+            <?php foreach (($allThemes ?? ['default' => $config]) as $s => $thm): ?>
+              <?php 
+                $isAct = ($s === ($activeThemeSlug ?? 'default'));
+                $isSched = !empty($thm['schedule']['enabled']);
+                $b = $isAct ? ' ⭐' : ($isSched ? ' 📅' : '');
+              ?>
+              <option value="<?= htmlspecialchars($s) ?>" <?= $s === ($config['themeSlug'] ?? 'default') ? 'selected' : '' ?>>
+                <?= htmlspecialchars($thm['name'] ?? $s) ?><?= $b ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+          <button type="button" class="ts-icon-btn" onclick="openSaveThemeModal()" title="Guardar paleta actual como nuevo tema...">
+            ➕
+          </button>
+        </div>
+
+        <!-- Segmented Pill Claro / Oscuro -->
+        <div class="ts-mode-segmented">
+          <button type="button" class="ts-mode-btn active" id="btnModeLight" onclick="setPreviewMode('light')" title="Previsualizar Modo Claro">
+            ☀️ <span>Claro</span>
+          </button>
+          <button type="button" class="ts-mode-btn" id="btnModeDark" onclick="setPreviewMode('dark')" title="Previsualizar Modo Oscuro">
+            🌙 <span>Oscuro</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Segmented Pill Claro / Oscuro -->
-      <div class="ts-mode-segmented">
-        <button type="button" class="ts-mode-btn active" id="btnModeLight" onclick="setPreviewMode('light')" title="Previsualizar Modo Claro">
-          ☀️ <span>Claro</span>
-        </button>
-        <button type="button" class="ts-mode-btn" id="btnModeDark" onclick="setPreviewMode('dark')" title="Previsualizar Modo Oscuro">
-          🌙 <span>Oscuro</span>
-        </button>
+      <!-- Contexto Entorno Dev / Producción (Config, Logs, Sesiones) -->
+      <div id="tsTopCenterEnv" style="display:none; align-items:center; gap:10px;">
+        <div class="ts-env-segmented" title="Entorno activo (persistente al recargar)">
+          <button type="button" class="ts-env-btn is-local-active" id="btnTopEnvLocal" onclick="setStudioEnvMode('local')">
+            💻 <span>Dev (Local)</span>
+          </button>
+          <button type="button" class="ts-env-btn" id="btnTopEnvProd" onclick="setStudioEnvMode('production')">
+            🛡️ <span>Producción</span>
+          </button>
+        </div>
+        <span id="tsTopEnvHint" class="ts-badge" style="font-size:0.72rem;">Local (.env)</span>
+      </div>
+
+      <!-- Contexto Módulos JS -->
+      <div id="tsTopCenterJsModules" style="display:none; align-items:center; gap:8px;">
+        <span id="jsTopSummaryBadge" class="ts-badge" style="font-size:0.74rem;">Módulos JS</span>
+      </div>
+
+      <!-- Contexto Pipeline / Flujo Dev -->
+      <div id="tsTopCenterWorkflow" style="display:none; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span id="wfTopOverallBadge" class="wf-pill">Evaluando…</span>
+        <span id="wfTopProfilerMini" style="font-size:0.74rem; color:var(--ts-muted); background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:7px; padding:4px 9px;">Profiler: …</span>
       </div>
     </div>
 
-    <!-- Right: Actions -->
+    <!-- Right: Alert Badge + Contextual Actions -->
     <div class="ts-actions">
-      <button type="button" class="ts-btn ts-btn-secondary" onclick="resetDefaults()" title="Restaurar a los colores definidos en _configTheme.css">
-        🔄 <span>Reset</span>
-      </button>
-      <button type="button" class="ts-btn ts-btn-primary" id="btnSave" onclick="saveTheme()" title="Guardar cambios del tema en theme.json (sin compilar al sitio)">
-        💾 <span>Guardar</span>
-      </button>
+      <!-- Notificación de repositorio no listo / pendientes (solo visible si hay warning/blocked o proceso en curso) -->
+      <button type="button" id="btnTopWorkflowAlert" class="ts-btn ts-wf-alert-btn" style="display:none;" onclick="window.studioWorkflow && window.studioWorkflow.openPanel('pending')" title="Ver pendientes del repositorio y consola de procesos"></button>
+      <span id="tsTopAlertDivider" class="ts-actions-divider" style="display:none;"></span>
+
+      <!-- Acciones: Temas / Diseño -->
+      <div id="tsActionsTheme" class="ts-actions-group">
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="resetDefaults()" title="Restaurar a los colores definidos en _configTheme.css">
+          🔄 <span>Reset</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-primary" id="btnSave" onclick="saveTheme()" title="Guardar cambios del tema en theme.json (sin compilar al sitio)">
+          💾 <span>Guardar</span>
+        </button>
+      </div>
+
+      <!-- Acciones: Config -->
+      <div id="tsActionsConfig" class="ts-actions-group" style="display:none;">
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="testConfigDatabase()" title="Probar conexión PDO con las credenciales actuales">
+          🔌 <span>Probar BD</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-success" onclick="saveConfigProfile(false)" title="Guardar cambios del perfil activo">
+          💾 <span>Guardar Perfil</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-primary" id="btnTopCfgCompileVault" data-wf-action="config-build" onclick="compileProductionVault()" title="Compilar configuración de producción y cifrar Vault AEAD">
+          🔐 <span>Compilar Vault</span>
+        </button>
+      </div>
+
+      <!-- Acciones: Módulos JS -->
+      <div id="tsActionsJsModules" class="ts-actions-group" style="display:none;">
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="detectJsUsage(true)" title="Escanear vistas y componentes en busca de módulos JS usados">
+          🔍 <span>Auto-detectar</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-info" onclick="applyRecommendedJsModules()" title="Aplicar configuración recomendada según el uso detectado">
+          ⚡ <span>Recomendado</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-success" onclick="saveJsModulesConfig()" title="Guardar jsConfig.json y compilar js.min.js">
+          💾 <span>Guardar y Minificar</span>
+        </button>
+      </div>
+
+      <!-- Acciones: Logs -->
+      <div id="tsActionsLogs" class="ts-actions-group" style="display:none;">
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="refreshLogsCatalogAndTail()" title="Refrescar lista y últimas líneas">
+          🔄 <span>Refrescar</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="copyVisibleLogs()" title="Copiar líneas visibles al portapapeles">
+          📋 <span>Copiar</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-danger-outline" id="btnTopLogsClearFile" onclick="confirmClearActiveLog()" title="Vaciar el archivo de log activo">
+          🧹 <span>Vaciar log</span>
+        </button>
+      </div>
+
+      <!-- Acciones: Sesiones -->
+      <div id="tsActionsSessions" class="ts-actions-group" style="display:none;">
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="searchUserSessions()" title="Refrescar listado de usuarios y sesiones">
+          🔄 <span>Refrescar lista</span>
+        </button>
+      </div>
+
+      <!-- Acciones: Pipeline / Flujo Dev -->
+      <div id="tsActionsWorkflow" class="ts-actions-group" style="display:none;">
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="window.studioWorkflow && window.studioWorkflow.refreshAll()" title="Re-evaluar checks del repositorio y profiler">
+          🔄 <span>Re-evaluar</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-info" data-wf-action="min" onclick="window.studioWorkflow && window.studioWorkflow.runAction('min')" title="Compilar tema, JIT CSS, minificar JS/CSS y regenerar manifiesto">
+          ⚡ <span>Compilar Assets</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-primary" data-wf-action="deploy" onclick="window.studioWorkflow && window.studioWorkflow.runAction('deploy')" title="Desplegar proyecto compilado hacia producción">
+          🚀 <span>Desplegar</span>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -2828,6 +3036,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         <button type="button" class="ts-tab-btn" id="tabBtnLogs" data-tab-id="logs" onclick="switchTab('logs', this)">📜 Logs</button>
         <button type="button" class="ts-tab-btn" id="tabBtnSessions" data-tab-id="sessions" onclick="switchTab('sessions', this)">🔐 Sesiones</button>
         <button type="button" class="ts-tab-btn" data-tab-id="json" onclick="switchTab('json', this)">📋 JSON</button>
+        <button type="button" class="ts-tab-btn ts-tab-btn-full" id="tabBtnWorkflow" data-tab-id="workflow" onclick="switchTab('workflow', this)">
+          <span>⚡ Flujo Dev / Pipeline</span>
+          <span id="tabWfStatusPill" class="wf-pill" style="font-size:0.65rem; padding:1px 7px;">…</span>
+        </button>
       </div>
 
       <!-- TAB 0: TEMAS Y EVENTOS ESPECIALES -->
@@ -4236,13 +4448,12 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <?php require __DIR__ . '/partials/tab_config.php'; ?>
       <?php require __DIR__ . '/partials/tab_logs.php'; ?>
       <?php require __DIR__ . '/partials/tab_sessions.php'; ?>
+      <?php require __DIR__ . '/partials/tab_workflow.php'; ?>
 
     </aside>
 
     <!-- Right Live Real Project View Stage -->
     <main class="ts-sandbox-stage">
-      <?php require __DIR__ . '/partials/workflow_bar.php'; ?>
-
       <!-- Barra Superior de Navegación del Canvas & Resoluciones Viewport -->
       <div class="ts-canvas-bar">
         <!-- Izquierda: Toggle de Sidebar, Conmutador de Escenario y Barra de Direcciones del Proyecto -->
@@ -4278,6 +4489,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
             </button>
             <button type="button" class="ts-stage-btn" id="btnStageSessions" onclick="setStageMode('sessions')">
               🔐 <span>Sesiones</span>
+            </button>
+            <button type="button" class="ts-stage-btn" id="btnStageWorkflow" onclick="setStageMode('workflow')">
+              ⚡ <span>Pipeline</span>
             </button>
           </div>
 
@@ -4325,6 +4539,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           </div>
           <div id="sessionsBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
             <span>🔐 Consultor de Sesiones</span>
+          </div>
+          <div id="workflowBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
+            <span>⚡ Asistente de Flujo Dev &amp; Consola</span>
           </div>
         </div>
 
@@ -4612,6 +4829,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <?php require __DIR__ . '/partials/stage_config.php'; ?>
       <?php require __DIR__ . '/partials/stage_logs.php'; ?>
       <?php require __DIR__ . '/partials/stage_sessions.php'; ?>
+      <?php require __DIR__ . '/partials/stage_workflow.php'; ?>
     </main>
 
   </div>
@@ -4660,6 +4878,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <p style="font-size: 0.84rem; color: var(--ts-muted); margin-bottom: 20px; line-height: 1.45;" id="modalConfirmMessage">
         ¿Deseas restaurar los colores y la configuración a los definidos en _configTheme.css del proyecto?
       </p>
+      <div id="modalConfirmExtras" style="display: none; text-align: left; margin: -6px 0 16px;"></div>
       <div style="display: flex; justify-content: center; gap: 10px;">
         <button type="button" class="ts-btn ts-btn-secondary" onclick="closeConfirmModal()">
           Cancelar
@@ -4876,7 +5095,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       // 5.8. Inicializar Icon Studio (galería visual de SVG en /Ico)
       initIconStudio();
       // 5.9. Inicializar Font Studio (catálogo tipográfico del proyecto)
-      if (typeof initFontStudio === 'function') initFontStudio();
+      if (typeof initFontStudio === 'function') initFontStudio(initialFontsCatalog);
       // 6. Configurar iframe de vista real del proyecto
       setupProjectIframe();
       // 7. Inyectar variables en vivo
@@ -4903,7 +5122,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     function getStudioScrollContainers() {
       const list = [];
       document.querySelectorAll('.ts-tab-content').forEach((el) => list.push(el));
-      ['jsModulesSandboxView', 'configSandboxView', 'logsSandboxView', 'logsConsoleBox', 'sessionsSandboxView', 'chartSandboxStage', 'fontSandboxStage', 'iconSandboxStage', 'inputSandboxStage', 'jsonViewer'].forEach((id) => {
+      ['jsModulesSandboxView', 'configSandboxView', 'logsSandboxView', 'logsConsoleBox', 'sessionsSandboxView', 'workflowSandboxView', 'wfConsoleBody', 'chartSandboxStage', 'fontSandboxStage', 'iconSandboxStage', 'inputSandboxStage', 'jsonViewer'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) list.push(el);
       });
@@ -6614,7 +6833,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
       if (currentTabId === 'json') {
         updateJsonViewer();
-        if (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions') {
+        if (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions' || currentStageMode === 'workflow') {
           setStageMode('site');
         }
       } else if (currentTabId === 'charts') {
@@ -6633,8 +6852,13 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         setStageMode('logs');
       } else if (currentTabId === 'sessions') {
         setStageMode('sessions');
-      } else if (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions') {
+      } else if (currentTabId === 'workflow') {
+        setStageMode('workflow');
+      } else if (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions' || currentStageMode === 'workflow') {
         setStageMode('site');
+      }
+      if (typeof syncTopbarForContext === 'function') {
+        syncTopbarForContext(currentTabId, currentStageMode);
       }
       if (typeof syncStudioFloatingScrolls === 'function') {
         requestAnimationFrame(syncStudioFloatingScrolls);
@@ -6658,16 +6882,55 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     }
 
     let __confirmCallback = null;
+    let __confirmCancelCallback = null;
+    let __confirmCheckboxes = [];
 
-    function openConfirmModal({ icon = '⚠️', title = '¿Estás seguro?', message = '', acceptText = 'Aceptar', acceptClass = 'ts-btn-primary', onAccept = null }) {
+    function openConfirmModal({ icon = '⚠️', title = '¿Estás seguro?', message = '', acceptText = 'Aceptar', acceptClass = 'ts-btn-primary', checkboxes = [], onAccept = null, onCancel = null }) {
       const icoEl = document.getElementById('modalConfirmIcon');
       const titleEl = document.getElementById('modalConfirmTitle');
       const msgEl = document.getElementById('modalConfirmMessage');
+      const extrasEl = document.getElementById('modalConfirmExtras');
       const acceptBtn = document.getElementById('btnConfirmAccept');
 
       if (icoEl) icoEl.textContent = icon;
       if (titleEl) titleEl.textContent = title;
       if (msgEl) msgEl.textContent = message;
+
+      __confirmCheckboxes = Array.isArray(checkboxes) ? checkboxes : [];
+      if (extrasEl) {
+        extrasEl.innerHTML = '';
+        if (__confirmCheckboxes.length > 0) {
+          extrasEl.style.display = 'flex';
+          extrasEl.style.flexDirection = 'column';
+          extrasEl.style.gap = '8px';
+          __confirmCheckboxes.forEach(cb => {
+            const wrap = document.createElement('label');
+            wrap.style.cssText = 'display:flex; align-items:flex-start; gap:8px; background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:9px 10px; cursor:pointer;';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.id = cb.id;
+            input.checked = !!cb.checked;
+            input.style.marginTop = '2px';
+            const textBox = document.createElement('div');
+            textBox.style.cssText = 'display:flex; flex-direction:column; gap:2px;';
+            const lbl = document.createElement('span');
+            lbl.style.cssText = 'font-size:0.8rem; font-weight:600; color:var(--ts-text);';
+            lbl.textContent = cb.label || '';
+            textBox.appendChild(lbl);
+            if (cb.hint) {
+              const hint = document.createElement('span');
+              hint.style.cssText = 'font-size:0.71rem; color:var(--ts-muted); line-height:1.35;';
+              hint.textContent = cb.hint;
+              textBox.appendChild(hint);
+            }
+            wrap.appendChild(input);
+            wrap.appendChild(textBox);
+            extrasEl.appendChild(wrap);
+          });
+        } else {
+          extrasEl.style.display = 'none';
+        }
+      }
 
       if (acceptBtn) {
         acceptBtn.textContent = acceptText;
@@ -6675,22 +6938,39 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       }
 
       __confirmCallback = onAccept;
+      __confirmCancelCallback = onCancel;
 
       const modal = document.getElementById('modalConfirm');
       if (modal) modal.classList.add('open');
     }
 
-    function closeConfirmModal() {
+    function closeConfirmModal(invokeCancel = true) {
       const modal = document.getElementById('modalConfirm');
       if (modal) modal.classList.remove('open');
+      const extrasEl = document.getElementById('modalConfirmExtras');
+      if (extrasEl) {
+        extrasEl.innerHTML = '';
+        extrasEl.style.display = 'none';
+      }
+      const cancelCb = invokeCancel ? __confirmCancelCallback : null;
       __confirmCallback = null;
+      __confirmCancelCallback = null;
+      __confirmCheckboxes = [];
+      if (typeof cancelCb === 'function') {
+        cancelCb();
+      }
     }
 
     function onConfirmModalAccept() {
       const cb = __confirmCallback;
-      closeConfirmModal();
+      const checkedMap = {};
+      __confirmCheckboxes.forEach(item => {
+        const el = document.getElementById(item.id);
+        checkedMap[item.id] = el ? !!el.checked : !!item.checked;
+      });
+      closeConfirmModal(false);
       if (typeof cb === 'function') {
-        cb();
+        cb(checkedMap);
       }
     }
 
@@ -7551,9 +7831,96 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       updateChartCodeOutput();
     }
 
+    const STUDIO_ENV_STORAGE_KEY = 'frame_studio_env_mode';
+    let currentStudioEnvMode = 'local';
+
+    function getStudioEnvMode() {
+      return currentStudioEnvMode;
+    }
+
+    function setStudioEnvMode(mode, opts = {}) {
+      const normalized = (mode === 'production' || mode === 'prod' || mode === 'remote') ? 'production' : 'local';
+      currentStudioEnvMode = normalized;
+      try {
+        window.localStorage.setItem(STUDIO_ENV_STORAGE_KEY, currentStudioEnvMode);
+      } catch (_) {}
+
+      const btnLocal = document.getElementById('btnTopEnvLocal');
+      const btnProd = document.getElementById('btnTopEnvProd');
+      const hintEl = document.getElementById('tsTopEnvHint');
+
+      if (btnLocal) {
+        btnLocal.classList.toggle('is-local-active', currentStudioEnvMode === 'local');
+      }
+      if (btnProd) {
+        btnProd.classList.toggle('is-prod-active', currentStudioEnvMode === 'production');
+      }
+      if (hintEl) {
+        hintEl.textContent = currentStudioEnvMode === 'production' ? 'Producción (Vault / Remoto)' : 'Dev Local (.env)';
+        hintEl.style.color = currentStudioEnvMode === 'production' ? '#6ee7b7' : 'var(--ts-primary)';
+        hintEl.style.borderColor = currentStudioEnvMode === 'production' ? 'rgba(16, 185, 129, 0.4)' : 'rgba(56, 189, 248, 0.3)';
+        hintEl.style.background = currentStudioEnvMode === 'production' ? 'rgba(16, 185, 129, 0.14)' : 'rgba(56, 189, 248, 0.15)';
+      }
+
+      if (typeof setConfigProfile === 'function') {
+        setConfigProfile(currentStudioEnvMode, {
+          fromTopbar: true,
+          skipNetwork: (currentStageMode !== 'config') || !!opts.skipNetwork
+        });
+      }
+      if (typeof setLogsTarget === 'function') {
+        setLogsTarget(currentStudioEnvMode === 'production' ? 'remote' : 'local', {
+          fromTopbar: true,
+          skipNetwork: (currentStageMode !== 'logs') || !!opts.skipNetwork
+        });
+      }
+      if (typeof setSessionsTarget === 'function') {
+        setSessionsTarget(currentStudioEnvMode === 'production' ? 'remote' : 'local', {
+          fromTopbar: true,
+          skipNetwork: (currentStageMode !== 'sessions') || !!opts.skipNetwork
+        });
+      }
+
+      if (!opts.skipSave && typeof saveWorkspaceState === 'function') {
+        saveWorkspaceState();
+      }
+    }
+
+    function syncTopbarForContext(tabId, stageMode) {
+      let context = 'theme';
+      if (stageMode === 'config' || stageMode === 'logs' || stageMode === 'sessions' || stageMode === 'jsmodules' || stageMode === 'workflow') {
+        context = stageMode;
+      } else if (tabId === 'config' || tabId === 'logs' || tabId === 'sessions' || tabId === 'jsmodules' || tabId === 'workflow') {
+        context = tabId;
+      }
+
+      const centerTheme = document.getElementById('tsTopCenterTheme');
+      const centerEnv = document.getElementById('tsTopCenterEnv');
+      const centerJs = document.getElementById('tsTopCenterJsModules');
+      const centerWf = document.getElementById('tsTopCenterWorkflow');
+
+      const showEnvCenter = (context === 'config' || context === 'logs' || context === 'sessions');
+      if (centerTheme) centerTheme.style.display = context === 'theme' ? 'flex' : 'none';
+      if (centerEnv) centerEnv.style.display = showEnvCenter ? 'flex' : 'none';
+      if (centerJs) centerJs.style.display = context === 'jsmodules' ? 'flex' : 'none';
+      if (centerWf) centerWf.style.display = context === 'workflow' ? 'flex' : 'none';
+
+      const actMap = {
+        theme: document.getElementById('tsActionsTheme'),
+        config: document.getElementById('tsActionsConfig'),
+        jsmodules: document.getElementById('tsActionsJsModules'),
+        logs: document.getElementById('tsActionsLogs'),
+        sessions: document.getElementById('tsActionsSessions'),
+        workflow: document.getElementById('tsActionsWorkflow')
+      };
+      Object.entries(actMap).forEach(([key, el]) => {
+        if (el) el.style.display = (key === context) ? 'flex' : 'none';
+      });
+    }
+
     function setStageMode(mode) {
-      currentStageMode = (mode === 'charts' || mode === 'inputs' || mode === 'icons' || mode === 'fonts' || mode === 'jsmodules' || mode === 'config' || mode === 'logs' || mode === 'sessions') ? mode : 'site';
-      const isToolStage = (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions');
+      currentStageMode = (mode === 'charts' || mode === 'inputs' || mode === 'icons' || mode === 'fonts' || mode === 'jsmodules' || mode === 'config' || mode === 'logs' || mode === 'sessions' || mode === 'workflow') ? mode : 'site';
+      const isToolStage = (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions' || currentStageMode === 'workflow');
       if (currentStageMode !== 'logs' && typeof pauseLogsPolling === 'function') {
         pauseLogsPolling();
       }
@@ -7566,6 +7933,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const btnConfig = document.getElementById('btnStageConfig');
       const btnLogs = document.getElementById('btnStageLogs');
       const btnSessions = document.getElementById('btnStageSessions');
+      const btnWorkflow = document.getElementById('btnStageWorkflow');
       const sandboxWindow = document.getElementById('sandboxWindow');
       const viewportBar = document.getElementById('viewportBar');
       const iframe = document.getElementById('projectPreviewFrame');
@@ -7577,6 +7945,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const cfgView = document.getElementById('configSandboxView');
       const logsView = document.getElementById('logsSandboxView');
       const sessionsView = document.getElementById('sessionsSandboxView');
+      const workflowView = document.getElementById('workflowSandboxView');
       const routeBar = document.getElementById('projectRouteBar');
       const chartStatus = document.getElementById('chartBarStatus');
       const inputStatus = document.getElementById('inputBarStatus');
@@ -7586,6 +7955,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const cfgStatus = document.getElementById('configBarStatus');
       const logsStatus = document.getElementById('logsBarStatus');
       const sessionsStatus = document.getElementById('sessionsBarStatus');
+      const workflowStatus = document.getElementById('workflowBarStatus');
 
       if (btnSite) btnSite.classList.toggle('active', currentStageMode === 'site');
       if (btnCharts) btnCharts.classList.toggle('active', currentStageMode === 'charts');
@@ -7596,6 +7966,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (btnConfig) btnConfig.classList.toggle('active', currentStageMode === 'config');
       if (btnLogs) btnLogs.classList.toggle('active', currentStageMode === 'logs');
       if (btnSessions) btnSessions.classList.toggle('active', currentStageMode === 'sessions');
+      if (btnWorkflow) btnWorkflow.classList.toggle('active', currentStageMode === 'workflow');
 
       if (sandboxWindow) sandboxWindow.style.display = isToolStage ? 'none' : '';
       if (viewportBar) viewportBar.style.display = isToolStage ? 'none' : 'flex';
@@ -7608,6 +7979,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (cfgView) cfgView.style.display = currentStageMode === 'config' ? 'flex' : 'none';
       if (logsView) logsView.style.display = currentStageMode === 'logs' ? 'flex' : 'none';
       if (sessionsView) sessionsView.style.display = currentStageMode === 'sessions' ? 'flex' : 'none';
+      if (workflowView) workflowView.style.display = currentStageMode === 'workflow' ? 'flex' : 'none';
       if (routeBar) routeBar.style.display = currentStageMode === 'site' ? 'flex' : 'none';
       if (chartStatus) chartStatus.style.display = currentStageMode === 'charts' ? 'flex' : 'none';
       if (inputStatus) inputStatus.style.display = currentStageMode === 'inputs' ? 'flex' : 'none';
@@ -7617,6 +7989,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (cfgStatus) cfgStatus.style.display = currentStageMode === 'config' ? 'flex' : 'none';
       if (logsStatus) logsStatus.style.display = currentStageMode === 'logs' ? 'flex' : 'none';
       if (sessionsStatus) sessionsStatus.style.display = currentStageMode === 'sessions' ? 'flex' : 'none';
+      if (workflowStatus) workflowStatus.style.display = currentStageMode === 'workflow' ? 'flex' : 'none';
 
       if (isToolStage && currentTabId !== currentStageMode) {
         currentTabId = currentStageMode;
@@ -7655,6 +8028,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       } else if (currentStageMode === 'fonts') {
         if (typeof injectLiveThemeIntoFontSandbox === 'function') injectLiveThemeIntoFontSandbox();
         if (typeof renderFontStage === 'function') renderFontStage();
+        if ((!window.fontsCatalog || !(window.fontsCatalog.families || []).length) && typeof refreshFontsCatalog === 'function') {
+          refreshFontsCatalog(false);
+        }
       } else if (currentStageMode === 'jsmodules' && typeof loadJsModulesCatalog === 'function') {
         loadJsModulesCatalog(false);
       } else if (currentStageMode === 'config' && typeof loadConfigState === 'function') {
@@ -7663,7 +8039,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         loadLogsCatalog(false);
       } else if (currentStageMode === 'sessions' && typeof initSessionsViewIfNeeded === 'function') {
         initSessionsViewIfNeeded();
+      } else if (currentStageMode === 'workflow' && window.studioWorkflow && typeof window.studioWorkflow.refreshAll === 'function') {
+        window.studioWorkflow.refreshAll();
       }
+      syncTopbarForContext(currentTabId, currentStageMode);
       if (typeof syncStudioFloatingScrolls === 'function') {
         requestAnimationFrame(syncStudioFloatingScrolls);
       }
@@ -11841,6 +12220,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         const payload = {
           tab: currentTabId || 'themes',
           stage: currentStageMode || 'site',
+          envMode: currentStudioEnvMode || 'local',
           themeSlug: currentThemeSlug || activeThemeSlug || 'default',
           previewMode: currentPreviewMode || 'light',
           viewportWidth: currentViewportWidth || '100%',
@@ -11883,6 +12263,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         const url = new URL(window.location.href);
         url.searchParams.set('tab', payload.tab);
         url.searchParams.set('stage', payload.stage);
+        url.searchParams.set('env', payload.envMode);
         window.history.replaceState(null, '', url.toString());
       } catch (_) {}
     }
@@ -11899,6 +12280,18 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         const urlParams = new URLSearchParams(window.location.search);
         const urlTab = urlParams.get('tab');
         const urlStage = urlParams.get('stage');
+        const urlEnv = urlParams.get('env');
+
+        let persistedEnv = null;
+        try {
+          persistedEnv = window.localStorage.getItem(STUDIO_ENV_STORAGE_KEY);
+        } catch (_) {}
+        const targetEnv = (urlEnv === 'production' || urlEnv === 'local')
+          ? urlEnv
+          : ((saved?.envMode === 'production' || saved?.envMode === 'local')
+            ? saved.envMode
+            : ((persistedEnv === 'production' || persistedEnv === 'local') ? persistedEnv : 'local'));
+        setStudioEnvMode(targetEnv, { skipNetwork: true, skipSave: true });
 
         if (saved && typeof saved === 'object') {
           if (saved.themeSlug && saved.themeSlug !== currentThemeSlug && fullThemeConfig?.themes?.[saved.themeSlug]) {
@@ -12029,7 +12422,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         const targetTab = (urlTab && document.getElementById('tab-' + urlTab))
           ? urlTab
           : ((saved?.tab && document.getElementById('tab-' + saved.tab)) ? saved.tab : 'themes');
-        const validStages = ['site', 'charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config', 'logs', 'sessions'];
+        const validStages = ['site', 'charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config', 'logs', 'sessions', 'workflow'];
         const targetStage = (urlStage && validStages.includes(urlStage))
           ? urlStage
           : ((saved?.stage && validStages.includes(saved.stage)) ? saved.stage : null);

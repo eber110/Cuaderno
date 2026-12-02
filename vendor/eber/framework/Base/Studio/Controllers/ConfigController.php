@@ -3,9 +3,12 @@
 namespace Base\Studio\Controllers;
 
 use Base\Control\Control;
+use Base\Studio\Services\ConfigBackupService;
 use Base\Studio\Services\ConfigCompilerService;
 use Base\Studio\Services\ConfigSchema;
 use Base\Studio\Services\EnvConfigService;
+use Base\Studio\Services\RemoteBridgeService;
+use Base\Studio\Services\WorkflowReadinessService;
 use Base\Studio\StudioKernel;
 
 /**
@@ -65,6 +68,7 @@ class ConfigController extends Control
       $result['compile'] = ConfigCompilerService::compile($basePath);
     }
     $result['status'] = ConfigCompilerService::getStatus($basePath);
+    $result['readiness'] = WorkflowReadinessService::getStatus($basePath);
 
     $this->json($result);
   }
@@ -125,7 +129,153 @@ class ConfigController extends Control
     $basePath = defined('ROOT_PATH') ? ROOT_PATH : getcwd();
     $res = ConfigCompilerService::compile($basePath, $override, $rotateKey);
     $res['status'] = ConfigCompilerService::getStatus($basePath);
+    $res['readiness'] = WorkflowReadinessService::getStatus($basePath);
 
+    $this->json($res, !empty($res['success']) ? 200 : 422);
+  }
+
+  /**
+   * Consulta en vivo la configuración y estado del Vault activos en producción (`config_pull`).
+   */
+  public function pullRemote(): void
+  {
+    if (!StudioKernel::guardRequest($this, true)) {
+      return;
+    }
+
+    $this->jsonInput(null, true);
+    $basePath = WorkflowReadinessService::resolveBasePath();
+    $remoteStatus = RemoteBridgeService::getStatus($basePath);
+    if (empty($remoteStatus['configured'])) {
+      $this->json([
+        'success'        => false,
+        'not_configured' => true,
+        'message'        => (string)($remoteStatus['message'] ?? 'Configura DEPLOY_URL, DEPLOY_TOKEN y SEED para leer desde producción.'),
+      ]);
+      return;
+    }
+
+    $res = RemoteBridgeService::sendAction('config_pull', [], $basePath, 5);
+    if (empty($res['success'])) {
+      $httpCode = (int)($res['http_code'] ?? 0);
+      $errMsg = (string)($res['error'] ?? 'No se pudo consultar la configuración en producción.');
+      if ($httpCode === 400 && (str_contains($errMsg, 'no reconocida') || str_contains($errMsg, 'config_pull'))) {
+        $this->json([
+          'success'             => false,
+          'needs_receiver_sync' => true,
+          'message'             => 'Tu deploy.php en producción es anterior a config_pull. Ejecuta Sync deploy.php (--push) una vez para habilitar lectura remota.',
+        ]);
+        return;
+      }
+
+      $this->json([
+        'success' => false,
+        'message' => $errMsg,
+      ]);
+      return;
+    }
+
+    $remoteRaw = is_array($res['values'] ?? null) ? $res['values'] : [];
+    $localProd = EnvConfigService::readProfile('production', $basePath);
+    $remoteTyped = ConfigBackupService::normalizeValuesBySchema($remoteRaw);
+    $diffKeys = ConfigBackupService::computeChangedKeys($remoteTyped, $localProd);
+
+    $remoteFp = (string)($res['key_fingerprint'] ?? '');
+    $localFp = ConfigBackupService::getKeyFingerprint($basePath);
+    $keyMatches = ($remoteFp === '' || $localFp === '' || hash_equals($localFp, $remoteFp));
+    $draftExists = is_file($basePath . '/' . EnvConfigService::PRODUCTION_DRAFT_REL);
+
+    $this->json([
+      'success'               => true,
+      'source'                => (string)($res['source'] ?? 'none'),
+      'generated_at'          => $res['generated_at'] ?? null,
+      'cipher'                => $res['cipher'] ?? null,
+      'key_fingerprint'       => $remoteFp,
+      'local_key_fingerprint' => $localFp,
+      'key_matches'           => $keyMatches,
+      'compiled_exists'       => !empty($res['compiled_exists']),
+      'vault_exists'          => !empty($res['vault_exists']),
+      'draft_exists'          => $draftExists,
+      'diff_keys'             => $diffKeys,
+      'in_sync'               => empty($diffKeys),
+      'values'                => $remoteTyped,
+    ]);
+  }
+
+  /**
+   * Lista los backups locales de configuración vigentes (máximo 30 días) y purga expirados.
+   */
+  public function listBackups(): void
+  {
+    if (!StudioKernel::guardRequest($this, false)) {
+      return;
+    }
+
+    $basePath = WorkflowReadinessService::resolveBasePath();
+    $this->json(ConfigBackupService::listBackups($basePath));
+  }
+
+  /**
+   * Descifra y devuelve los valores de un backup local para previsualizarlos en el editor.
+   */
+  public function loadBackup(): void
+  {
+    if (!StudioKernel::guardRequest($this, true)) {
+      return;
+    }
+
+    $data = $this->jsonInput();
+    if (!is_array($data)) {
+      $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
+      return;
+    }
+
+    $backupId = trim((string)($data['id'] ?? ''));
+    $basePath = WorkflowReadinessService::resolveBasePath();
+    $res = ConfigBackupService::loadBackupValues($backupId, $basePath);
+    $this->json($res, !empty($res['success']) ? 200 : 422);
+  }
+
+  /**
+   * Restaura un backup local hacia Producción + Vault y opcionalmente despliega a producción.
+   */
+  public function rollbackBackup(): void
+  {
+    if (!StudioKernel::guardRequest($this, true)) {
+      return;
+    }
+
+    $data = $this->jsonInput();
+    if (!is_array($data)) {
+      $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
+      return;
+    }
+
+    $backupId = trim((string)($data['id'] ?? ''));
+    $deploy = !empty($data['deploy']);
+    $basePath = WorkflowReadinessService::resolveBasePath();
+    $res = ConfigBackupService::restoreBackup($backupId, $deploy, $basePath);
+    $this->json($res, !empty($res['success']) ? 200 : 422);
+  }
+
+  /**
+   * Elimina manualmente un backup local específico.
+   */
+  public function deleteBackup(): void
+  {
+    if (!StudioKernel::guardRequest($this, true)) {
+      return;
+    }
+
+    $data = $this->jsonInput();
+    if (!is_array($data)) {
+      $this->json(['success' => false, 'message' => 'Payload JSON inválido.'], 400);
+      return;
+    }
+
+    $backupId = trim((string)($data['id'] ?? ''));
+    $basePath = WorkflowReadinessService::resolveBasePath();
+    $res = ConfigBackupService::deleteBackup($backupId, $basePath);
     $this->json($res, !empty($res['success']) ? 200 : 422);
   }
 }

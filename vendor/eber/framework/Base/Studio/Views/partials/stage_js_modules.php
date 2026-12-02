@@ -282,10 +282,6 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <h2 style="font-size:1.1rem; font-weight:700; color:#fff; margin-bottom:4px;">📦 Módulos JavaScript y Librerías de Producción</h2>
       <p style="font-size:0.82rem; color:var(--ts-muted);">Activa únicamente lo que tu aplicación necesita. Las librerías desactivadas no se incluirán en el paquete de producción.</p>
     </div>
-    <div style="display:flex; gap:8px; align-items:center;">
-      <button type="button" class="ts-btn ts-btn-secondary" onclick="detectJsUsage(true)">🔍 Re-escanear proyecto</button>
-      <button type="button" class="ts-btn ts-btn-success" onclick="saveJsModulesConfig()">💾 Guardar y Compilar</button>
-    </div>
   </div>
 
   <!-- Librerías en App/Rsc/Library -->
@@ -751,6 +747,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
     const badge = document.getElementById('jsModulesCountBadge');
     if (badge) badge.textContent = `${activeMods.length}/${mods.length} activos`;
+
+    const topBadge = document.getElementById('jsTopSummaryBadge');
+    if (topBadge) topBadge.textContent = `${activeMods.length}/${mods.length} activos · ${formatBytesKb(activeBytes)}`;
 
     const box = document.getElementById('jsModulesSummaryBox');
     if (box) {

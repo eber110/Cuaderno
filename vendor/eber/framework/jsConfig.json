@@ -3,24 +3,23 @@
     "aaSvgStore.js",
     "querie.js",
     "lang.js",
-    "uiFormUtils.js"
+    "uiFormUtils.js",
+    "http.js",
+    "confirmDialog.js"
   ],
   "exclude": [],
   "functions": {
     "defer": {
       "animations": [],
-      "portfolioAnimation": [],
       "toUp": [
         "color2 flex row-direction center-center shine-hover"
       ],
-      "contact": [],
       "notification": [
         "shadow border2"
       ],
       "loadImgModern": [],
       "initResponsiveVisibility": [],
       "sidebar": [],
-      "savePost": [],
       "modalMenu": [],
       "accordion": [],
       "tabs": [],
@@ -60,7 +59,11 @@
       "verticalMenu": [],
       "remoteContent": [],
       "inlineCarousel": [],
-      "backgroundMotionText": []
+      "backgroundMotionText": [],
+      "dataTable": [],
+      "combobox": [],
+      "drawer": [],
+      "commandPalette": []
     },
     "async": {}
   }

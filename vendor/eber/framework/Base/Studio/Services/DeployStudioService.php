@@ -2,6 +2,7 @@
 
 namespace Base\Studio\Services;
 
+use Base\Module\PhpCliResolver;
 use Base\Module\Session;
 use Base\ScriptComposer\FrameworkGuard;
 
@@ -98,7 +99,8 @@ class DeployStudioService
       Session::safeClose();
     }
 
-    $cmd = [PHP_BINARY, $remoteCliPath, 'remote:sync-receiver'];
+    $phpCli = PhpCliResolver::resolve($root);
+    $cmd = [$phpCli, $remoteCliPath, 'remote:sync-receiver'];
     if ($pushRemote) {
       $cmd[] = '--push';
       if (!empty($remoteStatus['is_local_http'])) {
@@ -152,7 +154,8 @@ class DeployStudioService
   public static function runDeploy(
     bool $includeConfig = false,
     bool $includeVendor = false,
-    ?string $basePath = null
+    ?string $basePath = null,
+    bool $skipBackup = false
   ): array {
     $root = self::resolveBasePath($basePath);
     if (class_exists(FrameworkGuard::class) && FrameworkGuard::isFrameworkRepo($root)) {
@@ -182,9 +185,19 @@ class DeployStudioService
       Session::safeClose();
     }
 
-    $cmd = [PHP_BINARY, $deployPkgPath, 'deploy'];
+    $backupRes = null;
+    if ($includeConfig && !$skipBackup) {
+      $nextValues = EnvConfigService::readProfile('production', $root);
+      $backupRes = ConfigBackupService::createPreDeployBackup($root, $nextValues);
+    }
+
+    $phpCli = PhpCliResolver::resolve($root);
+    $cmd = [$phpCli, $deployPkgPath, 'deploy'];
     if ($includeConfig) {
       $cmd[] = '--config';
+      if ($skipBackup || ($backupRes !== null)) {
+        $cmd[] = '--no-config-backup';
+      }
     }
     if ($includeVendor) {
       $cmd[] = '--all';
@@ -197,13 +210,20 @@ class DeployStudioService
     $cleanOutput = trim(self::stripAnsi($exec['output']));
     $ok = ($exec['code'] === 0);
 
-    return [
+    $result = [
       'success' => $ok,
       'message' => $ok
         ? 'Despliegue hacia producción completado con éxito.'
         : 'Falló el despliegue hacia producción (código ' . $exec['code'] . ').',
       'output'  => $cleanOutput,
     ];
+
+    if ($includeConfig) {
+      $result['backup'] = $backupRes;
+      $result['backups'] = ConfigBackupService::listBackups($root)['backups'];
+    }
+
+    return $result;
   }
 
   /**
@@ -214,6 +234,10 @@ class DeployStudioService
    */
   private static function runProcess(array $cmd, string $cwd, string $stdinData): array
   {
+    if (function_exists('set_time_limit')) {
+      @set_time_limit(0);
+    }
+
     $proc = @proc_open(
       $cmd,
       [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -222,7 +246,12 @@ class DeployStudioService
     );
 
     if (!is_resource($proc)) {
-      return ['code' => 1, 'output' => 'No se pudo iniciar el subproceso CLI.'];
+      $attempted = (string)($cmd[0] ?? 'php');
+      return [
+        'code'   => 1,
+        'output' => "No se pudo iniciar el subproceso CLI (binario intentado: {$attempted}). "
+          . "Si tu entorno usa una ruta personalizada de PHP, define PHP_CLI_BINARY en .env.",
+      ];
     }
 
     fwrite($pipes[0], $stdinData);

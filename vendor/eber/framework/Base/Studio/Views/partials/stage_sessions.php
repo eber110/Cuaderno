@@ -11,9 +11,6 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <h2 style="font-size:1.1rem; font-weight:700; color:#fff; margin-bottom:4px;">🔐 Consultor de Sesiones y Revocación de Tokens</h2>
       <p style="font-size:0.8rem; color:var(--ts-muted);">Modo estricto activo: al desactivar o borrar un token, la sesión PHP y la cookie <code>auth_token</code> quedan invalidadas inmediatamente en la próxima petición.</p>
     </div>
-    <div style="display:flex; align-items:center; gap:8px;">
-      <button type="button" class="ts-btn ts-btn-secondary" onclick="searchUserSessions()">🔄 Refrescar lista</button>
-    </div>
   </div>
 
   <div id="sessEmptyState" style="background:var(--ts-surface); border:1px solid var(--ts-border); border-radius:12px; padding:32px 24px; text-align:center; color:var(--ts-muted);">
@@ -90,15 +87,21 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       return m ? m.content : '';
     }
 
-    window.setSessionsTarget = function (target) {
-      sessState.target = target === 'remote' ? 'remote' : 'local';
+    window.setSessionsTarget = function (target, opts = {}) {
+      const nextTarget = target === 'remote' ? 'remote' : 'local';
+      if (!opts.fromTopbar && typeof window.setStudioEnvMode === 'function' && typeof window.getStudioEnvMode === 'function') {
+        const mappedEnv = nextTarget === 'remote' ? 'production' : 'local';
+        if (window.getStudioEnvMode() !== mappedEnv) {
+          window.setStudioEnvMode(mappedEnv, { fromSessions: true, skipNetwork: !!opts.skipNetwork });
+          return;
+        }
+      }
+      sessState.target = nextTarget;
       sessState.selectedUserId = null;
 
-      const btnLocal = document.getElementById('btnSessTargetLocal');
-      const btnRemote = document.getElementById('btnSessTargetRemote');
+      const driverEl = document.getElementById('sessDriverBadge');
       const opsBox = document.getElementById('sessRemoteOpsBox');
-      if (btnLocal) btnLocal.className = 'ts-btn ' + (sessState.target === 'local' ? 'ts-btn-primary' : 'ts-btn-secondary');
-      if (btnRemote) btnRemote.className = 'ts-btn ' + (sessState.target === 'remote' ? 'ts-btn-primary' : 'ts-btn-secondary');
+      if (driverEl) driverEl.textContent = sessState.target === 'remote' ? 'Producción' : 'Local';
       if (opsBox) opsBox.style.display = 'none';
 
       const detailBox = document.getElementById('sessUserDetailBox');
@@ -106,7 +109,12 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (detailBox) detailBox.style.display = 'none';
       if (emptyBox) emptyBox.style.display = 'block';
 
-      window.searchUserSessions();
+      if (opts.skipNetwork) {
+        sessState.loadedOnce = false;
+      } else {
+        sessState.loadedOnce = true;
+        window.searchUserSessions();
+      }
     };
 
     window.initSessionsViewIfNeeded = function () {

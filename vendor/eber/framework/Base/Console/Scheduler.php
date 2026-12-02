@@ -278,7 +278,7 @@ class Scheduler
       throw new \RuntimeException("No se encontró FrameCli.php para ejecutar '{$command}'.");
     }
 
-    $phpBinary = PHP_BINARY ?: 'php';
+    $phpBinary = \Base\Module\PhpCliResolver::resolve();
     $cmdParts = array_merge(
       [escapeshellarg($phpBinary), escapeshellarg($cliScript), escapeshellarg($command)],
       array_map('escapeshellarg', $args)

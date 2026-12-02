@@ -118,6 +118,11 @@ class StudioKernel
       \Core\Route::post('/_frame/studio/config-generate-key', [$cfgCtrl, 'generateKey']);
       \Core\Route::post('/_frame/studio/config-test-db', [$cfgCtrl, 'testDatabase']);
       \Core\Route::post('/_frame/studio/config-compile', [$cfgCtrl, 'compileProduction']);
+      \Core\Route::post('/_frame/studio/config-pull-remote', [$cfgCtrl, 'pullRemote']);
+      \Core\Route::get('/_frame/studio/config-backups', [$cfgCtrl, 'listBackups']);
+      \Core\Route::post('/_frame/studio/config-backups/load', [$cfgCtrl, 'loadBackup']);
+      \Core\Route::post('/_frame/studio/config-backups/rollback', [$cfgCtrl, 'rollbackBackup']);
+      \Core\Route::post('/_frame/studio/config-backups/delete', [$cfgCtrl, 'deleteBackup']);
     }
 
     $logsCtrl = \Base\Studio\Controllers\LogsController::class;

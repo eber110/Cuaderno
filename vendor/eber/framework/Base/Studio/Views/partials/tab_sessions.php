@@ -12,11 +12,6 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <span id="sessDriverBadge" style="font-size:0.72rem; color:var(--ts-primary);">Local</span>
     </div>
 
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:10px;">
-      <button type="button" class="ts-btn ts-btn-primary" id="btnSessTargetLocal" onclick="setSessionsTarget('local')" style="justify-content:center; padding:7px;">💻 Local</button>
-      <button type="button" class="ts-btn ts-btn-secondary" id="btnSessTargetRemote" onclick="setSessionsTarget('remote')" style="justify-content:center; padding:7px;">🌐 Producción</button>
-    </div>
-
     <div id="sessRemoteHintBox" style="display:none; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.35); border-radius:8px; padding:8px 10px; font-size:0.74rem; color:#fcd34d; margin-bottom:10px; line-height:1.45;">
       <div id="sessRemoteHintMsg">Configura DEPLOY_URL, DEPLOY_TOKEN y SEED para consultar producción.</div>
       <button type="button" class="ts-btn ts-btn-secondary" style="margin-top:6px; padding:4px 8px; font-size:0.72rem;" onclick="switchTab('config')">⚙️ Ir a Config</button>

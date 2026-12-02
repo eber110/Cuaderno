@@ -143,7 +143,8 @@ class DeployPackage
       $allowInsecureHttp = in_array('--allow-insecure-http', $args, true);
       $includeConfig = in_array('--config', $args, true);
       $rotateKey = in_array('--rotate-key', $args, true);
-      $this->runDeploy($includeVendor, $allowInsecureSsl, $includeConfig, $rotateKey, $allowInsecureHttp);
+      $skipConfigBackup = in_array('--no-config-backup', $args, true);
+      $this->runDeploy($includeVendor, $allowInsecureSsl, $includeConfig, $rotateKey, $allowInsecureHttp, $skipConfigBackup);
     } elseif ($action === 'package' || $action === 'init') {
       $this->runPackage();
     } else {
@@ -189,6 +190,8 @@ class DeployPackage
     bool $includeCompiledConfig = false
   ): array {
     $excludes = [
+      'backups',
+      'dist',
       'App/Public/Uploads',
       'App/Public/Css',
       'App/Public/Js',
@@ -379,7 +382,8 @@ class DeployPackage
     bool $allowInsecureSsl = false,
     bool $includeConfig = false,
     bool $rotateKey = false,
-    bool $allowInsecureHttp = false
+    bool $allowInsecureHttp = false,
+    bool $skipConfigBackup = false
   ): void {
     echo "\n======================================================\n";
     echo "🚀 FRAME — DESPLIEGUE RÁPIDO DE CÓDIGO\n";
@@ -447,6 +451,15 @@ class DeployPackage
     // 3. Recompilar configuración y Vault si se solicitó --config o --rotate-key,
     //    o sincronizar jsConfig y librerías en compiled.config.php si ya existe.
     $includeCompiledConfig = false;
+    if ($includeConfig && !$skipConfigBackup && class_exists(\Base\Studio\Services\ConfigBackupService::class)) {
+      echo "🕒 Respaldando configuración previa en backups/config/ (30 días, solo local)...\n";
+      $backupRes = \Base\Studio\Services\ConfigBackupService::createPreDeployBackup($this->basePath);
+      if (!empty($backupRes['created']) && !empty($backupRes['backup']['id'])) {
+        echo "   ✓ Backup local creado: " . $backupRes['backup']['id'] . "\n";
+      } elseif (!empty($backupRes['skipped'])) {
+        echo "   ✓ " . ($backupRes['message'] ?? 'Sin cambios respecto al último backup.') . "\n";
+      }
+    }
     if ($includeConfig && class_exists(\Base\Studio\Services\ConfigCompilerService::class)) {
       echo "🔐 Recompilando configuración de producción y Vault AEAD...\n";
       $compileRes = \Base\Studio\Services\ConfigCompilerService::compile($this->basePath, null, $rotateKey);
@@ -526,7 +539,7 @@ class DeployPackage
       : $this->frameworkPath . '/Base/ScriptComposer/MinJsCss.php';
 
     if (file_exists($minScript)) {
-      @passthru(PHP_BINARY . ' ' . escapeshellarg($minScript));
+      @passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($minScript));
       return;
     }
 
@@ -1044,9 +1057,19 @@ if (!defined('ROOT_PATH')) {
   define('ROOT_PATH', str_replace('\\', '/', __DIR__));
 }
 
+$compiledCfgLoaded = null;
+$vaultSecretsLoaded = null;
+$vaultCipherLoaded = '';
+$vaultKeyFingerprint = '';
+$configSourceMode = 'none';
+
 $compiledCfgFile = __DIR__ . '/App/Config/compiled.config.php';
 if (is_file($compiledCfgFile)) {
   $compiledCfg = @require $compiledCfgFile;
+  if (is_array($compiledCfg)) {
+    $compiledCfgLoaded = $compiledCfg;
+    $configSourceMode = 'compiled_only';
+  }
   if (is_array($compiledCfg) && is_array($compiledCfg['env'] ?? null)) {
     $cEnv = $compiledCfg['env'];
     if (!empty($cEnv['EXTRA_LOG_PATHS'])) {
@@ -1077,6 +1100,9 @@ if (is_file($vaultFile)) {
     $masterKeyHex = is_array($keyData) ? (string)($keyData['key'] ?? '') : (is_string($keyData) ? $keyData : '');
   }
   $masterKeyHex = strtolower(trim($masterKeyHex));
+  if ($masterKeyHex !== '') {
+    $vaultKeyFingerprint = substr(hash('sha256', $masterKeyHex), 0, 12);
+  }
   if (is_array($vaultEnvelope) && preg_match('/^[a-f0-9]{64}$/', $masterKeyHex)) {
     $keyBin = @hex2bin($masterKeyHex);
     $cipher = (string)($vaultEnvelope['cipher'] ?? '');
@@ -1097,6 +1123,9 @@ if (is_file($vaultFile)) {
     if (is_string($plain) && $plain !== '') {
       $vaultSecrets = json_decode($plain, true);
       if (is_array($vaultSecrets)) {
+        $vaultSecretsLoaded = $vaultSecrets;
+        $vaultCipherLoaded = $cipher;
+        $configSourceMode = 'vault';
         if (!empty($vaultSecrets['DEPLOY_TOKEN'])) {
           $expectedToken = (string)$vaultSecrets['DEPLOY_TOKEN'];
         }
@@ -1918,7 +1947,15 @@ if ($remoteAction !== '') {
     $sessionsTableExists,
     $removePhpSessionFilesDeploy,
     $auditSessionAction,
-    $removeDirRecursive
+    $removeDirRecursive,
+    $compiledCfgFile,
+    $vaultFile,
+    $envFile,
+    $compiledCfgLoaded,
+    $vaultSecretsLoaded,
+    $vaultCipherLoaded,
+    $vaultKeyFingerprint,
+    $configSourceMode
   ): void {
     switch ($remoteAction) {
       case 'health':
@@ -3246,6 +3283,65 @@ if ($remoteAction !== '') {
         ]);
         return;
 
+      case 'config_pull':
+        $remoteValues = [];
+        $activeSource = $configSourceMode;
+        if (is_array($compiledCfgLoaded)) {
+          if (is_array($compiledCfgLoaded['env'] ?? null)) {
+            $remoteValues = array_merge($remoteValues, $compiledCfgLoaded['env']);
+          }
+          if (is_array($compiledCfgLoaded['constants'] ?? null)) {
+            $remoteValues = array_merge($remoteValues, $compiledCfgLoaded['constants']);
+          }
+        }
+        if (is_array($vaultSecretsLoaded)) {
+          $remoteValues = array_merge($remoteValues, $vaultSecretsLoaded);
+        }
+        if (empty($remoteValues) && is_file($envFile)) {
+          $activeSource = 'env';
+          $rawEnvLines = @file($envFile, FILE_IGNORE_NEW_LINES) ?: [];
+          foreach ($rawEnvLines as $rawLine) {
+            $trimmedLine = trim((string)$rawLine);
+            if ($trimmedLine === '' || str_starts_with($trimmedLine, '#')) {
+              continue;
+            }
+            $eqPos = strpos($trimmedLine, '=');
+            if ($eqPos === false) {
+              continue;
+            }
+            $kEnv = trim(substr($trimmedLine, 0, $eqPos));
+            if ($kEnv === '' || !preg_match('/^[A-Z0-9_]+$/i', $kEnv)) {
+              continue;
+            }
+            $vEnv = trim(substr($trimmedLine, $eqPos + 1));
+            if (strlen($vEnv) >= 2) {
+              $q1 = $vEnv[0];
+              $q2 = $vEnv[strlen($vEnv) - 1];
+              if (($q1 === '"' && $q2 === '"') || ($q1 === "'" && $q2 === "'")) {
+                $vEnv = substr($vEnv, 1, -1);
+                if ($q1 === '"') {
+                  $vEnv = str_replace(['\\"', '\\\\'], ['"', '\\'], $vEnv);
+                }
+              }
+            }
+            $remoteValues[$kEnv] = $vEnv;
+          }
+        }
+
+        echo json_encode([
+          'success'         => true,
+          'source'          => $activeSource,
+          'generated_at'    => is_array($compiledCfgLoaded) ? ($compiledCfgLoaded['generated_at'] ?? null) : null,
+          'cipher'          => $vaultCipherLoaded !== '' ? $vaultCipherLoaded : null,
+          'key_fingerprint' => $vaultKeyFingerprint,
+          'compiled_exists' => is_file($compiledCfgFile),
+          'vault_exists'    => is_file($vaultFile),
+          'compiled_sha256' => is_file($compiledCfgFile) ? (string)@hash_file('sha256', $compiledCfgFile) : '',
+          'vault_sha256'    => is_file($vaultFile) ? (string)@hash_file('sha256', $vaultFile) : '',
+          'values'          => $remoteValues,
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return;
+
       case 'receiver_update':
         $contentB64 = (string)($payload['content_b64'] ?? '');
         $expectedSha = strtolower(trim((string)($payload['content_sha256'] ?? '')));
@@ -3532,7 +3628,7 @@ for ($i = 0; $i < $zip->numFiles; $i++) {
     $allowedFiles[] = $name;
     continue;
   }
-  if (preg_match('#^(Database/|Uploads/|App/Public/Uploads/|App/DatabaseComponent/.*\.mmdb$|App/Safety/|App/Config/\.studio\..*\.local\.json$|Logs/|Cache/|Docs/|tests/|Base/Studio/|Base/ScriptComposer/|vendor/eber/framework/(Docs|tests|Base/Studio|Base/ScriptComposer)/|\.git/|\.env(\.|$)|deploy\.php$|Base/Views/themeStudio\.php$|Base/Control/ThemeStudioControl\.php$|vendor/eber/framework/Base/Views/themeStudio\.php$|vendor/eber/framework/Base/Control/ThemeStudioControl\.php$)#i', $name)) {
+  if (preg_match('#^(backups/|dist/|Database/|Uploads/|App/Public/Uploads/|App/DatabaseComponent/.*\.mmdb$|App/Safety/|App/Config/\.studio\..*\.local\.json$|Logs/|Cache/|Docs/|tests/|Base/Studio/|Base/ScriptComposer/|vendor/eber/framework/(Docs|tests|Base/Studio|Base/ScriptComposer)/|\.git/|\.env(\.|$)|deploy\.php$|Base/Views/themeStudio\.php$|Base/Control/ThemeStudioControl\.php$|vendor/eber/framework/Base/Views/themeStudio\.php$|vendor/eber/framework/Base/Control/ThemeStudioControl\.php$)#i', $name)) {
     continue;
   }
 
