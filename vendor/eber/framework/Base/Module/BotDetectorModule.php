@@ -129,8 +129,15 @@ class BotDetectorModule
         $host = strtolower($parsed['host']);
 
         // Descartar localhost / IPs privadas
-        if (in_array($host, ['localhost', '127.0.0.1', '::1'], true) ||
-            filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false && filter_var($host, FILTER_VALIDATE_IP) !== false) {
+        $ipCandidate = trim($host, '[]');
+        $isLocalHost = ($ipCandidate === 'localhost') || (
+            filter_var($ipCandidate, FILTER_VALIDATE_IP) !== false && (
+                method_exists(SecurityModule::class, 'isLocalIp')
+                    ? SecurityModule::isLocalIp($ipCandidate)
+                    : !\Base\Module\Security\SafeHttpClient::isPublicIp($ipCandidate)
+            )
+        );
+        if ($isLocalHost) {
             return '';
         }
 

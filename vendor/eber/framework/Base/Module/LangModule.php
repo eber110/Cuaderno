@@ -691,7 +691,10 @@ class LangModule
         : (filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: '');
     }
 
-    if ($ip === '' || self::isLocalIp($ip)) {
+    $isLocal = method_exists(SecurityModule::class, 'isLocalIp')
+      ? SecurityModule::isLocalIp($ip)
+      : !\Base\Module\Security\SafeHttpClient::isPublicIp($ip);
+    if ($ip === '' || $isLocal) {
       return null;
     }
 
@@ -943,21 +946,6 @@ class LangModule
   public static function isValidGroupSyntax(string $group): bool
   {
     return (bool)preg_match('/^[a-zA-Z0-9_-]+$/', $group);
-  }
-
-  /**
-   * Verifica si una IP es local o privada (entorno de desarrollo).
-   */
-  private static function isLocalIp(string $ip): bool
-  {
-    if (in_array($ip, ['127.0.0.1', '::1', '0.0.0.0', 'localhost'], true)) {
-      return true;
-    }
-    return filter_var(
-      $ip,
-      FILTER_VALIDATE_IP,
-      FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-    ) === false;
   }
 
   /**

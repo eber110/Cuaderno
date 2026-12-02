@@ -330,7 +330,7 @@ class AnalyticsModule
             return $stmt->execute([
                 ':event_type'   => $eventType,
                 ':entity_id'    => $entityId,
-                ':ip_address'   => $data['ip_address'] ?? ($_SERVER['REMOTE_ADDR'] ?? ''),
+                ':ip_address'   => $data['ip_address'] ?? SecurityModule::resolveClientIp(),
                 ':country_code' => $data['country_code'] ?? 'N/A',
                 ':country_name' => $data['country_name'] ?? 'Desconocido',
                 ':city_name'    => $data['city_name'] ?? 'Desconocido',

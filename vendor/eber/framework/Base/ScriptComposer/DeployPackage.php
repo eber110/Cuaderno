@@ -123,13 +123,14 @@ class DeployPackage
     if ($action === 'deploy') {
       $includeVendor = in_array('--all', $args, true);
       $allowInsecureSsl = in_array('--allow-insecure-ssl', $args, true);
+      $allowInsecureHttp = in_array('--allow-insecure-http', $args, true);
       $includeConfig = in_array('--config', $args, true);
       $rotateKey = in_array('--rotate-key', $args, true);
-      $this->runDeploy($includeVendor, $allowInsecureSsl, $includeConfig, $rotateKey);
+      $this->runDeploy($includeVendor, $allowInsecureSsl, $includeConfig, $rotateKey, $allowInsecureHttp);
     } elseif ($action === 'package' || $action === 'init') {
       $this->runPackage();
     } else {
-      echo "Comando no reconocido. Uso: frame package | frame deploy [--all] [--config] [--rotate-key] [--allow-insecure-ssl]\n";
+      echo "Comando no reconocido. Uso: frame package | frame deploy [--all] [--config] [--rotate-key] [--allow-insecure-ssl] [--allow-insecure-http]\n";
       exit(1);
     }
   }
@@ -360,7 +361,8 @@ class DeployPackage
     bool $includeVendor = false,
     bool $allowInsecureSsl = false,
     bool $includeConfig = false,
-    bool $rotateKey = false
+    bool $rotateKey = false,
+    bool $allowInsecureHttp = false
   ): void {
     echo "\n======================================================\n";
     echo "🚀 FRAME — DESPLIEGUE RÁPIDO DE CÓDIGO\n";
@@ -373,11 +375,17 @@ class DeployPackage
     // 1. Leer configuración desde .env local o deploy.json
     $config = $this->loadDeployConfig();
 
-    if (empty($config['url']) || empty($config['token'])) {
-      echo "❌ Error: Configuración de despliegue no encontrada.\n";
+    if (empty($config['url']) || empty($config['token']) || empty($config['seed'])) {
+      echo "❌ Error: Configuración de despliegue incompleta.\n";
       echo "   Debes definir en tu archivo .env local:\n";
       echo "   DEPLOY_URL=https://tudominio.com/deploy.php\n";
-      echo "   DEPLOY_TOKEN=tu_token_secreto\n\n";
+      echo "   DEPLOY_TOKEN=tu_token_secreto\n";
+      echo "   SEED=tu_semilla_secreta\n\n";
+      exit(1);
+    }
+
+    if (strlen($config['token']) < 16 || strlen($config['seed']) < 16) {
+      echo "❌ Error: DEPLOY_TOKEN o SEED no cumplen la longitud mínima segura (16+ caracteres).\n\n";
       exit(1);
     }
 
@@ -386,6 +394,23 @@ class DeployPackage
       $deployUrl = rtrim($deployUrl, '/') . '/deploy.php';
     }
     $deployToken = $config['token'];
+    $deploySeed = $config['seed'];
+    $httpOptIn = $allowInsecureHttp || !empty($config['allow_insecure_http']);
+
+    $lowerUrl = strtolower($deployUrl);
+    if (str_starts_with($lowerUrl, 'http://')) {
+      $host = strtolower((string)(parse_url($deployUrl, PHP_URL_HOST) ?? ''));
+      $isLocalHost = in_array($host, ['127.0.0.1', 'localhost', '::1', '[::1]'], true);
+      $isDevEnv = in_array(strtolower(trim((string)(getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? '')))), ['dev', 'development', 'local', 'testing', 'test'], true);
+      if (!$httpOptIn || (!$isLocalHost && !$isDevEnv)) {
+        echo "❌ Bloqueado por seguridad: el despliegue requiere HTTPS obligatorio ({$deployUrl}).\n";
+        echo "   Usa https:// en DEPLOY_URL (o --allow-insecure-http / DEPLOY_ALLOW_INSECURE_HTTP=true únicamente en localhost/dev).\n\n";
+        exit(1);
+      }
+    } elseif (!str_starts_with($lowerUrl, 'https://')) {
+      echo "❌ Error: DEPLOY_URL inválida ('{$deployUrl}'). Debe comenzar con https://.\n\n";
+      exit(1);
+    }
 
     echo "🎯 Servidor destino: {$deployUrl}\n";
     echo "📦 Modo:            " . ($includeVendor ? "Completo (Código + vendor/)" : "Ligero (Solo código compilado App/)") . ($includeConfig ? " + Config/Vault" : "") . ($rotateKey ? " + Rotación Master Key" : "") . "\n\n";
@@ -456,7 +481,7 @@ class DeployPackage
     echo "\n⏳ Transfiriendo y actualizando servidor...\n";
 
     // 5. Enviar vía cURL por HTTP POST
-    $response = $this->sendPackage($deployUrl, $deployToken, $tempZip, $allowInsecureSsl, $rotateKey);
+    $response = $this->sendPackage($deployUrl, $deployToken, $tempZip, $allowInsecureSsl, $rotateKey, $deploySeed, $httpOptIn);
     @unlink($tempZip);
 
     if ($response['success']) {
@@ -730,24 +755,47 @@ class DeployPackage
   }
 
   /**
-   * Carga la configuración de despliegue desde .env o deploy.json.
+   * Carga la configuración de despliegue desde .env, perfil de producción local o deploy.json.
    */
   private function loadDeployConfig(): array
   {
-    $config = ['url' => '', 'token' => ''];
+    $config = [
+      'url' => '',
+      'token' => '',
+      'seed' => '',
+      'allow_insecure_http' => false,
+    ];
 
     // 1. Probar con .env
     $envFile = $this->basePath . '/.env';
     if (file_exists($envFile)) {
-      $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+      $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
       foreach ($lines as $line) {
         $line = trim($line);
         if (str_starts_with($line, '#')) continue;
         if (str_starts_with($line, 'DEPLOY_URL=')) {
           $config['url'] = trim(substr($line, 11), " \"'");
-        }
-        if (str_starts_with($line, 'DEPLOY_TOKEN=')) {
+        } elseif (str_starts_with($line, 'DEPLOY_TOKEN=')) {
           $config['token'] = trim(substr($line, 13), " \"'");
+        } elseif (str_starts_with($line, 'SEED=')) {
+          $config['seed'] = trim(substr($line, 5), " \"'");
+        } elseif (str_starts_with($line, 'DEPLOY_ALLOW_INSECURE_HTTP=')) {
+          $val = strtolower(trim(substr($line, 27), " \"'"));
+          $config['allow_insecure_http'] = in_array($val, ['true', '1', 'on', 'yes'], true);
+        }
+      }
+    }
+
+    // 1.5 Probar con perfil de producción local si faltan credenciales
+    $prodDraft = $this->basePath . '/App/Config/.studio.production.local.json';
+    if (is_file($prodDraft)) {
+      $draft = json_decode((string)@file_get_contents($prodDraft), true);
+      if (is_array($draft)) {
+        if ($config['token'] === '' && !empty($draft['DEPLOY_TOKEN'])) {
+          $config['token'] = trim((string)$draft['DEPLOY_TOKEN']);
+        }
+        if ($config['seed'] === '' && !empty($draft['SEED'])) {
+          $config['seed'] = trim((string)$draft['SEED']);
         }
       }
     }
@@ -760,20 +808,60 @@ class DeployPackage
       if (!empty($data['token'])) $config['token'] = $data['token'];
     }
 
+    $envFlag = getenv('DEPLOY_ALLOW_INSECURE_HTTP');
+    if ($envFlag !== false && in_array(strtolower(trim((string)$envFlag)), ['true', '1', 'on', 'yes'], true)) {
+      $config['allow_insecure_http'] = true;
+    }
+
     return $config;
   }
 
   /**
-   * Envía el paquete ZIP al servidor mediante cURL con validación TLS estricta por defecto.
+   * Envía el paquete ZIP al servidor mediante cURL con HTTPS obligatorio y validación TLS estricta por defecto.
    */
-  private function sendPackage(string $url, string $token, string $zipPath, bool $allowInsecureSsl = false, bool $rotateKey = false): array
-  {
+  private function sendPackage(
+    string $url,
+    string $token,
+    string $zipPath,
+    bool $allowInsecureSsl = false,
+    bool $rotateKey = false,
+    string $seed = '',
+    bool $allowInsecureHttp = false
+  ): array {
     if (!str_ends_with(strtolower($url), '.php')) {
       $url = rtrim($url, '/') . '/deploy.php';
     }
 
-    if (str_starts_with(strtolower($url), 'http://')) {
-      echo "⚠️  ADVERTENCIA: Estás enviando un paquete y DEPLOY_TOKEN por HTTP sin cifrado ({$url}). Usa HTTPS en producción.\n";
+    $lowerUrl = strtolower($url);
+    $envAllowHttp = getenv('DEPLOY_ALLOW_INSECURE_HTTP');
+    $httpOptIn = $allowInsecureHttp || ($envAllowHttp !== false && in_array(strtolower(trim((string)$envAllowHttp)), ['true', '1', 'on', 'yes'], true));
+
+    if (str_starts_with($lowerUrl, 'http://')) {
+      $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
+      $isLocalHost = in_array($host, ['127.0.0.1', 'localhost', '::1', '[::1]'], true);
+      $isDevEnv = in_array(strtolower(trim((string)(getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? '')))), ['dev', 'development', 'local', 'testing', 'test'], true);
+      if (!$httpOptIn || (!$isLocalHost && !$isDevEnv)) {
+        return [
+          'success' => false,
+          'error' => 'HTTPS obligatorio para despliegue remoto. Usa https:// en DEPLOY_URL (o --allow-insecure-http / DEPLOY_ALLOW_INSECURE_HTTP=true únicamente en localhost/dev).'
+        ];
+      }
+      echo "⚠️  ADVERTENCIA: Estás enviando un paquete y credenciales por HTTP sin cifrado ({$url}) en modo opt-in local/dev.\n";
+    } elseif (!str_starts_with($lowerUrl, 'https://')) {
+      return [
+        'success' => false,
+        'error' => 'DEPLOY_URL inválida: debe comenzar con https://.'
+      ];
+    }
+
+    if ($seed === '') {
+      $seed = (string)($this->loadDeployConfig()['seed'] ?? '');
+    }
+    if ($seed === '' || strlen($seed) < 16) {
+      return [
+        'success' => false,
+        'error' => 'SEED inválida o ausente: es obligatoria para firmar el paquete ZIP con HMAC-SHA256.'
+      ];
     }
 
     $postData = [
@@ -783,9 +871,13 @@ class DeployPackage
 
     $timestamp = (string)time();
     $zipSha256 = (string)(@hash_file('sha256', $zipPath) ?: '');
-    $hmacSignature = $zipSha256 !== ''
-      ? hash_hmac('sha256', $timestamp . '|' . $zipSha256, $token)
-      : '';
+    if ($zipSha256 === '') {
+      return [
+        'success' => false,
+        'error' => 'No se pudo calcular el hash SHA-256 del paquete ZIP.'
+      ];
+    }
+    $hmacSignature = hash_hmac('sha256', $timestamp . '|' . $zipSha256, $token . '|' . $seed);
 
     // Detectar CA bundle de certificados (Composer / Mozilla) para Windows
     $caBundle = null;
@@ -803,7 +895,7 @@ class DeployPackage
       echo "⚠️  ADVERTENCIA DE SEGURIDAD: --allow-insecure-ssl activo. Validación de certificado TLS deshabilitada bajo responsabilidad del operador.\n";
     }
 
-    $response = $this->executeCurl($url, $token, $postData, $verifySsl, $caBundle, $timestamp, $zipSha256, $hmacSignature, $rotateKey);
+    $response = $this->executeCurl($url, $token, $postData, $verifySsl, $caBundle, $timestamp, $zipSha256, $hmacSignature, $rotateKey, $httpOptIn);
 
     if (!$response['success'] && $verifySsl && isset($response['error']) && str_contains(strtolower($response['error']), 'certificate')) {
       $response['error'] .= "\n   💡 Sugerencia: Configura 'curl.cainfo' en php.ini o instala composer/ca-bundle. "

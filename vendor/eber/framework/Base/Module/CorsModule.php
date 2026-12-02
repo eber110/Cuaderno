@@ -20,13 +20,13 @@ class CorsModule
   {
     $config = self::loadConfig();
 
-    if (empty($config) || !($config['enabled'] ?? true)) {
+    if (empty($config) || !($config['enabled'] ?? false)) {
       return;
     }
 
     // Obtener la URI de la solicitud actual
     $requestUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
-    $requestUri = trim($requestUri, '/');
+    $requestUri = trim((string)$requestUri, '/');
     if ($requestUri === '') {
       $requestUri = '/';
     }
@@ -34,31 +34,60 @@ class CorsModule
     // Buscar el primer patrón que coincida con la solicitud
     $activeConfig = null;
     $paths = $config['paths'] ?? [];
-    
+
     foreach ($paths as $pattern => $settings) {
-      if (self::matchesPattern($pattern, $requestUri)) {
+      if (self::matchesPattern((string)$pattern, $requestUri)) {
         $activeConfig = $settings;
         break;
       }
     }
 
     // Si no coincide con ningún patrón, no aplicamos cabeceras
-    if ($activeConfig === null) {
+    if (!is_array($activeConfig)) {
       return;
     }
 
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    $allowedOrigins = $activeConfig['allowed_origins'] ?? ['*'];
+    self::apply(
+      (array)($activeConfig['allowed_origins'] ?? []),
+      (array)($activeConfig['allowed_methods'] ?? ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']),
+      (array)($activeConfig['allowed_headers'] ?? ['Content-Type', 'Authorization', 'X-Requested-With']),
+      (bool)($activeConfig['supports_credentials'] ?? false),
+      (array)($activeConfig['exposed_headers'] ?? []),
+      (int)($activeConfig['max_age'] ?? 0)
+    );
+  }
 
-    // Validar origen
-    $selectedOrigin = '*';
-    if (in_array('*', $allowedOrigins)) {
+  /**
+   * Aplica cabeceras CORS y maneja preflight OPTIONS para una política explícita.
+   *
+   * @param array $allowedOrigins Orígenes permitidos (o ['*']).
+   * @param array $allowedMethods Métodos HTTP permitidos.
+   * @param array $allowedHeaders Cabeceras HTTP permitidas.
+   * @param bool $supportsCredentials Si permite credenciales (requiere origen explícito distinto de '*').
+   * @param array $exposedHeaders Cabeceras expuestas al cliente.
+   * @param int $maxAge Tiempo de caché del preflight en segundos.
+   * @return void
+   */
+  public static function apply(
+    array $allowedOrigins,
+    array $allowedMethods = ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    array $allowedHeaders = ['Content-Type', 'Authorization', 'X-Requested-With'],
+    bool $supportsCredentials = false,
+    array $exposedHeaders = [],
+    int $maxAge = 0
+  ): void {
+    $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+
+    // Validar origen de forma estricta (fail-closed si no hay coincidencias)
+    $selectedOrigin = null;
+    if (in_array('*', $allowedOrigins, true)) {
       $selectedOrigin = '*';
-    } elseif (in_array($origin, $allowedOrigins)) {
+    } elseif ($origin !== '' && in_array($origin, $allowedOrigins, true)) {
       $selectedOrigin = $origin;
     } else {
-      // Si el origen no está permitido y es una preflight, denegar
-      if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+      if ($method === 'OPTIONS') {
+        Session::safeClose();
         http_response_code(403);
         exit;
       }
@@ -67,27 +96,28 @@ class CorsModule
 
     // Cabeceras básicas de CORS
     header('Access-Control-Allow-Origin: ' . $selectedOrigin);
+    if ($selectedOrigin !== '*') {
+      header('Vary: Origin', false);
+    }
 
-    if ($selectedOrigin !== '*' && ($activeConfig['supports_credentials'] ?? false)) {
+    if ($selectedOrigin !== '*' && $supportsCredentials) {
       header('Access-Control-Allow-Credentials: true');
     }
 
-    if (!empty($activeConfig['exposed_headers'] ?? [])) {
-      header('Access-Control-Expose-Headers: ' . implode(', ', $activeConfig['exposed_headers']));
+    if (!empty($exposedHeaders)) {
+      header('Access-Control-Expose-Headers: ' . implode(', ', $exposedHeaders));
     }
 
     // Si es una petición OPTIONS (preflight)
-    if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-      $allowedMethods = $activeConfig['allowed_methods'] ?? ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'];
-      $allowedHeaders = $activeConfig['allowed_headers'] ?? ['Content-Type', 'Authorization', 'X-Requested-With'];
-      
+    if ($method === 'OPTIONS') {
       header('Access-Control-Allow-Methods: ' . implode(', ', $allowedMethods));
       header('Access-Control-Allow-Headers: ' . implode(', ', $allowedHeaders));
-      
-      if (isset($activeConfig['max_age']) && $activeConfig['max_age'] > 0) {
-        header('Access-Control-Max-Age: ' . (int)$activeConfig['max_age']);
+
+      if ($maxAge > 0) {
+        header('Access-Control-Max-Age: ' . $maxAge);
       }
-      
+
+      Session::safeClose();
       http_response_code(204);
       exit;
     }
@@ -147,19 +177,10 @@ class CorsModule
       }
     }
 
-    // Configuración predeterminada de fallback
+    // Configuración predeterminada de fallback (fail-closed)
     return [
-      'enabled' => true,
-      'paths' => [
-        '*' => [
-          'allowed_origins' => ['*'],
-          'allowed_methods' => ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-          'allowed_headers' => ['Content-Type', 'Authorization', 'X-Requested-With'],
-          'exposed_headers' => [],
-          'supports_credentials' => false,
-          'max_age' => 86400,
-        ]
-      ]
+      'enabled' => false,
+      'paths' => []
     ];
   }
 }

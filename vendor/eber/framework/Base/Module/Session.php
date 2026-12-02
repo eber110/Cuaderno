@@ -33,6 +33,13 @@ class Session
   private static bool $safeHandlerRegistered = false;
 
   /**
+   * Caché por petición para valores de formulario antiguos (old input).
+   *
+   * @var array<string, mixed>|null
+   */
+  private static ?array $requestOldInput = null;
+
+  /**
    * Inicia la sesión con configuración de seguridad mejorada.
    */
   public static function start(): void
@@ -68,10 +75,14 @@ class Session
     $useSafeHandler = !defined('SESSION_SAFE_HANDLER') || SESSION_SAFE_HANDLER === true;
     $saveHandler = strtolower((string)ini_get('session.save_handler'));
     if ($useSafeHandler && $saveHandler === 'files' && !self::$safeHandlerRegistered && class_exists(\Base\Module\Security\SafeSessionHandler::class)) {
-      $maxSessBytes = defined('MAX_SESSION_BYTES') ? (int)MAX_SESSION_BYTES : 1048576;
-      $safeHandler = new \Base\Module\Security\SafeSessionHandler(null, null, $maxSessBytes);
-      if (@session_set_save_handler($safeHandler, true)) {
-        self::$safeHandlerRegistered = true;
+      try {
+        $maxSessBytes = defined('MAX_SESSION_BYTES') ? (int)MAX_SESSION_BYTES : 1048576;
+        $safeHandler = new \Base\Module\Security\SafeSessionHandler(null, null, $maxSessBytes);
+        if (@session_set_save_handler($safeHandler, true)) {
+          self::$safeHandlerRegistered = true;
+        }
+      } catch (\Throwable $e) {
+        error_log('[Session::start] SafeSessionHandler no inicializado: ' . $e->getMessage());
       }
     }
 
@@ -99,6 +110,17 @@ class Session
 
     session_start();
     self::$started = true;
+
+    // Envejecer entrada de formulario flash para que old() viva exactamente una petición tras redirect
+    if (!empty($_SESSION['_flash']['_old_input']) && is_array($_SESSION['_flash']['_old_input'])) {
+      self::$requestOldInput = $_SESSION['_flash']['_old_input'];
+      unset($_SESSION['_flash']['_old_input']);
+      if (empty($_SESSION['_flash'])) {
+        unset($_SESSION['_flash']);
+      }
+    } else {
+      self::$requestOldInput = null;
+    }
 
     // Purgar cualquier clave residual de upload_progress en la sesión activa (mitigación CVE-2026-109619 / CVE-2026-115560)
     $prefixes = ['upload_progress_'];
@@ -199,6 +221,39 @@ class Session
   }
 
   /**
+   * Elimina las cookies de autenticación y de sesión PHP con atributos completos.
+   */
+  private static function clearSessionCookies(): void
+  {
+    $path = defined('PATH_SESSION') ? PATH_SESSION : '/';
+    $domain = defined('DOMAIN_SESSION') ? DOMAIN_SESSION : '';
+    $secure = defined('SSL_SESSION') ? (bool)SSL_SESSION : SecurityModule::isHttpsRequest();
+
+    if (class_exists('\Base\Module\CookieModule')) {
+      CookieModule::delete('auth_token', $path, $domain, [
+        'secure'   => $secure,
+        'httponly' => true,
+        'samesite' => 'Lax',
+      ]);
+    }
+
+    if (ini_get('session.use_cookies')) {
+      $params = session_get_cookie_params();
+      $cookieOptions = [
+        'expires'  => time() - 42000,
+        'path'     => !empty($params['path']) ? $params['path'] : '/',
+        'secure'   => (bool)($params['secure'] ?? $secure),
+        'httponly' => (bool)($params['httponly'] ?? true),
+        'samesite' => !empty($params['samesite']) ? (string)$params['samesite'] : 'Lax',
+      ];
+      if (!empty($params['domain'])) {
+        $cookieOptions['domain'] = $params['domain'];
+      }
+      setcookie(session_name(), '', $cookieOptions);
+    }
+  }
+
+  /**
    * Destruye inmediatamente la sesión y cookies locales cuando el `sid` fue revocado o es inválido,
    * sin sobrescribir el estado `'revoked'` almacenado en la base de datos.
    */
@@ -206,25 +261,9 @@ class Session
   {
     $_SESSION = [];
 
-    if (class_exists('\Base\Module\CookieModule')) {
-      $path = defined('PATH_SESSION') ? PATH_SESSION : '/';
-      $domain = defined('DOMAIN_SESSION') ? DOMAIN_SESSION : '';
-      CookieModule::delete('auth_token', $path, $domain);
-    }
+    self::clearSessionCookies();
 
     if (session_status() === PHP_SESSION_ACTIVE) {
-      if (ini_get('session.use_cookies')) {
-        $params = session_get_cookie_params();
-        setcookie(
-          session_name(),
-          '',
-          time() - 42000,
-          $params['path'],
-          $params['domain'],
-          $params['secure'],
-          $params['httponly']
-        );
-      }
       @session_unset();
       @session_destroy();
     }
@@ -413,14 +452,14 @@ class Session
     $my_post = false;
 
     if (!is_null($my_id)) {
-      $user = (!empty($_SESSION['user'])) ? $_SESSION['user'][$camp] : null;
+      $user = (!empty($_SESSION['user'])) ? ($_SESSION['user'][$camp] ?? null) : null;
     } else {
       $user = ($_SESSION['user'][$camp]) ?? null;
     }
 
     if ($user !== null) {
       if (!is_null($my_id)) {
-        $my_post = ($user == $my_id) ? true : false;
+        $my_post = ((string)$user === (string)$my_id);
       } else {
         $my_post = true;
       }
@@ -495,26 +534,8 @@ class Session
     // Limpiar todas las variables de sesión
     $_SESSION = [];
 
-    // Eliminar cookie JWT de autenticación persistente
-    if (class_exists('\Base\Module\CookieModule')) {
-      $path = defined('PATH_SESSION') ? PATH_SESSION : '/';
-      $domain = defined('DOMAIN_SESSION') ? DOMAIN_SESSION : '';
-      CookieModule::delete('auth_token', $path, $domain);
-    }
-
-    // Eliminar cookie de sesión
-    if (ini_get('session.use_cookies')) {
-      $params = session_get_cookie_params();
-      setcookie(
-        session_name(),
-        '',
-        time() - 42000,
-        $params['path'],
-        $params['domain'],
-        $params['secure'],
-        $params['httponly']
-      );
-    }
+    // Eliminar cookie JWT y cookie de sesión con atributos completos
+    self::clearSessionCookies();
 
     // Destruir la sesión
     session_unset();
@@ -633,5 +654,122 @@ class Session
   public static function validateCsrf(?string $token): bool
   {
     return SecurityModule::validateCsrfToken($token);
+  }
+
+  /**
+   * Garantiza que $_SESSION esté disponible para mensajes flash.
+   */
+  private static function ensureFlashStorage(): void
+  {
+    if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+      self::start();
+    }
+    if (!isset($_SESSION) || !is_array($_SESSION)) {
+      $_SESSION = [];
+    }
+  }
+
+  /**
+   * Almacena o recupera un mensaje flash en sesión para la siguiente petición.
+   * Con 1 argumento devuelve y consume el mensaje flash; con 2 argumentos lo almacena.
+   *
+   * @param string $key Clave del mensaje flash (ej. 'success', 'error', 'warning').
+   * @param mixed $value Contenido del mensaje o datos.
+   * @return mixed Valor recuperado si se omite $value, o null al almacenar.
+   */
+  public static function flash(string $key, mixed $value = null): mixed
+  {
+    if (func_num_args() === 1) {
+      return self::getFlash($key);
+    }
+
+    self::ensureFlashStorage();
+    if (!isset($_SESSION['_flash']) || !is_array($_SESSION['_flash'])) {
+      $_SESSION['_flash'] = [];
+    }
+    $_SESSION['_flash'][$key] = $value;
+    if ($key === '_old_input' || $key === 'old') {
+      self::$requestOldInput = null;
+    }
+
+    return null;
+  }
+
+  /**
+   * Verifica si existe un mensaje flash para la clave indicada.
+   *
+   * @param string $key Clave del mensaje flash.
+   * @return bool
+   */
+  public static function hasFlash(string $key): bool
+  {
+    self::ensureFlashStorage();
+    return isset($_SESSION['_flash']) && is_array($_SESSION['_flash']) && array_key_exists($key, $_SESSION['_flash']);
+  }
+
+  /**
+   * Obtiene y consume (elimina) un mensaje flash de la sesión.
+   *
+   * @param string $key Clave del mensaje flash.
+   * @param mixed $default Valor por defecto si no existe.
+   * @return mixed
+   */
+  public static function getFlash(string $key, mixed $default = null): mixed
+  {
+    self::ensureFlashStorage();
+    if (!isset($_SESSION['_flash']) || !is_array($_SESSION['_flash']) || !array_key_exists($key, $_SESSION['_flash'])) {
+      return $default;
+    }
+
+    $value = $_SESSION['_flash'][$key];
+    unset($_SESSION['_flash'][$key]);
+    if (empty($_SESSION['_flash'])) {
+      unset($_SESSION['_flash']);
+    }
+
+    return $value;
+  }
+
+  /**
+   * Almacena datos de entrada de formulario como flash para repoblar campos con old(),
+   * excluyendo campos sensibles de contraseñas y tokens CSRF.
+   *
+   * @param array<string, mixed> $input Datos del formulario (ej. $_POST).
+   * @return void
+   */
+  public static function flashOld(array $input): void
+  {
+    $sensitive = array_merge(self::DEFAULT_SENSITIVE_FIELDS, ['password_confirmation', 'csrf_token', '_token']);
+    $filtered = array_diff_key($input, array_flip($sensitive));
+    self::flash('_old_input', $filtered);
+  }
+
+  /**
+   * Recupera un valor previo de formulario almacenado como flash (por flashOld() o flash('old', ...)).
+   *
+   * @param string $key Nombre del campo de formulario.
+   * @param mixed $default Valor por defecto si no existe.
+   * @return mixed
+   */
+  public static function old(string $key, mixed $default = null): mixed
+  {
+    self::ensureFlashStorage();
+
+    if (self::$requestOldInput === null) {
+      $oldData = [];
+      if (isset($_SESSION['_flash']['_old_input']) && is_array($_SESSION['_flash']['_old_input'])) {
+        $oldData = $_SESSION['_flash']['_old_input'];
+        unset($_SESSION['_flash']['_old_input']);
+      } elseif (isset($_SESSION['_flash']['old']) && is_array($_SESSION['_flash']['old'])) {
+        $oldData = $_SESSION['_flash']['old'];
+        unset($_SESSION['_flash']['old']);
+      }
+      if (isset($_SESSION['_flash']) && empty($_SESSION['_flash'])) {
+        unset($_SESSION['_flash']);
+      }
+      self::$requestOldInput = $oldData;
+    }
+
+    return array_key_exists($key, self::$requestOldInput) ? self::$requestOldInput[$key] : $default;
   }
 }

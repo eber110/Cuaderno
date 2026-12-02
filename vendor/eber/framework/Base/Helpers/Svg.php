@@ -70,121 +70,140 @@ if (!function_exists('renderSvgFile')) {
    */
   function renderSvgFile(string $route_svg, string $class = '', string $transform = ''): string
   {
-    if ($route_svg === '' || !is_file($route_svg)) {
+    if ($route_svg === '') {
       return '?!';
     }
 
-    $rawSvg = @file_get_contents($route_svg);
-    if ($rawSvg === false || trim($rawSvg) === '') {
-      return '?!';
-    }
+    static $parsedSvgCache = [];
 
-    // Cargar XML silenciando errores de parseo
-    libxml_use_internal_errors(true);
-    $dom = new \DOMDocument();
-    $loaded = $dom->loadXML($rawSvg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
-    libxml_clear_errors();
-
-    if (!$loaded) {
-      return '?!';
-    }
-
-    $svgElement = $dom->getElementsByTagName('svg')->item(0);
-    if (!$svgElement instanceof \DOMElement) {
-      return '?!';
-    }
-
-    if ($svgElement->hasAttribute('viewBox')) {
-      $viewBox = $svgElement->getAttribute('viewBox');
-    } elseif (
-      $svgElement->hasAttribute('width') &&
-      $svgElement->hasAttribute('height') &&
-      preg_match('/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i', $svgElement->getAttribute('width'), $mw) &&
-      preg_match('/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i', $svgElement->getAttribute('height'), $mh)
-    ) {
-      $viewBox = '0 0 ' . $mw[1] . ' ' . $mh[1];
-    } else {
-      $viewBox = '0 0 24 24';
-    }
-
-    $safeViewBox = htmlspecialchars($viewBox, ENT_QUOTES, 'UTF-8');
     $safeClass = htmlspecialchars($class, ENT_QUOTES, 'UTF-8');
     $safeTransform = $transform !== '' ? htmlspecialchars($transform, ENT_QUOTES, 'UTF-8') : '';
 
-    // Detectar si contiene otras primitivas vectoriales además de <path> o usa fill="none" (ej. iconos outline en Custom/)
-    $extraShapeTags = ['circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse', 'g', 'use', 'defs', 'linearGradient', 'radialGradient', 'clipPath', 'mask'];
-    $hasComplexShapes = false;
-    foreach ($extraShapeTags as $tag) {
-      if ($svgElement->getElementsByTagName($tag)->length > 0) {
-        $hasComplexShapes = true;
-        break;
-      }
-    }
-
-    $rootFill = $svgElement->hasAttribute('fill') ? trim($svgElement->getAttribute('fill')) : '';
-    $isOutlineRoot = (strtolower($rootFill) === 'none');
-
-    if ($hasComplexShapes || $isOutlineRoot) {
-      $innerHtml = '';
-      foreach ($svgElement->childNodes as $child) {
-        if ($child instanceof \DOMElement) {
-          $innerHtml .= renderSvgSafeNode($child);
-        }
-      }
-
-      if ($innerHtml === '') {
+    if (!isset($parsedSvgCache[$route_svg])) {
+      if (!is_file($route_svg)) {
         return '?!';
       }
 
-      if ($safeTransform !== '') {
-        $innerHtml = '<g transform="' . $safeTransform . '">' . $innerHtml . '</g>';
+      $rawSvg = @file_get_contents($route_svg);
+      if ($rawSvg === false || trim($rawSvg) === '') {
+        return '?!';
       }
 
-      $rootAttrs = ' fill="' . htmlspecialchars($rootFill !== '' ? $rootFill : 'currentColor', ENT_QUOTES, 'UTF-8') . '"';
-      foreach (['fill-rule', 'clip-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'] as $rootAttr) {
-        if ($svgElement->hasAttribute($rootAttr)) {
-          $rootAttrs .= ' ' . $rootAttr . '="' . htmlspecialchars($svgElement->getAttribute($rootAttr), ENT_QUOTES, 'UTF-8') . '"';
+      // Cargar XML silenciando errores de parseo
+      libxml_use_internal_errors(true);
+      $dom = new \DOMDocument();
+      $loaded = $dom->loadXML($rawSvg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+      libxml_clear_errors();
+
+      if (!$loaded) {
+        return '?!';
+      }
+
+      $svgElement = $dom->getElementsByTagName('svg')->item(0);
+      if (!$svgElement instanceof \DOMElement) {
+        return '?!';
+      }
+
+      if ($svgElement->hasAttribute('viewBox')) {
+        $viewBox = $svgElement->getAttribute('viewBox');
+      } elseif (
+        $svgElement->hasAttribute('width') &&
+        $svgElement->hasAttribute('height') &&
+        preg_match('/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i', $svgElement->getAttribute('width'), $mw) &&
+        preg_match('/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i', $svgElement->getAttribute('height'), $mh)
+      ) {
+        $viewBox = '0 0 ' . $mw[1] . ' ' . $mh[1];
+      } else {
+        $viewBox = '0 0 24 24';
+      }
+
+      $safeViewBox = htmlspecialchars($viewBox, ENT_QUOTES, 'UTF-8');
+
+      // Detectar si contiene otras primitivas vectoriales además de <path> o usa fill="none" (ej. iconos outline en Custom/)
+      $extraShapeTags = ['circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse', 'g', 'use', 'defs', 'linearGradient', 'radialGradient', 'clipPath', 'mask'];
+      $hasComplexShapes = false;
+      foreach ($extraShapeTags as $tag) {
+        if ($svgElement->getElementsByTagName($tag)->length > 0) {
+          $hasComplexShapes = true;
+          break;
         }
       }
 
-      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' . $safeViewBox . '"' . $rootAttrs . ' class="' . $safeClass . '" style="width: 1em;height: 1em;vertical-align: middle;display: inline-block;flex-shrink: 0;">' . $innerHtml . '</svg>';
-    }
+      $rootFill = $svgElement->hasAttribute('fill') ? trim($svgElement->getAttribute('fill')) : '';
+      $isOutlineRoot = (strtolower($rootFill) === 'none');
+      $isComplex = $hasComplexShapes || $isOutlineRoot;
 
-    // Construir todos los paths preservando sus atributos originales
-    $pathsHtml = '';
-    $pathElements = $svgElement->getElementsByTagName('path');
-
-    foreach ($pathElements as $path) {
-      if (!$path->hasAttribute('d')) {
-        continue;
-      }
-
-      $d = htmlspecialchars($path->getAttribute('d'), ENT_QUOTES, 'UTF-8');
-      $attrs = '';
-
-      // Preservar atributos importantes del path original para permitir control CSS
-      $preserve = ['fill-rule', 'clip-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill'];
-      foreach ($preserve as $attr) {
-        if ($path->hasAttribute($attr)) {
-          $attrs .= ' ' . $attr . '="' . htmlspecialchars($path->getAttribute($attr), ENT_QUOTES, 'UTF-8') . '"';
+      if ($isComplex) {
+        $innerHtml = '';
+        foreach ($svgElement->childNodes as $child) {
+          if ($child instanceof \DOMElement) {
+            $innerHtml .= renderSvgSafeNode($child);
+          }
         }
+
+        if ($innerHtml === '') {
+          return '?!';
+        }
+
+        $rootAttrs = ' fill="' . htmlspecialchars($rootFill !== '' ? $rootFill : 'currentColor', ENT_QUOTES, 'UTF-8') . '"';
+        foreach (['fill-rule', 'clip-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin'] as $rootAttr) {
+          if ($svgElement->hasAttribute($rootAttr)) {
+            $rootAttrs .= ' ' . $rootAttr . '="' . htmlspecialchars($svgElement->getAttribute($rootAttr), ENT_QUOTES, 'UTF-8') . '"';
+          }
+        }
+      } else {
+        // Construir todos los paths preservando sus atributos originales
+        $innerHtml = '';
+        $pathElements = $svgElement->getElementsByTagName('path');
+        $preserve = ['fill-rule', 'clip-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'opacity', 'fill'];
+
+        foreach ($pathElements as $path) {
+          if (!$path->hasAttribute('d')) {
+            continue;
+          }
+
+          $d = htmlspecialchars($path->getAttribute('d'), ENT_QUOTES, 'UTF-8');
+          $attrs = '';
+
+          // Preservar atributos importantes del path original para permitir control CSS
+          foreach ($preserve as $attr) {
+            if ($path->hasAttribute($attr)) {
+              $attrs .= ' ' . $attr . '="' . htmlspecialchars($path->getAttribute($attr), ENT_QUOTES, 'UTF-8') . '"';
+            }
+          }
+
+          $innerHtml .= '<path d="' . $d . '"' . $attrs . ' />';
+        }
+
+        if ($innerHtml === '') {
+          return '?!';
+        }
+
+        $rootAttrs = ' fill="currentColor"';
       }
 
-      // Aplicar transformación si existe
-      $transformAttr = $safeTransform !== '' ? ' transform="' . $safeTransform . '"' : '';
-
-      $pathsHtml .= '<path d="' . $d . '"' . $attrs . $transformAttr . ' />';
+      // Cachear plantilla sanitizada por request para evitar re-leer disco y re-parsear DOMDocument
+      $parsedSvgCache[$route_svg] = [
+        'viewBox'   => $safeViewBox,
+        'rootAttrs' => $rootAttrs,
+        'innerHtml' => $innerHtml,
+        'isComplex' => $isComplex,
+      ];
     }
 
-    if ($pathsHtml === '') {
-      return '?!';
+    $cached = $parsedSvgCache[$route_svg];
+    $bodyHtml = $cached['innerHtml'];
+    if ($safeTransform !== '') {
+      $bodyHtml = $cached['isComplex']
+        ? '<g transform="' . $safeTransform . '">' . $bodyHtml . '</g>'
+        : str_replace(' />', ' transform="' . $safeTransform . '" />', $bodyHtml);
     }
 
     // Estilos base inline:
     // - width: 1em y height: 1em: hereda y respeta estrictamente el font-size (del padre o el asignado vía clase)
     // - flex-shrink: 0: evita que contenedores flex compriman o redimensionen el icono
     // - vertical-align: middle y display: inline-block: alineación con el texto
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' . $safeViewBox . '" fill="currentColor" class="' . $safeClass . '" style="width: 1em;height: 1em;vertical-align: middle;display: inline-block;flex-shrink: 0;">' . $pathsHtml . '</svg>';
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' . $cached['viewBox'] . '"' . $cached['rootAttrs'] . ' class="' . $safeClass . '" style="width: 1em;height: 1em;vertical-align: middle;display: inline-block;flex-shrink: 0;">' . $bodyHtml . '</svg>';
   }
 }
 

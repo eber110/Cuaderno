@@ -97,29 +97,37 @@ class CookieModule
   }
 
   /**
-   * Elimina una cookie.
+   * Elimina una cookie enviando sus atributos completos (secure, httponly, samesite).
    * 
    * @param string $name Nombre de la cookie.
    * @param string $path Ruta de la cookie (debe coincidir con la creación).
    * @param string $domain Dominio de la cookie.
+   * @param array $options Opciones adicionales: secure, httponly, samesite.
    * @return bool True si existía y se eliminó.
    */
-  public static function delete(string $name, string $path = '/', string $domain = ''): bool
+  public static function delete(string $name, string $path = '/', string $domain = '', array $options = []): bool
   {
     if (!isset($_COOKIE[$name])) {
       return false;
     }
 
+    $secure = $options['secure'] ?? (defined('SSL_SESSION') ? SSL_SESSION : SecurityModule::isHttpsRequest());
+    $httponly = $options['httponly'] ?? true;
+    $samesite = $options['samesite'] ?? 'Lax';
+
     $cookieParams = [
       'expires' => time() - 3600,
-      'path' => $path
+      'path' => $path,
+      'secure' => (bool)$secure,
+      'httponly' => (bool)$httponly,
+      'samesite' => (string)$samesite,
     ];
 
     if (!empty($domain)) {
       $cookieParams['domain'] = $domain;
     }
 
-    // Establecer cookie expirada
+    // Establecer cookie expirada con atributos completos
     setcookie($name, '', $cookieParams);
 
     unset($_COOKIE[$name]);

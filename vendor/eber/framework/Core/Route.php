@@ -240,6 +240,44 @@ class Route
   }
 
   /**
+   * Emite cabeceras HTTP de seguridad centralizadas para cualquier servidor (Apache, Nginx, PHP-FPM).
+   * Incluye HSTS en conexiones HTTPS y una política CSP base configurable mediante CSP_POLICY.
+   *
+   * @return void
+   */
+  public static function sendSecurityHeaders(): void
+  {
+    if (headers_sent()) {
+      return;
+    }
+
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: geolocation=(), camera=(), microphone=()');
+
+    $isHttps = class_exists(\Base\Module\SecurityModule::class) && \Base\Module\SecurityModule::isHttpsRequest();
+    if ($isHttps) {
+      header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+
+    $rawCsp = defined('CSP_POLICY')
+      ? CSP_POLICY
+      : ($_ENV['CSP_POLICY'] ?? $_SERVER['CSP_POLICY'] ?? getenv('CSP_POLICY'));
+
+    if ($rawCsp === false || $rawCsp === null || trim((string)$rawCsp) === '') {
+      $csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'";
+      header('Content-Security-Policy: ' . $csp);
+      return;
+    }
+
+    $cleanCsp = str_replace(["\r", "\n", "\0"], '', trim((string)$rawCsp));
+    if (!in_array(strtolower($cleanCsp), ['false', 'off', 'disabled', '0'], true) && $cleanCsp !== '') {
+      header('Content-Security-Policy: ' . $cleanCsp);
+    }
+  }
+
+  /**
    * Procesa la solicitud actual, encuentra la ruta coincidente y ejecuta la acción.
    * MODIFICADO: Ahora aplica la lógica de exclusión de middlewares.
    *
@@ -247,6 +285,8 @@ class Route
    */
   public static function run()
   {
+    self::sendSecurityHeaders();
+
     // Defensa temprana contra bloqueo de IPs y vectores PHP 2026 (upload_progress, request smuggling, PATH_INFO)
     if (class_exists('\Base\Module\Security\AccessBlocker')) {
       \Base\Module\Security\AccessBlocker::checkAndBlockRequest();
@@ -320,8 +360,9 @@ class Route
       \Base\Module\CorsModule::handle();
     }
 
-    $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-    $uri = preg_replace('#(?<!:)//+#', '/', $uri);
+    $rawReqUri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+    $uri = (string)(parse_url($rawReqUri, PHP_URL_PATH) ?? '/');
+    $uri = preg_replace('#(?<!:)//+#', '/', $uri) ?? '/';
     $uri = trim($uri, '/');
     $uri = ($uri === '') ? '/' : '/' . $uri;
 
@@ -336,7 +377,7 @@ class Route
       }
     }
 
-    $method = $_SERVER['REQUEST_METHOD'];
+    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? self::METHOD_GET));
 
     if ($method === self::METHOD_POST && isset($_POST['_method'])) {
       $submittedMethod = strtoupper($_POST['_method']);
@@ -388,23 +429,34 @@ class Route
           };
         }
 
-        $requestData = ($method === self::METHOD_GET) ? $_GET : self::getInputData();
+        $requestData = in_array($method, [self::METHOD_GET, 'HEAD'], true) ? $_GET : self::getInputData();
         return $next($requestData);
       } catch (\Throwable $e) {
         if (class_exists(\Base\Module\Session::class)) {
           \Base\Module\Session::safeClose();
         }
-        ErrorHandler::handle_code(500, 500, function_exists('__') ? __('global.errors.500_desc') : "Error Interno del Servidor");
+        $isDev = class_exists(\Base\Module\SecurityModule::class) && \Base\Module\SecurityModule::isDevelopment();
+        $logMessage = sprintf(
+          '[Route::run] %s: %s en %s:%d',
+          get_class($e),
+          $e->getMessage(),
+          $e->getFile(),
+          $e->getLine()
+        );
+        if ($isDev) {
+          $logMessage .= "\n" . $e->getTraceAsString();
+        }
+        error_log($logMessage);
+        ErrorHandler::handle500($e->getMessage(), true);
       }
     } else {
       if (!empty($allowedMethodsForUri)) {
-        //http_response_code(405);
-        //header('Allow: ' . implode(', ', array_unique($allowedMethodsForUri)));
-        //echo "<h1>Error 405: Método no permitido</h1>";
-        ErrorHandler::handle_code(405, 405, function_exists('__') ? __('global.errors.405_desc') : "Método no permitido");
+        $allowedMethods = array_values(array_unique($allowedMethodsForUri));
+        if (in_array(self::METHOD_GET, $allowedMethods, true) && !in_array('HEAD', $allowedMethods, true)) {
+          $allowedMethods[] = 'HEAD';
+        }
+        ErrorHandler::handle405(implode(', ', $allowedMethods));
       } else {
-        //http_response_code(404);
-        //echo "<h1 style='color: red;'>Error 404: Página no encontrada</h1>";
         ErrorHandler::handle_code(404, 404, function_exists('__') ? __('global.errors.404_desc') : "Página no encontrada");
       }
     }
@@ -508,30 +560,46 @@ class Route
       return $_POST;
     }
 
-    // Limitar lectura de php://input (solo afecta JSON/PUT/PATCH/DELETE crudos, no $_FILES) para prevenir OOM (CVE-2026-109618 / CVE-2026-129289)
+    // Limitar lectura de php://input delegando en PhpRuntimeHardener (CVE-2026-109618 / CVE-2026-129289)
     $maxBytes = defined('MAX_INPUT_BYTES') ? (int)MAX_INPUT_BYTES : 10485760;
-    $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
-    if ($maxBytes > 0 && $contentLength > $maxBytes) {
-      if (!headers_sent()) {
-        header('Connection: close');
+    if (class_exists(\Base\Module\Security\PhpRuntimeHardener::class)) {
+      $bounded = \Base\Module\Security\PhpRuntimeHardener::readBoundedInput($maxBytes > 0 ? $maxBytes : null);
+      if (empty($bounded['ok'])) {
+        if (!empty($bounded['exceeded'])) {
+          ErrorHandler::handle_code(413, 413, function_exists('__') ? __('global.errors.413_desc') : 'El cuerpo de la solicitud excede el tamaño máximo permitido.');
+        }
+        return null;
       }
-      ErrorHandler::handle_code(413, 413, function_exists('__') ? __('global.errors.413_desc') : 'El cuerpo de la solicitud excede el tamaño máximo permitido.');
-      return null;
+      $dataJS = (string)($bounded['body'] ?? '');
+    } else {
+      $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+      if ($maxBytes > 0 && $contentLength > $maxBytes) {
+        if (!headers_sent()) {
+          header('Connection: close');
+        }
+        ErrorHandler::handle_code(413, 413, function_exists('__') ? __('global.errors.413_desc') : 'El cuerpo de la solicitud excede el tamaño máximo permitido.');
+        return null;
+      }
+
+      $raw = ($maxBytes > 0)
+        ? file_get_contents('php://input', false, null, 0, $maxBytes + 1)
+        : file_get_contents('php://input');
+
+      if ($raw === false) {
+        return null;
+      }
+
+      if ($maxBytes > 0 && strlen($raw) > $maxBytes) {
+        if (!headers_sent()) {
+          header('Connection: close');
+        }
+        ErrorHandler::handle_code(413, 413, function_exists('__') ? __('global.errors.413_desc') : 'El cuerpo de la solicitud excede el tamaño máximo permitido.');
+        return null;
+      }
+      $dataJS = $raw;
     }
 
-    $dataJS = ($maxBytes > 0)
-      ? file_get_contents('php://input', false, null, 0, $maxBytes + 1)
-      : file_get_contents('php://input');
-
-    if ($dataJS === false || $dataJS === '') {
-      return null;
-    }
-
-    if ($maxBytes > 0 && strlen($dataJS) > $maxBytes) {
-      if (!headers_sent()) {
-        header('Connection: close');
-      }
-      ErrorHandler::handle_code(413, 413, function_exists('__') ? __('global.errors.413_desc') : 'El cuerpo de la solicitud excede el tamaño máximo permitido.');
+    if ($dataJS === '') {
       return null;
     }
 

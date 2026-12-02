@@ -11,6 +11,8 @@ use Base\Module\CacheModule;
 use Base\Module\EventModule;
 use Base\Module\ResponseModule;
 use Base\Module\CookieModule;
+use Base\Module\SecurityModule;
+use Base\Module\Security\PhpRuntimeHardener;
 use Base\Module\ViewOptimizerModule;
 
 /**
@@ -24,11 +26,15 @@ use Base\Module\ViewOptimizerModule;
  */
 class Control
 {
+  private const MAX_VIEW_CACHE_FILES = 500;
+  private const CSRF_PLACEHOLDER = '<!--FRAME_CSRF_META_PLACEHOLDER-->';
+
   protected $menu = array();
   protected $description;
   protected $share_conf;
   protected ?bool $isInlineCss = null;
   protected int $viewCacheTtl = 0;
+  private bool $useCsrfPlaceholder = false;
 
   public function __construct()
   {
@@ -78,16 +84,33 @@ class Control
    */
   public function view($route, $data = [], ?string $layout = null)
   {
-    $useViewCache = $this->viewCacheTtl > 0 && (!defined('USE_CACHE') || USE_CACHE);
+    $routeStr = (string)$route;
+    if ($this->hasUnsafePathToken($routeStr) || ($layout !== null && $this->hasUnsafePathToken($layout))) {
+      ErrorHandler::handleCode(400, 400, function_exists('__') ? __('global.errors.400_view') : 'Ruta de vista no válida.');
+      return;
+    }
+
+    $hasActiveSession = (session_status() === PHP_SESSION_ACTIVE && (!empty($_SESSION['user']) || !empty($_SESSION['user_session']) || !empty($_SESSION['_flash'])))
+      || (class_exists(\Base\Module\AuthModule::class) && \Base\Module\AuthModule::check())
+      || (class_exists(\Base\Module\Session::class) && !empty($_COOKIE['auth_token']) && \Base\Module\Session::session_active());
+
+    $useViewCache = !$hasActiveSession && $this->viewCacheTtl > 0 && (!defined('USE_CACHE') || USE_CACHE);
     $cacheFile = null;
+    $cacheDir = null;
 
     if ($useViewCache) {
       $activeLoc = function_exists('locale') ? locale() : (defined('LANG_DEFAULT') ? LANG_DEFAULT : 'es');
-      $reqUri = $_SERVER['REQUEST_URI'] ?? '/';
+      $rawUri = (string)($_SERVER['REDIRECT_URL'] ?? $_SERVER['REQUEST_URI'] ?? '/');
+      $parsedPath = parse_url($rawUri, PHP_URL_PATH);
+      $normPath = is_string($parsedPath) ? $parsedPath : '/';
+      $normPath = str_replace(["\r", "\n", "\0"], '', $normPath);
+      $normPath = preg_replace('#(?<!:)//+#', '/', $normPath) ?: '/';
+      $normPath = '/' . trim($normPath, '/');
+
       $themeName = function_exists('theme_name') ? theme_name() : 'default';
       $inlineFlag = $this->isInlineCss !== null ? ($this->isInlineCss ? '1' : '0') : (LoadViewStyle::isInlineCss() ? '1' : '0');
-      $cacheHash = md5($activeLoc . '|' . $route . '|' . ($layout ?? '') . '|' . $themeName . '|' . $inlineFlag . '|' . $reqUri);
-      $cacheDir = (defined('ROOT_PATH') ? ROOT_PATH : getcwd()) . '/Cache/Views/';
+      $cacheHash = md5($activeLoc . '|' . $routeStr . '|' . ($layout ?? '') . '|' . $themeName . '|' . $inlineFlag . '|' . $normPath);
+      $cacheDir = (defined('ROOT_PATH') ? rtrim(str_replace('\\', '/', ROOT_PATH), '/') : str_replace('\\', '/', (string)getcwd())) . '/Cache/Views/';
       if (!is_dir($cacheDir)) {
         @mkdir($cacheDir, 0775, true);
       }
@@ -96,6 +119,7 @@ class Control
       if (is_file($cacheFile) && (time() - (int)filemtime($cacheFile)) < $this->viewCacheTtl) {
         $cachedHtml = @file_get_contents($cacheFile);
         if ($cachedHtml !== false && $cachedHtml !== '') {
+          $cachedHtml = $this->injectFreshCsrfMeta($cachedHtml);
           $this->viewCacheTtl = 0;
           if ($this->isInlineCss !== null) {
             LoadViewStyle::setInlineCss(null);
@@ -106,14 +130,23 @@ class Control
       }
     }
 
-    \ViewData::set($data);
-    $datas = $this->viewPart($route, ['data' => $data], $layout);
+    $this->useCsrfPlaceholder = $useViewCache;
+    try {
+      \ViewData::set($data);
+      $datas = $this->viewPart($routeStr, ['data' => $data], $layout);
+    } finally {
+      $this->useCsrfPlaceholder = false;
+    }
 
     // Agregar script de lazy loading si está habilitado
     $datas .= ViewOptimizerModule::getLazyLoadScript();
 
-    if ($useViewCache && $cacheFile !== null && is_string($datas) && $datas !== '') {
+    if ($useViewCache && $cacheFile !== null && $cacheDir !== null && is_string($datas) && $datas !== '') {
+      $this->pruneViewCache($cacheDir, $this->viewCacheTtl);
       @file_put_contents($cacheFile, $datas, LOCK_EX);
+    }
+    if ($useViewCache && is_string($datas) && $datas !== '') {
+      $datas = $this->injectFreshCsrfMeta($datas);
     }
     $this->viewCacheTtl = 0;
 
@@ -124,6 +157,101 @@ class Control
 
     // Enviar contenido inmediatamente y cerrar conexión (SEO Boost)
     ResponseModule::sendContent($datas);
+  }
+
+  /**
+   * Reemplaza el marcador CSRF en vistas cacheadas por un token fresco de la sesión actual.
+   */
+  private function injectFreshCsrfMeta(string $html): string
+  {
+    if (!str_contains($html, self::CSRF_PLACEHOLDER)) {
+      return $html;
+    }
+
+    $meta = class_exists(SecurityModule::class) ? SecurityModule::csrfMeta() : '';
+    return str_replace(self::CSRF_PLACEHOLDER, $meta, $html);
+  }
+
+  /**
+   * Poda archivos expirados y aplica un límite máximo en Cache/Views/ para prevenir agotamiento de disco.
+   */
+  private function pruneViewCache(string $cacheDir, int $ttl, int $maxFiles = self::MAX_VIEW_CACHE_FILES): void
+  {
+    $files = glob(rtrim($cacheDir, '/') . '/*.html');
+    if (!is_array($files) || empty($files)) {
+      return;
+    }
+
+    $now = time();
+    $maxAge = max($ttl, 3600);
+    $remaining = [];
+
+    foreach ($files as $file) {
+      $mtime = (int)@filemtime($file);
+      if ($mtime <= 0 || ($now - $mtime) >= $maxAge) {
+        @unlink($file);
+      } else {
+        $remaining[$file] = $mtime;
+      }
+    }
+
+    if (count($remaining) >= $maxFiles) {
+      asort($remaining, SORT_NUMERIC);
+      $excess = count($remaining) - $maxFiles + 1;
+      foreach (array_keys($remaining) as $oldFile) {
+        if ($excess <= 0) {
+          break;
+        }
+        @unlink($oldFile);
+        $excess--;
+      }
+    }
+  }
+
+  /**
+   * Detecta tokens inseguros de path traversal o wrappers en rutas de vistas/archivos.
+   */
+  private function hasUnsafePathToken(string $path): bool
+  {
+    return $path === ''
+      || str_contains($path, "\0")
+      || str_contains($path, '..')
+      || str_contains($path, '\\')
+      || str_contains($path, ':');
+  }
+
+  /**
+   * Resuelve una ruta de vista verificando estrictamente su confinamiento con realpath() dentro de $baseDir.
+   */
+  private function resolveConfinedViewPath(string $route, string $baseDir): ?string
+  {
+    if ($this->hasUnsafePathToken($route)) {
+      return null;
+    }
+
+    $normalized = ltrim(str_replace('.', '/', $route), '/');
+    if ($normalized === '' || str_contains($normalized, '..')) {
+      return null;
+    }
+
+    $realBase = realpath(rtrim(str_replace('\\', '/', $baseDir), '/'));
+    if ($realBase === false || !is_dir($realBase)) {
+      return null;
+    }
+
+    $normBase = rtrim(str_replace('\\', '/', $realBase), '/') . '/';
+    $candidate = $normBase . $normalized . '.php';
+    $realCandidate = realpath($candidate);
+    if ($realCandidate === false || !is_file($realCandidate)) {
+      return null;
+    }
+
+    $normCandidate = str_replace('\\', '/', $realCandidate);
+    if (!str_starts_with($normCandidate, $normBase)) {
+      return null;
+    }
+
+    return $normCandidate;
   }
 
   /**
@@ -147,24 +275,34 @@ class Control
 
   public function viewClean(string $route, array $data = []): string
   {
-    \ViewData::set($data);
-    $route = str_replace(['..', '\\', "\0"], '', $route);
-    $route = str_replace('.', '/', $route);
-    $route = ltrim($route, '/');
-    $filePath = ROUTE_VIEW . $route . '.php';
+    if ($this->hasUnsafePathToken($route)) {
+      ErrorHandler::handleCode(400, 400, function_exists('__') ? __('global.errors.400_view') : 'Ruta de vista no válida.');
+      return '';
+    }
 
-    if (!file_exists($filePath)) {
+    \ViewData::set($data);
+    $filePath = $this->resolveConfinedViewPath($route, ROUTE_VIEW);
+
+    if ($filePath === null) {
       ErrorHandler::handleCode(404, 404, function_exists('__') ? __('global.errors.404_view') : 'No existe la vista especificada.');
       return '';
     }
 
+    $initialLevel = ob_get_level();
     ob_start();
     try {
       self::requireIsolatedView($filePath, $data);
       return (string)ob_get_clean();
-    } catch (\Exception $e) {
-      ob_end_clean();
-      return "Error: " . $e->getMessage();
+    } catch (\Throwable $e) {
+      while (ob_get_level() > $initialLevel) {
+        ob_end_clean();
+      }
+      error_log('[Control::viewClean] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+      $isDev = class_exists(SecurityModule::class) && SecurityModule::isDevelopment();
+      $msg = $isDev
+        ? 'Error: ' . $e->getMessage()
+        : (function_exists('__') ? __('global.errors.500_user') : 'Error interno al renderizar la vista.');
+      return htmlspecialchars((string)$msg, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
   }
 
@@ -178,25 +316,28 @@ class Control
    */
   private function viewPart($route, $data = [], ?string $layout = null)
   {
-    $route = str_replace(['..', '\\', "\0"], '', (string)$route);
-    $route = str_replace('.', '/', $route);
-    $route = ltrim($route, '/');
-    $filePath = ROUTE_VIEW . $route . '.php';
+    $routeStr = (string)$route;
+    if ($this->hasUnsafePathToken($routeStr) || ($layout !== null && $this->hasUnsafePathToken($layout))) {
+      ErrorHandler::handleCode(400, 400, function_exists('__') ? __('global.errors.400_view') : 'Ruta de vista no válida.');
+      return '';
+    }
 
-    if (file_exists($filePath)) {
+    $filePath = $this->resolveConfinedViewPath($routeStr, ROUTE_VIEW);
+
+    if ($filePath !== null) {
+      $initialLevel = ob_get_level();
       ob_start();
 
       try {
         $viewData = (isset($data['data']) && is_array($data['data'])) ? $data['data'] : [];
 
         if ($layout !== null) {
-          $cleanLayout = str_replace(['..', '\\', "\0"], '', ltrim($layout, '/'));
-          $layoutPath = ROUTE_VIEW . str_replace('.', '/', $cleanLayout) . '.php';
-          if (file_exists($layoutPath)) {
+          $layoutPath = $this->resolveConfinedViewPath($layout, ROUTE_VIEW);
+          if ($layoutPath !== null) {
             // Renderizar la vista interna en la variable $content
             ob_start();
             self::requireIsolatedView($filePath, $viewData);
-            $content = ob_get_clean();
+            $content = (string)ob_get_clean();
 
             $activeTheme = function_exists('theme_name') ? theme_name() : 'default';
             $this->confView();
@@ -215,9 +356,16 @@ class Control
         print '</body>';
         print '</html>';
         return ob_get_clean();
-      } catch (\Exception $e) {
-        ob_end_clean();
-        print "Error: " . $e->getMessage();
+      } catch (\Throwable $e) {
+        while (ob_get_level() > $initialLevel) {
+          ob_end_clean();
+        }
+        error_log('[Control::viewPart] ' . $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
+        $isDev = class_exists(SecurityModule::class) && SecurityModule::isDevelopment();
+        $msg = $isDev
+          ? 'Error: ' . $e->getMessage()
+          : (function_exists('__') ? __('global.errors.500_user') : 'Error interno al renderizar la vista.');
+        return htmlspecialchars((string)$msg, ENT_QUOTES | ENT_HTML5, 'UTF-8');
       }
     } else {
       ErrorHandler::handleCode(404, 404, function_exists('__') ? __('global.errors.404_view') : 'No existe la vista especificada. Verifica que has escrito correctamente el nombre de la vista!!');
@@ -244,7 +392,9 @@ class Control
     echo '<meta charset="UTF-8">';
     echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
     echo '<title>' . htmlspecialchars(SeoModule::title(), ENT_QUOTES, 'UTF-8') . '</title>';
-    if (class_exists('\Base\Module\SecurityModule')) {
+    if ($this->useCsrfPlaceholder) {
+      echo self::CSRF_PLACEHOLDER;
+    } elseif (class_exists('\Base\Module\SecurityModule')) {
       echo \Base\Module\SecurityModule::csrfMeta();
     }
     echo SeoModule::metaDescription();
@@ -279,7 +429,7 @@ class Control
       LoadViewStyle::setInlineCss($this->isInlineCss);
     }
 
-    require_once FRAMEWORK_PATH . 'Core/ConfigLoader/LoadStyle.php';
+    require FRAMEWORK_PATH . 'Core/ConfigLoader/LoadStyle.php';
 
     // Script inline sincrónico: aplica el tema guardado o valor por defecto antes del primer paint (evita FOUC)
     $defaultTheme = (string)($_ENV['DEFAULT_THEME'] ?? 'system');
@@ -356,24 +506,22 @@ class Control
     echo '<body>';
     $msg = $msg ? $msg : '';
 
-    $errorDir = defined('ROUTE_ERROR_VIEW') ? ROUTE_ERROR_VIEW : ROOT_PATH . '/App/errorViews/';
-    $errorFile = $errorDir . $require . '.php';
-
-    if (!file_exists($errorFile)) {
-      // Fallback para compatibilidad con proyectos legacy que usan App/Views/errors/
-      $fallbackFile = ROUTE_VIEW . 'errors/' . $require . '.php';
-      if (file_exists($fallbackFile)) {
-        $errorFile = $fallbackFile;
+    $errorFile = '';
+    if (!$this->hasUnsafePathToken((string)$require)) {
+      $errorDir = defined('ROUTE_ERROR_VIEW') ? ROUTE_ERROR_VIEW : ROOT_PATH . '/App/errorViews/';
+      $errorFile = $this->resolveConfinedViewPath((string)$require, $errorDir) ?? '';
+      if ($errorFile === '' && defined('ROUTE_VIEW')) {
+        $errorFile = $this->resolveConfinedViewPath('errors/' . ltrim((string)$require, '/'), ROUTE_VIEW) ?? '';
       }
     }
 
-    if (file_exists($errorFile)) {
-      require_once $errorFile;
+    if ($errorFile !== '' && file_exists($errorFile)) {
+      require $errorFile;
     } else {
       echo '<div class="container-xl h-dvh flex column-direction center-center">';
       echo '<div class="card back8 br0 w100 flex column-direction center-center">';
       echo '<p class="x50 bold600 color-caution">Error</p>';
-      echo '<p class="x25 color2">' . ($msg[2] ?? 'Página no encontrada') . '</p>';
+      echo '<p class="x25 color2">' . htmlspecialchars((string)($msg[2] ?? 'Página no encontrada'), ENT_QUOTES | ENT_HTML5, 'UTF-8') . '</p>';
       echo '</div></div>';
     }
 
@@ -431,21 +579,31 @@ class Control
    */
   public function goback($link = '')
   {
+    $fallback = defined('LINK') && LINK !== '' ? (string)LINK : '/';
     if ($link === '') {
       $referer = $_SERVER['HTTP_REFERER'] ?? null;
-      $get = $_GET ? true : false;
-
-      if ($get && !is_null($referer)) {
-        $back = substr_replace($referer, '', strpos($referer, '?'));
-      } else {
-        $back = LINK;
+      if (is_string($referer) && trim($referer) !== '') {
+        $cleanReferer = SecurityModule::sanitizeRedirectUrl($referer, false);
+        if ($cleanReferer === '#' || $cleanReferer === '') {
+          return preg_replace('#(?<!:)//+#', '/', $fallback) ?? '/';
+        }
+        $qPos = strpos($cleanReferer, '?');
+        if (!empty($_GET) && $qPos !== false) {
+          $cleanReferer = substr($cleanReferer, 0, $qPos);
+        }
+        $normalized = preg_replace('#(?<!:)//+#', '/', $cleanReferer);
+        return ($normalized !== null && $normalized !== '') ? $normalized : '/';
       }
 
-      return preg_replace('#(?<!:)//+#', '/', $back);
-    } else {
-      $full = (defined('LINK') ? LINK : '') . '/' . ltrim($link, '/');
-      return preg_replace('#(?<!:)//+#', '/', $full);
+      return preg_replace('#(?<!:)//+#', '/', $fallback) ?? '/';
     }
+
+    $full = rtrim($fallback, '/') . '/' . ltrim((string)$link, '/');
+    $safe = SecurityModule::sanitizeRedirectUrl($full, false);
+    if ($safe === '#' || $safe === '') {
+      return preg_replace('#(?<!:)//+#', '/', $fallback) ?? '/';
+    }
+    return preg_replace('#(?<!:)//+#', '/', $safe) ?? '/';
   }
 
   // ============================================
@@ -528,11 +686,14 @@ class Control
       return ['error' => 'Tipo de archivo no permitido por seguridad'];
     }
 
-    if (!empty($allowed_types)) {
-      $normalizedAllowed = array_map(static fn($m) => strtolower(trim((string)$m)), $allowed_types);
-      if ($realMime === '' || !in_array($realMime, $normalizedAllowed, true)) {
-        return ['error' => 'Tipo de archivo no permitido'];
-      }
+    if (empty($allowed_types)) {
+      return ['error' => 'Lista de tipos MIME permitidos vacía (política fail-closed)'];
+    }
+
+    $normalizedAllowed = array_map(static fn($m) => strtolower(trim((string)$m)), (array)$allowed_types);
+    $normalizedAllowed = array_values(array_filter($normalizedAllowed, static fn(string $m): bool => $m !== ''));
+    if (empty($normalizedAllowed) || $realMime === '' || !in_array($realMime, $normalizedAllowed, true)) {
+      return ['error' => 'Tipo de archivo no permitido'];
     }
 
     // Prohibir extensiones ejecutables y de contenido activo en origen (RCE y Stored XSS)
@@ -570,15 +731,33 @@ class Control
       }
     }
 
-    // Confinar destino dentro de ROOT_PATH para prevenir path traversal
-    $cleanDest = trim(str_replace(['..', '\\', "\0"], ['', '/', ''], (string)$destination), '/');
+    // Confinar destino dentro de ROOT_PATH rechazando traversal y validando con realpath()
+    $rawDest = (string)$destination;
+    if ($this->hasUnsafePathToken($rawDest)) {
+      return ['error' => 'Ruta de destino inválida o insegura'];
+    }
+    $cleanDest = trim($rawDest, '/');
     if ($cleanDest === '') {
       $cleanDest = 'App/Public/Uploads';
     }
-    $upload_path = rtrim(ROOT_PATH, '/') . '/' . $cleanDest . '/';
+    $realRoot = realpath(rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/'));
+    if ($realRoot === false || !is_dir($realRoot)) {
+      return ['error' => 'Directorio raíz inválido'];
+    }
+    $normRoot = rtrim(str_replace('\\', '/', $realRoot), '/') . '/';
+    $upload_path = $normRoot . $cleanDest . '/';
     if (!is_dir($upload_path)) {
       mkdir($upload_path, 0755, true);
     }
+    $realUploadPath = realpath($upload_path);
+    if ($realUploadPath === false || !is_dir($realUploadPath)) {
+      return ['error' => 'No se pudo resolver el directorio de destino'];
+    }
+    $normUploadPath = rtrim(str_replace('\\', '/', $realUploadPath), '/') . '/';
+    if (!str_starts_with($normUploadPath, $normRoot)) {
+      return ['error' => 'Destino fuera del directorio raíz permitido'];
+    }
+    $upload_path = $normUploadPath;
 
     // Proteger el directorio de subidas contra ejecución de scripts PHP/CGI si no existe .htaccess
     $uploadHtaccess = $upload_path . '.htaccess';
@@ -615,8 +794,20 @@ class Control
   }
 
   // ============================================
-  // MÉTODOS HTTP DE RESPUESTA
+  // MÉTODOS HTTP DE RESPUESTA Y ENTRADA
   // ============================================
+
+  /**
+   * Lee y decodifica el cuerpo JSON de la petición actual de forma acotada y segura.
+   *
+   * @param int|null $maxBytes Tope en bytes (null = MAX_INPUT_BYTES o 10 MB).
+   * @return array|null Arreglo decodificado o null si el payload es inválido o excede el límite.
+   */
+  protected function jsonInput(?int $maxBytes = null): ?array
+  {
+    $res = PhpRuntimeHardener::readJsonInput($maxBytes);
+    return !empty($res['ok']) && is_array($res['data']) ? $res['data'] : null;
+  }
 
   /**
    * Envía una respuesta JSON limpia.

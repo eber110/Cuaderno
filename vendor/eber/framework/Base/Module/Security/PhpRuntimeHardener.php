@@ -448,6 +448,76 @@ class PhpRuntimeHardener
   }
 
   /**
+   * Lee y decodifica un cuerpo JSON de la petición de forma acotada y segura.
+   * Envuelve readBoundedInput() validando límite de bytes, JSON válido, profundidad y tipo array/objeto.
+   *
+   * @param int|null $maxBytes Tope en bytes (null = MAX_INPUT_BYTES o 10 MB).
+   * @param int $depth Profundidad máxima de anidamiento JSON (por defecto 64).
+   * @param string $stream Flujo origen (por defecto php://input).
+   * @return array{ok: bool, data: ?array, error: ?string, status: int}
+   */
+  public static function readJsonInput(?int $maxBytes = null, int $depth = 64, string $stream = 'php://input'): array
+  {
+    $depth = max(1, $depth);
+    $bounded = self::readBoundedInput($maxBytes, $stream);
+
+    if (empty($bounded['ok'])) {
+      if (!empty($bounded['exceeded'])) {
+        return [
+          'ok' => false,
+          'data' => null,
+          'error' => 'El cuerpo de la solicitud excede el tamaño máximo permitido.',
+          'status' => 413,
+        ];
+      }
+
+      return [
+        'ok' => false,
+        'data' => null,
+        'error' => 'No se pudo leer el cuerpo de la solicitud.',
+        'status' => 400,
+      ];
+    }
+
+    $raw = trim((string)($bounded['body'] ?? ''));
+    if ($raw === '') {
+      return [
+        'ok' => false,
+        'data' => null,
+        'error' => 'El cuerpo JSON está vacío.',
+        'status' => 400,
+      ];
+    }
+
+    try {
+      $decoded = json_decode($raw, true, $depth, JSON_THROW_ON_ERROR);
+    } catch (\JsonException) {
+      return [
+        'ok' => false,
+        'data' => null,
+        'error' => 'JSON inválido o profundidad máxima excedida.',
+        'status' => 400,
+      ];
+    }
+
+    if (!is_array($decoded)) {
+      return [
+        'ok' => false,
+        'data' => null,
+        'error' => 'El payload JSON debe ser un objeto o arreglo.',
+        'status' => 400,
+      ];
+    }
+
+    return [
+      'ok' => true,
+      'data' => $decoded,
+      'error' => null,
+      'status' => 200,
+    ];
+  }
+
+  /**
    * Valida la petición HTTP entrante contra vectores de ataque PHP 2026:
    * - upload_progress (CVE-2026-115560 / CVE-2026-109619)
    * - Conflicto Transfer-Encoding + Content-Length (CVE-2026-129289)

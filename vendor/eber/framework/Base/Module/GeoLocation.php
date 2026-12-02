@@ -7,24 +7,27 @@ use Exception;
 /**
  * Servicio unificado de geolocalización por dirección IP.
  * 
- * Estrategia híbrida:
- * 1. Comprueba si es IP local (127.0.0.1, ::1)
- * 2. Prioriza el driver local MaxMind MMDB (GeoIpModule) para máxima velocidad sin latencia de red.
- * 3. Si no existe la base de datos MMDB o no encuentra la IP, recurre al driver remoto de APIs HTTP (VisitModule).
+ * Estrategia local:
+ * 1. Comprueba si es IP local o privada vía SecurityModule::isLocalIp() / SafeHttpClient::isPublicIp().
+ * 2. Resuelve mediante el driver local MaxMind MMDB (GeoIpModule) sin latencia de red.
  */
 class GeoLocation
 {
-  private const LOCAL_IPS = ['::1', '127.0.0.1', 'localhost'];
-
   /**
    * Determina si una IP es de entorno local o privada.
    */
   public static function isLocalIp(string $ip): bool
   {
-    if (in_array($ip, self::LOCAL_IPS, true)) {
+    if (method_exists(SecurityModule::class, 'isLocalIp')) {
+      return SecurityModule::isLocalIp($ip);
+    }
+
+    $clean = trim($ip);
+    if ($clean === '' || strtolower($clean) === 'localhost') {
       return true;
     }
-    return !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+
+    return !\Base\Module\Security\SafeHttpClient::isPublicIp($clean);
   }
 
   /**
@@ -73,26 +76,7 @@ class GeoLocation
           ];
         }
       } catch (Exception $e) {
-        // Fallback silencioso a API remota
-      }
-    }
-
-    // 3. Fallback: Driver remoto vía API HTTP (VisitModule)
-    if (class_exists(VisitModule::class)) {
-      try {
-        $geo = VisitModule::fetchGeoData($ip);
-        $code = $geo['codigo'] ?? $geo['codigo_pais'] ?? 'N/A';
-        if (is_array($geo) && !empty($code) && $code !== 'N/A') {
-          return [
-            'ip'           => $ip,
-            'country_code' => $code,
-            'country_name' => $geo['pais'] ?? 'Desconocido',
-            'city_name'    => $geo['ciudad'] ?? 'Desconocido',
-            'source'       => 'remote_api'
-          ];
-        }
-      } catch (Exception $e) {
-        error_log("GeoLocation remote API error: " . $e->getMessage());
+        error_log("GeoLocation MaxMind lookup error: " . $e->getMessage());
       }
     }
 

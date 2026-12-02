@@ -519,7 +519,8 @@ class SessionRegistry
         'session_files_removed' => $removedFiles,
       ];
     } catch (\Throwable $e) {
-      return ['success' => false, 'message' => 'Error revocando sesión: ' . $e->getMessage()];
+      error_log('[SessionRegistry::revokeBySid] ' . $e->getMessage());
+      return ['success' => false, 'message' => 'Error interno al revocar la sesión.'];
     }
   }
 
@@ -582,7 +583,8 @@ class SessionRegistry
         'session_files_removed' => $removedFiles,
       ];
     } catch (\Throwable $e) {
-      return ['success' => false, 'message' => 'Error revocando sesiones del usuario: ' . $e->getMessage()];
+      error_log('[SessionRegistry::revokeAllByUser] ' . $e->getMessage());
+      return ['success' => false, 'message' => 'Error interno al revocar sesiones del usuario.'];
     }
   }
 
@@ -624,7 +626,8 @@ class SessionRegistry
         'session_files_removed' => $removedFiles,
       ];
     } catch (\Throwable $e) {
-      return ['success' => false, 'message' => 'Error eliminando token: ' . $e->getMessage()];
+      error_log('[SessionRegistry::deleteBySid] ' . $e->getMessage());
+      return ['success' => false, 'message' => 'Error interno al eliminar el token.'];
     }
   }
 
@@ -735,12 +738,13 @@ class SessionRegistry
         'users'        => $users,
       ];
     } catch (\Throwable $e) {
+      error_log('[SessionRegistry::searchUsers] ' . $e->getMessage());
       return [
         'success'      => false,
         'table_exists' => true,
         'driver'       => $driver,
         'users'        => [],
-        'message'      => 'Error consultando usuarios: ' . $e->getMessage(),
+        'message'      => 'Error interno al consultar usuarios.',
       ];
     }
   }
@@ -850,7 +854,8 @@ class SessionRegistry
         'sessions' => $sessions,
       ];
     } catch (\Throwable $e) {
-      return ['success' => false, 'message' => 'Error obteniendo sesiones del usuario: ' . $e->getMessage()];
+      error_log('[SessionRegistry::getUserSessions] ' . $e->getMessage());
+      return ['success' => false, 'message' => 'Error interno al obtener sesiones del usuario.'];
     }
   }
 

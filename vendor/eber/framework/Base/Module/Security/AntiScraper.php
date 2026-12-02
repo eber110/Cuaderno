@@ -242,7 +242,7 @@ class AntiScraper
   {
     self::setSecurityHeaders();
 
-    $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+    $ip = \Base\Module\SecurityModule::resolveClientIp();
     $uri = $_SERVER['REQUEST_URI'] ?? '/';
     $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
 

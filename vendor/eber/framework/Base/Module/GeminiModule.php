@@ -43,10 +43,15 @@ class GeminiModule
       return '';
     }
 
-    $model = $options['model'] ?? $this->defaultModel;
+    $model = trim((string)($options['model'] ?? $this->defaultModel));
+    if (!preg_match('/^[a-zA-Z0-9._-]+$/', $model)) {
+      error_log("GeminiModule: Nombre de modelo inválido");
+      return '';
+    }
+
     $temperature = $options['temperature'] ?? 0.7;
 
-    $rawApiUrl = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . $this->apiKey;
+    $rawApiUrl = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
     $apiUrl = class_exists(\Base\Module\Security\SafeHttpClient::class)
       ? (\Base\Module\Security\SafeHttpClient::normalizeUrl($rawApiUrl, true) ?? '')
       : $rawApiUrl;
@@ -82,11 +87,13 @@ class GeminiModule
       ];
     }
 
+    $cleanApiKey = str_replace(["\r", "\n", "\0"], '', $this->apiKey);
     $ch = curl_init($apiUrl);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_HTTPHEADER, [
-      'Content-Type: application/json'
+      'Content-Type: application/json',
+      'x-goog-api-key: ' . $cleanApiKey,
     ]);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
@@ -151,8 +158,7 @@ class GeminiModule
   public function generateSummary(string $text, int $maxWords = 50): string
   {
     if (empty($this->apiKey)) {
-      $words = explode(' ', strip_tags($text));
-      return implode(' ', array_slice($words, 0, $maxWords)) . (count($words) > $maxWords ? '...' : '');
+      return TextModule::truncateRaw($text, $maxWords, '...');
     }
 
     $prompt = "Escribe un resumen con gancho magnético diseñado para redes sociales. Debe tener aproximadamente {$maxWords} palabras. No añadas introducciones ni saludos, ve directo al texto:\n\n" . strip_tags($text);
@@ -167,7 +173,6 @@ class GeminiModule
     }
 
     // Fallback si la llamada falla
-    $words = explode(' ', strip_tags($text));
-    return implode(' ', array_slice($words, 0, $maxWords)) . (count($words) > $maxWords ? '...' : '');
+    return TextModule::truncateRaw($text, $maxWords, '...');
   }
 }

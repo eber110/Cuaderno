@@ -20,58 +20,6 @@ namespace Base\Module;
 class VisitModule
 {
   /**
-   * TTL del caché en segundos (24 horas).
-   */
-  private const CACHE_TTL = 86400;
-
-  /**
-   * Directorio de caché para geolocalización.
-   */
-  private static ?string $cacheDir = null;
-
-  /**
-   * Obtiene la URL de la API primaria de geolocalización.
-   */
-  private static function getGeoApiPrimary(): string
-  {
-    return defined('GEO_API_PRIMARY') ? GEO_API_PRIMARY : 'https://api.ipquery.io/';
-  }
-
-  /**
-   * Obtiene la URL de la API secundaria/fallback de geolocalización.
-   */
-  private static function getGeoApiFallback(): string
-  {
-    return defined('GEO_API_FALLBACK') ? GEO_API_FALLBACK : 'https://ip.guide/';
-  }
-
-  /**
-   * Obtiene el timeout de conexión en segundos.
-   */
-  private static function getConnectTimeout(): int
-  {
-    return defined('GEO_CONNECT_TIMEOUT') ? GEO_CONNECT_TIMEOUT : 3;
-  }
-
-  /**
-   * Obtiene el timeout total de request en segundos.
-   */
-  private static function getRequestTimeout(): int
-  {
-    return defined('GEO_REQUEST_TIMEOUT') ? GEO_REQUEST_TIMEOUT : 3;
-  }
-
-  /**
-   * IPs consideradas locales.
-   */
-  private const LOCAL_IPS = ['::1', '127.0.0.1'];
-
-  /**
-   * Modo debug (poner en false en producción).
-   */
-  private const DEBUG = false;
-
-  /**
    * Inicializa la sesión de geolocalización.
    * 
    * Verifica si es necesario actualizar los datos de ubicación
@@ -139,27 +87,22 @@ class VisitModule
   }
 
   /**
-   * Verifica si la IP es local (desarrollo).
+   * Verifica si la IP es local o privada (delegando en SecurityModule / SafeHttpClient).
    * 
    * @param string|null $ip IP a verificar.
-   * @return bool True si es IP local.
+   * @return bool True si es IP local o no enrutable.
    */
   public static function isLocalIp(?string $ip): bool
   {
-    if ($ip === null) {
+    if (method_exists(SecurityModule::class, 'isLocalIp')) {
+      return SecurityModule::isLocalIp($ip);
+    }
+
+    if ($ip === null || trim($ip) === '') {
       return true;
     }
 
-    if (in_array($ip, self::LOCAL_IPS)) {
-      return true;
-    }
-
-    // IPs de red local
-    if (strpos($ip, '192.168.') === 0 || strpos($ip, '10.') === 0) {
-      return true;
-    }
-
-    return false;
+    return !\Base\Module\Security\SafeHttpClient::isPublicIp(trim($ip));
   }
 
   /**
@@ -265,182 +208,6 @@ class VisitModule
     }
 
     return $defaultData;
-  }
-
-  /**
-   * Consulta una API de geolocalización.
-   * 
-   * @param string $ip IP a consultar.
-   * @param string $apiUrl URL base de la API.
-   * @return array|null Respuesta decodificada o null si falló.
-   */
-  private static function queryGeoApi(string $ip, string $apiUrl): ?array
-  {
-    $rawUrl = $apiUrl . rawurlencode($ip);
-    $targetUrl = class_exists(\Base\Module\Security\SafeHttpClient::class)
-      ? \Base\Module\Security\SafeHttpClient::normalizeUrl($rawUrl, false)
-      : $rawUrl;
-    if ($targetUrl === null) {
-      return null;
-    }
-
-    $ch = curl_init();
-
-    $curlOpts = [
-      CURLOPT_URL => $targetUrl,
-      CURLOPT_RETURNTRANSFER => true,
-      CURLOPT_CONNECTTIMEOUT => self::getConnectTimeout(),
-      CURLOPT_TIMEOUT => self::getRequestTimeout(),
-      CURLOPT_FOLLOWLOCATION => false,
-      CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-      CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-      CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; FrameGeoClient/1.0)',
-      CURLOPT_SSL_VERIFYPEER => true,
-      CURLOPT_SSL_VERIFYHOST => 2
-    ];
-
-    if (class_exists(\Base\Module\Security\SafeHttpClient::class)) {
-      $curlOpts[CURLOPT_HEADERFUNCTION] = \Base\Module\Security\SafeHttpClient::createHeaderGuard();
-    }
-
-    if (class_exists('\\Composer\\CaBundle\\CaBundle')) {
-      $caBundle = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
-      if ($caBundle && file_exists($caBundle)) {
-        $curlOpts[CURLOPT_CAINFO] = $caBundle;
-      }
-    }
-
-    curl_setopt_array($ch, $curlOpts);
-
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-
-    if ($response === false || $httpCode < 200 || $httpCode >= 300) {
-      return null;
-    }
-
-    return json_decode($response, true);
-  }
-
-  /**
-   * Normaliza la respuesta de la API según su origen.
-   * 
-   * @param array $response Respuesta de la API.
-   * @param string $ip IP consultada.
-   * @param string $source 'ipguide' o 'ipquery'.
-   * @return array Datos normalizados.
-   */
-  private static function normalizeGeoResponse(array $response, string $ip, string $source = 'ipquery'): array
-  {
-    if (empty($response) || (!isset($response['location']) && !isset($response['country']))) {
-      return [
-        'ip' => $ip,
-        'pais' => 'Desconocido',
-        'codigo' => 'N/A',
-        'region' => 'Desconocido',
-        'ciudad' => 'Desconocido'
-      ];
-    }
-
-    $loc = $response['location'] ?? [];
-
-    // 1. Formato ipquery.io (https://api.ipquery.io/)
-    if (isset($loc['country_code'])) {
-      return [
-        'ip' => $response['ip'] ?? $ip,
-        'pais' => $loc['country'] ?? 'Desconocido',
-        'codigo' => $loc['country_code'] ?? 'N/A',
-        'region' => $loc['state'] ?? 'Desconocido',
-        'ciudad' => $loc['city'] ?? 'Desconocido'
-      ];
-    }
-
-    // 2. Formato ip.guide (https://ip.guide/)
-    $codigo = $response['network']['autonomous_system']['country'] ?? 'N/A';
-    return [
-      'ip' => $response['ip'] ?? $ip,
-      'pais' => $loc['country'] ?? 'Desconocido',
-      'codigo' => $codigo,
-      'region' => $loc['timezone'] ?? 'Desconocido',
-      'ciudad' => $loc['city'] ?? 'Desconocido'
-    ];
-  }
-
-  /**
-   * Obtiene datos del caché.
-   */
-  private static function getFromCache(string $ip): ?array
-  {
-    $cacheFile = self::getCacheFilePath($ip);
-
-    if (!is_readable($cacheFile)) {
-      return null;
-    }
-
-    if ((time() - filemtime($cacheFile)) >= self::CACHE_TTL) {
-      return null;
-    }
-
-    $content = @file_get_contents($cacheFile);
-    if ($content === false) {
-      return null;
-    }
-
-    $data = json_decode($content, true);
-    if ($data === null) {
-      return null;
-    }
-
-    // Usar la fuente guardada en caché para normalizar correctamente
-    $source = $data['_api_source'] ?? 'ipquery';
-    $normalized = self::normalizeGeoResponse($data, $ip, $source);
-
-    if (empty($normalized['pais']) || $normalized['pais'] === 'Desconocido') {
-      return null;
-    }
-
-    return $normalized;
-  }
-
-  /**
-   * Guarda datos en caché.
-   */
-  private static function saveToCache(string $ip, array $data): void
-  {
-    // Solo guardar en caché de disco si contiene datos reales de ubicación
-    if (empty($data['location']) && empty($data['country'])) {
-      return;
-    }
-
-    $cacheDir = self::getCacheDir();
-
-    if (!is_dir($cacheDir)) {
-      @mkdir($cacheDir, 0755, true);
-    }
-
-    $cacheFile = self::getCacheFilePath($ip);
-    @file_put_contents($cacheFile, json_encode($data), LOCK_EX);
-  }
-
-  /**
-   * Obtiene el directorio de caché.
-   */
-  private static function getCacheDir(): string
-  {
-    if (self::$cacheDir === null) {
-      self::$cacheDir = ROOT_PATH . '/Logs/VisitLog/';
-    }
-    return self::$cacheDir;
-  }
-
-  /**
-   * Obtiene la ruta del archivo de caché para una IP.
-   */
-  private static function getCacheFilePath(string $ip): string
-  {
-    $safeIp = str_replace([':', '.'], '-', $ip);
-    return self::getCacheDir() . DIRECTORY_SEPARATOR . "ip_{$safeIp}.json";
   }
 
   /**

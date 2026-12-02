@@ -31,6 +31,17 @@ class IntrusionLogger
   }
 
   /**
+   * Elimina saltos de línea y bytes nulos para mitigar inyección CRLF en archivos de log.
+   *
+   * @param mixed $value Valor a limpiar.
+   * @return string Cadena segura en una sola línea.
+   */
+  private static function sanitizeLogValue(mixed $value): string
+  {
+    return str_replace(["\r", "\n", "\0"], '', (string)$value);
+  }
+
+  /**
    * Registra un evento de intrusión.
    *
    * @param string $reason Descripción o motivo de la amenaza.
@@ -39,15 +50,16 @@ class IntrusionLogger
    */
   public static function log(string $reason, array $context = [], bool $incrementCount = true): void
   {
-    $ip = $context['ip'] ?? (\Base\Module\SecurityModule::resolveClientIp());
-    $uri = $context['url'] ?? $context['uri'] ?? $_SERVER['REQUEST_URI'] ?? 'unknown';
-    $method = $context['method'] ?? $_SERVER['REQUEST_METHOD'] ?? 'unknown';
-    $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
+    $ip = self::sanitizeLogValue($context['ip'] ?? (\Base\Module\SecurityModule::resolveClientIp()));
+    $uri = self::sanitizeLogValue($context['url'] ?? $context['uri'] ?? $_SERVER['REQUEST_URI'] ?? 'unknown');
+    $method = self::sanitizeLogValue($context['method'] ?? $_SERVER['REQUEST_METHOD'] ?? 'unknown');
+    $userAgent = self::sanitizeLogValue($_SERVER['HTTP_USER_AGENT'] ?? 'unknown');
+    $cleanReason = self::sanitizeLogValue($reason);
 
     $timestamp = date('Y-m-d H:i:s');
     $logEntry = [
       'timestamp' => $timestamp,
-      'reason' => $reason,
+      'reason' => $cleanReason,
       'ip' => $ip,
       'method' => $method,
       'uri' => $uri,
@@ -55,7 +67,7 @@ class IntrusionLogger
       'context' => $context
     ];
 
-    // 1. Guardar en App/Safety/intrusions.log
+    // 1. Guardar en App/Safety/intrusions.log (una línea por entrada, libre de CRLF/NUL)
     $logFile = self::getLogFilePath('log');
     $formattedMessage = sprintf(
       "[%s] INTRUSION DETECTED | IP: %s | Method: %s | URI: %s | Reason: %s | UserAgent: %s\n",
@@ -63,11 +75,12 @@ class IntrusionLogger
       $ip,
       $method,
       $uri,
-      $reason,
+      $cleanReason,
       $userAgent
     );
     if (!empty($context['details'])) {
-      $formattedMessage .= "   Details: " . json_encode($context['details'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+      $detailsJson = self::sanitizeLogValue((string)json_encode($context['details'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+      $formattedMessage .= "   Details: " . $detailsJson . "\n";
     }
     @file_put_contents($logFile, $formattedMessage, FILE_APPEND | LOCK_EX);
 
@@ -86,7 +99,7 @@ class IntrusionLogger
     }
 
     if ($incrementCount && class_exists('\\Base\\Module\\Security\\AccessBlocker')) {
-      AccessBlocker::recordIntrusionAttempt($ip, $reason);
+      AccessBlocker::recordIntrusionAttempt($ip, $cleanReason);
     }
   }
 

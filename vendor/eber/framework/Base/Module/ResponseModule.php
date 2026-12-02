@@ -41,7 +41,15 @@ class ResponseModule
       header("$key: $value");
     }
 
-    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    $flags = JSON_UNESCAPED_UNICODE;
+    $isDev = class_exists(SecurityModule::class)
+      ? SecurityModule::isDevelopment()
+      : (defined('ENVIRONMENT') && in_array(strtolower(trim((string)ENVIRONMENT)), ['local', 'development', 'dev', 'testing', 'test'], true));
+    if ($isDev) {
+      $flags |= JSON_PRETTY_PRINT;
+    }
+
+    echo json_encode($data, $flags);
     exit;
   }
 
@@ -114,7 +122,8 @@ class ResponseModule
         if ($cssClass === null) {
           echo $message;
         } else {
-          echo '<div class="' . $cssClass . ' ' . $type . '">' . $message . '</div>';
+          $safeCssClass = htmlspecialchars($cssClass, ENT_QUOTES, 'UTF-8');
+          echo '<div class="' . $safeCssClass . ' ' . $type . '">' . $message . '</div>';
         }
 
         return;

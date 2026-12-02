@@ -6,6 +6,7 @@ use Base\Module\Security\AccessBlocker;
 use Base\Module\Security\AntiScraper;
 use Base\Module\Security\IntrusionLogger;
 use Base\Module\Security\RouteScanner;
+use Base\Module\Security\SafeHttpClient;
 
 /**
  * Módulo de Seguridad Centralizado y Fachada (Facade).
@@ -794,18 +795,59 @@ class SecurityModule
     return \Base\Module\Security\PhpRuntimeHardener::verifyPharOpenSslSignature($pharPath, $expectedSha256);
   }
 
+  /**
+   * Genera un hash seguro para la contraseña delegando en AuthModule::hashPassword()
+   * (PASSWORD_ARGON2ID con fallback automático a PASSWORD_BCRYPT cost 12).
+   *
+   * @param string $password Contraseña en texto plano.
+   * @return string Hash generado.
+   */
   public static function hashPassword(string $password): string
   {
-    return password_hash($password, PASSWORD_ARGON2ID, [
-      'memory_cost' => 65536,
-      'time_cost' => 4,
-      'threads' => 3
-    ]);
+    return AuthModule::hashPassword($password);
   }
 
+  /**
+   * Verifica una contraseña contra su hash almacenado delegando en AuthModule::verifyPassword().
+   *
+   * @param string $password Contraseña en texto plano.
+   * @param string $hash Hash almacenado.
+   * @return bool True si coincide.
+   */
   public static function verifyPassword(string $password, string $hash): bool
   {
-    return password_verify($password, $hash);
+    return AuthModule::verifyPassword($password, $hash);
+  }
+
+  /**
+   * Verifica si una dirección IP (IPv4/IPv6 o mapeada) es pública y enrutable delegando en SafeHttpClient.
+   *
+   * @param string $ip Dirección IP a validar.
+   * @return bool True si es pública y enrutable.
+   */
+  public static function isPublicIp(string $ip): bool
+  {
+    return SafeHttpClient::isPublicIp($ip);
+  }
+
+  /**
+   * Determina si una dirección IP es local, privada, reservada o no enrutable delegando en SafeHttpClient::isPublicIp().
+   *
+   * @param string|null $ip Dirección IP a evaluar.
+   * @return bool True si es local/privada/inválida.
+   */
+  public static function isLocalIp(?string $ip): bool
+  {
+    if ($ip === null) {
+      return true;
+    }
+
+    $clean = trim($ip, "[] \t\n\r\0\x0B");
+    if ($clean === '' || strtolower($clean) === 'localhost') {
+      return true;
+    }
+
+    return !SafeHttpClient::isPublicIp($clean);
   }
 
   public static function generateToken(int $length = 32): string

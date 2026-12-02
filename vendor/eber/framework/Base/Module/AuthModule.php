@@ -3,6 +3,7 @@
 namespace Base\Module;
 
 use Base\Builder\Builder;
+use Base\Module\Security\AccessBlocker;
 use Base\Module\Security\SessionRegistry;
 use Exception;
 
@@ -27,6 +28,151 @@ use Exception;
  */
 class AuthModule
 {
+  /**
+   * Hash Argon2id ficticio válido (m=65536, t=4, p=3) para mitigación en tiempo constante contra enumeración.
+   */
+  private const DUMMY_ARGON2ID_HASH = '$argon2id$v=19$m=65536,t=4,p=3$VktSYUl2c2tzREZwb2IwTw$G4RG/o69zNhZF053yL9L/NlaqlobpVE4Ofg9i7QGNbo';
+
+  /**
+   * Hash Bcrypt ficticio válido (cost=12) usado como fallback cuando falta PASSWORD_ARGON2ID.
+   */
+  private const DUMMY_BCRYPT_HASH = '$2y$12$MZ4mcOR8nyT.a8WGEteYAukrVsYEByyGM1eBss5DmX3rPqCp97WpW';
+
+  /**
+   * Límite de entradas rastreadas en el archivo de rate limiting de autenticación.
+   */
+  private const MAX_RATE_LIMIT_KEYS = 5000;
+
+  /**
+   * Último mensaje de error genérico generado por attempt().
+   */
+  private static ?string $lastError = null;
+
+  /**
+   * Devuelve el último mensaje de error unificado de autenticación.
+   *
+   * @return string|null Mensaje genérico de error o null si no hubo fallo.
+   */
+  public static function getLastError(): ?string
+  {
+    return self::$lastError;
+  }
+
+  /**
+   * Resuelve la ruta del archivo JSON para rate limiting de autenticación sin contaminar el repo del framework.
+   */
+  private static function getRateLimitStoragePath(): string
+  {
+    if (defined('ROUTE_SAFETY')) {
+      $safetyDir = rtrim(str_replace('\\', '/', (string)ROUTE_SAFETY), '/');
+      if (is_dir(dirname($safetyDir))) {
+        return $safetyDir . '/auth_rate_limits.json';
+      }
+    }
+
+    if (defined('ROOT_PATH')) {
+      $root = rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/');
+      if (is_dir($root . '/App')) {
+        return $root . '/App/Safety/auth_rate_limits.json';
+      }
+    }
+
+    $key = sha1((string)(defined('ROOT_PATH') ? ROOT_PATH : getcwd()));
+    return str_replace('\\', '/', sys_get_temp_dir()) . '/frame_auth_rl_' . $key . '.json';
+  }
+
+  /**
+   * Poda entradas expiradas del almacenamiento de rate limiting de login.
+   */
+  private static function pruneRateLimits(array &$data, int $now, int $windowSeconds): void
+  {
+    foreach ($data as $k => $timestamps) {
+      if (!is_array($timestamps)) {
+        unset($data[$k]);
+        continue;
+      }
+      $recent = array_values(array_filter(
+        $timestamps,
+        static fn($ts): bool => ($now - (int)$ts) <= $windowSeconds
+      ));
+      if (empty($recent)) {
+        unset($data[$k]);
+      } else {
+        $data[$k] = $recent;
+      }
+    }
+
+    if (count($data) > self::MAX_RATE_LIMIT_KEYS) {
+      $data = array_slice($data, -self::MAX_RATE_LIMIT_KEYS, null, true);
+    }
+  }
+
+  /**
+   * Verifica si la combinación IP/identificador o la IP superó el umbral de intentos fallidos.
+   */
+  private static function isAttemptRateLimited(string $pairKey, string $ipKey, int $maxAttempts, int $windowSeconds): bool
+  {
+    if ($maxAttempts <= 0 || $windowSeconds <= 0) {
+      return false;
+    }
+
+    $storage = self::getRateLimitStoragePath();
+    if (!is_file($storage)) {
+      return false;
+    }
+
+    $ipCap = max($maxAttempts * 4, 20);
+    return (bool)AccessBlocker::updateJsonTransaction(
+      $storage,
+      [],
+      static function (array &$data, bool &$dirty) use ($pairKey, $ipKey, $maxAttempts, $ipCap, $windowSeconds): bool {
+        $now = time();
+        $beforeCount = count($data);
+        self::pruneRateLimits($data, $now, $windowSeconds);
+        if (count($data) !== $beforeCount) {
+          $dirty = true;
+        }
+
+        $pairCount = isset($data[$pairKey]) && is_array($data[$pairKey]) ? count($data[$pairKey]) : 0;
+        $ipCount = isset($data[$ipKey]) && is_array($data[$ipKey]) ? count($data[$ipKey]) : 0;
+
+        return $pairCount >= $maxAttempts || $ipCount >= $ipCap;
+      }
+    );
+  }
+
+  /**
+   * Registra un intento fallido o limpia los intentos tras un login exitoso.
+   */
+  private static function updateAttemptRateLimit(string $pairKey, string $ipKey, int $windowSeconds, bool $clearPair = false): void
+  {
+    if ($windowSeconds <= 0) {
+      return;
+    }
+
+    $storage = self::getRateLimitStoragePath();
+    AccessBlocker::updateJsonTransaction(
+      $storage,
+      [],
+      static function (array &$data, bool &$dirty) use ($pairKey, $ipKey, $windowSeconds, $clearPair): void {
+        $now = time();
+        self::pruneRateLimits($data, $now, $windowSeconds);
+
+        if ($clearPair) {
+          if (isset($data[$pairKey])) {
+            unset($data[$pairKey]);
+          }
+          $dirty = true;
+          return;
+        }
+
+        $data[$pairKey][] = $now;
+        $data[$ipKey][] = $now;
+        $dirty = true;
+      }
+    );
+  }
+
   /**
    * Genera un hash seguro para la contraseña.
    * Utiliza PASSWORD_ARGON2ID si está disponible en PHP, de lo contrario PASSWORD_BCRYPT.
@@ -60,12 +206,16 @@ class AuthModule
 
   /**
    * Intenta autenticar a un usuario buscando en la base de datos y verificando su contraseña.
+   * Ejecuta verificación en tiempo constante contra un hash ficticio cuando el usuario no existe
+   * para prevenir enumeración, unifica el mensaje de fallo e integra rate limiting básico.
    *
    * @param string $identifier Identificador (correo, nombre de usuario, etc.)
    * @param string $password Contraseña en texto plano
    * @param string $table Nombre de la tabla de usuarios (por defecto 'users')
    * @param string $column Nombre de la columna de identificación (por defecto 'email')
    * @param string $passwordColumn Nombre de la columna que almacena el hash de la clave (por defecto 'password')
+   * @param int $maxAttempts Máximo de intentos fallidos permitidos en la ventana (0 desactiva el límite)
+   * @param int $windowSeconds Ventana de tiempo en segundos para rate limiting (por defecto 300)
    * @return bool True si la autenticación fue exitosa
    */
   public static function attempt(
@@ -73,21 +223,46 @@ class AuthModule
     string $password,
     string $table = 'users',
     string $column = 'email',
-    string $passwordColumn = 'password'
+    string $passwordColumn = 'password',
+    int $maxAttempts = 5,
+    int $windowSeconds = 300
   ): bool {
+    self::$lastError = null;
+    $clientIp = class_exists(SecurityModule::class)
+      ? SecurityModule::resolveClientIp()
+      : (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $normId = strtolower(trim($identifier));
+    $pairKey = 'pair_' . hash('sha256', $clientIp . '|' . $normId);
+    $ipKey = 'ip_' . hash('sha256', $clientIp);
+
+    if (self::isAttemptRateLimited($pairKey, $ipKey, $maxAttempts, $windowSeconds)) {
+      self::$lastError = 'Demasiados intentos de inicio de sesión. Intente nuevamente más tarde.';
+      return false;
+    }
+
     try {
       $builder = new Builder($table);
       $user = $builder->where($column, $identifier)->get_one();
 
-      if (empty($user) || !isset($user[0])) {
+      $userData = (is_array($user) && isset($user[0]) && is_array($user[0])) ? $user[0] : null;
+      $storedHash = ($userData !== null && !empty($userData[$passwordColumn]))
+        ? (string)$userData[$passwordColumn]
+        : '';
+
+      $dummyHash = defined('PASSWORD_ARGON2ID') ? self::DUMMY_ARGON2ID_HASH : self::DUMMY_BCRYPT_HASH;
+      $hashToVerify = $storedHash !== '' ? $storedHash : $dummyHash;
+      $isValidPassword = self::verifyPassword($password, $hashToVerify);
+
+      if ($userData === null || $storedHash === '' || !$isValidPassword) {
+        if ($maxAttempts > 0) {
+          self::updateAttemptRateLimit($pairKey, $ipKey, $windowSeconds, false);
+        }
+        self::$lastError = 'Credenciales inválidas.';
         return false;
       }
 
-      $userData = $user[0];
-      $storedHash = $userData[$passwordColumn] ?? null;
-
-      if (!$storedHash || !self::verifyPassword($password, (string)$storedHash)) {
-        return false;
+      if ($maxAttempts > 0) {
+        self::updateAttemptRateLimit($pairKey, $ipKey, $windowSeconds, true);
       }
 
       // No guardar el hash de la contraseña en la sesión
@@ -95,8 +270,9 @@ class AuthModule
 
       self::login($userData);
       return true;
-    } catch (Exception $e) {
+    } catch (\Throwable $e) {
       error_log("AuthModule::attempt error: " . $e->getMessage());
+      self::$lastError = 'Credenciales inválidas.';
       return false;
     }
   }

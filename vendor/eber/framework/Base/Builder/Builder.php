@@ -7,11 +7,19 @@ use Core\Conexion;
 use Core\ErrorHandler;
 use PDOException;
 use PDO;
+use Base\Module\AuthModule;
 use Base\Module\SecurityModule;
 use Base\Module\Session;
 
 class Builder
 {
+
+  /**
+   * Caché estática por conexión PDO del nombre de la tabla de rate limits.
+   *
+   * @var array<string, string|false>
+   */
+  protected static array $rateLimitsTableCache = [];
 
   protected ?PDO $pdo = null;
   protected $table;
@@ -162,8 +170,8 @@ class Builder
       return true;
     }
 
-    // Usamos una instancia limpia para no alterar el estado de esta consulta
-    $db = new self($tableName);
+    // Usamos una instancia limpia compartiendo la conexión PDO actual
+    $db = new self($tableName, $this->pdo_conexion());
     $record = $db->where('ip', $ip)->where('action_key', $actionKey)->get_one();
 
     if ($record && !empty($record[0])) {
@@ -204,7 +212,8 @@ class Builder
       return;
     }
 
-    $db = new self($tableName);
+    $pdo = $this->pdo_conexion();
+    $db = new self($tableName, $pdo);
     $record = $db->where('ip', $ip)->where('action_key', $actionKey)->get_one();
 
     if ($record && !empty($record[0])) {
@@ -222,7 +231,7 @@ class Builder
           : date('Y-m-d H:i:s', time() + $this->rateLimitBlockSeconds);
       }
 
-      $db2 = new self($tableName);
+      $db2 = new self($tableName, $pdo);
       // Actualizamos usando una consulta directa para soportar múltiples WHERE dinámicamente
       $sql = "UPDATE {$tableName} SET attempts = ?, blocked_until = ?, last_attempt = ? WHERE ip = ? AND action_key = ?";
       $db2->query_foreign($sql, [$updateData['attempts'], $updateData['blocked_until'] ?? null, $updateData['last_attempt'], $ip, $actionKey]);
@@ -241,7 +250,7 @@ class Builder
           : date('Y-m-d H:i:s', time() + $this->rateLimitBlockSeconds);
       }
 
-      $db2 = new self($tableName);
+      $db2 = new self($tableName, $pdo);
       $db2->create($insertData);
     }
   }
@@ -261,7 +270,7 @@ class Builder
       return;
     }
 
-    $db = new self($tableName);
+    $db = new self($tableName, $this->pdo_conexion());
     $sql = "DELETE FROM {$tableName} WHERE ip = ? AND action_key = ?";
     $db->query_foreign($sql, [$ip, $actionKey]);
   }
@@ -269,20 +278,34 @@ class Builder
   /**
    * Resuelve dinámicamente el nombre de la tabla de rate limits evitando valores hardcodeados
    * y garantizando compatibilidad entre SQLite, MySQL y PostgreSQL.
+   * Cachea el resultado estáticamente por conexión PDO.
    *
    * @return string|false
    */
   protected function resolveRateLimitsTable(): string|false
   {
+    $pdo = $this->pdo_conexion();
+    if ($pdo === null) {
+      return false;
+    }
+
     $candidate = defined('RATELIMITS_TABLE') ? RATELIMITS_TABLE : 'ratelimits';
-    $db = new self($candidate);
+    $cacheKey = spl_object_id($pdo) . ':' . $candidate;
+
+    if (array_key_exists($cacheKey, self::$rateLimitsTableCache)) {
+      return self::$rateLimitsTableCache[$cacheKey];
+    }
+
+    $db = new self($candidate, $pdo);
+    $resolved = false;
     if ($db->table_exist($candidate)) {
-      return $candidate;
+      $resolved = $candidate;
+    } elseif ($db->table_exist('RateLimits')) {
+      $resolved = 'RateLimits';
     }
-    if ($db->table_exist('RateLimits')) {
-      return 'RateLimits';
-    }
-    return false;
+
+    self::$rateLimitsTableCache[$cacheKey] = $resolved;
+    return $resolved;
   }
 
   /**
@@ -480,31 +503,18 @@ class Builder
       // Guardamos el statement para poder usar fetch(), fetchAll(), etc., después.
       $this->query = $stmt;
 
-      // 3. Obtenemos la información de las columnas
+      // 3. Registramos conteo de columnas; la metadata se resuelve de forma diferida en getColumnMeta().
       $this->columnTotal = $stmt->columnCount();
+      $this->infoColumn = [];
 
-      // Verificamos si la consulta es un SELECT (que devuelve columnas)
-      if ($this->columnTotal > 0) {
-
-        // getColumnMeta() necesita un bucle para obtener la info de cada columna.
-        $this->infoColumn = []; // Inicializamos el array de información
-
-        for ($i = 0; $i < $this->columnTotal; $i++) {
-
-          // Obtenemos la metadata de la columna en la posición $i
-          $this->infoColumn[] = $stmt->getColumnMeta($i);
-        }
-      } else {
-
-        // Si no es un SELECT (INSERT, UPDATE, DELETE), el array de info estará vacío.
-        $this->infoColumn = [];
-      }
-
-      // Obtenemos el ID del último registro insertado (si la consulta fue un INSERT).
-      $this->last_id = $pdo->lastInsertId();
+      // Obtenemos el ID del último registro insertado solo si la consulta fue un INSERT.
+      $this->last_id = preg_match('/^\s*INSERT\b/i', (string)$sql) === 1
+        ? $pdo->lastInsertId()
+        : false;
 
       return $this;
     } catch (PDOException $e) {
+      $this->last_id = false;
 
       // 4. Mejoramos el manejo de errores para obtener el mensaje real.
       $this->query_error = [
@@ -608,6 +618,34 @@ class Builder
   }
 
   /**
+   * Obtiene de forma diferida (lazy) la metadata de columnas de la última consulta ejecutada.
+   *
+   * @return array<int, array<string, mixed>>
+   */
+  public function getColumnMeta(): array
+  {
+    if (!empty($this->infoColumn)) {
+      return $this->infoColumn;
+    }
+
+    if (!$this->query instanceof \PDOStatement) {
+      return [];
+    }
+
+    $total = $this->columnTotal ?? $this->query->columnCount();
+    $meta = [];
+    for ($i = 0; $i < $total; $i++) {
+      $colMeta = $this->query->getColumnMeta($i);
+      if ($colMeta !== false) {
+        $meta[] = $colMeta;
+      }
+    }
+
+    $this->infoColumn = $meta;
+    return $this->infoColumn;
+  }
+
+  /**
    * Verifica si una tabla específica existe en la base de datos.
    *
    * @param string $table El nombre de la tabla a verificar.
@@ -622,10 +660,15 @@ class Builder
       throw new \InvalidArgumentException("Identificador de tabla SQL inválido: {$table}");
     }
 
-    if (defined('DB_DRIVER') && DB_DRIVER === 'pgsql') {
+    $pdo = $this->pdo_conexion();
+    $driver = $pdo !== null
+      ? strtolower((string)$pdo->getAttribute(PDO::ATTR_DRIVER_NAME))
+      : (defined('DB_DRIVER') ? strtolower((string)DB_DRIVER) : 'mysql');
+
+    if ($driver === 'pgsql') {
 
       $sql = "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?";
-    } elseif (defined('DB_DRIVER') && DB_DRIVER === 'sqlite') {
+    } elseif ($driver === 'sqlite') {
 
       $sql = "SELECT name FROM sqlite_master WHERE type='table' AND name = ?";
     } else {
@@ -685,6 +728,12 @@ class Builder
       if ($this->order) {
 
         $sql .= " ORDER BY {$this->order}";
+      }
+
+      if ($this->limit) {
+        $sql .= " LIMIT {$this->limit}";
+      } else {
+        $sql .= " LIMIT 1";
       }
 
       // INTEGRACIÓN DE RATE LIMIT (Evitar recursión sobre la propia tabla de rate limit)
@@ -1116,6 +1165,10 @@ class Builder
    */
   protected function addClause($sql, array $values, $boolean)
   {
+    $boolean = strtoupper(trim((string)$boolean));
+    if (!in_array($boolean, ['AND', 'OR'], true)) {
+      throw new \InvalidArgumentException("Conector lógico SQL inválido: {$boolean}");
+    }
 
     if ($this->where) {
 
@@ -1529,9 +1582,17 @@ class Builder
     $col = $this->validateSingleIdentifier((string)$col);
 
     if (is_array($camp)) {
-      foreach ($camp as $value) {
-        $sql = "DELETE FROM {$table} WHERE {$col} = ?";
-        $this->query($sql, [$value]);
+      $values = array_values($camp);
+      if (empty($values)) {
+        $this->reset();
+        return;
+      }
+
+      // Eliminar en lotes con IN (?, ...) evitando consultas N+1
+      foreach (array_chunk($values, 500) as $chunk) {
+        $placeholders = implode(', ', array_fill(0, count($chunk), '?'));
+        $sql = "DELETE FROM {$table} WHERE {$col} IN ({$placeholders})";
+        $this->query($sql, $chunk);
       }
 
       $this->reset();
@@ -1593,9 +1654,21 @@ class Builder
     $col = $this->validateSingleIdentifier((string)$col);
     $passCol = $this->validateSingleIdentifier((string)$pass);
 
-    $data_out = $this->prepareWriteData((array)$datas, $encoder, 15);
-    $rawPassword = (string)($datas[$passCol] ?? $data_out[$passCol] ?? '');
-    $data_out[$passCol] = password_hash($rawPassword, PASSWORD_DEFAULT);
+    $rawDatas = (array)$datas;
+    $data_out = $this->prepareWriteData($rawDatas, $encoder, 15);
+    $passProvided = array_key_exists($passCol, $rawDatas) && $rawDatas[$passCol] !== null && (string)$rawDatas[$passCol] !== '';
+    $passAllowed = $this->fillableColumns === null || in_array($passCol, $this->fillableColumns, true);
+
+    if ($passProvided && $passAllowed) {
+      $data_out[$passCol] = AuthModule::hashPassword((string)$rawDatas[$passCol]);
+    } else {
+      unset($data_out[$passCol]);
+    }
+
+    if (empty($data_out)) {
+      $this->reset();
+      return;
+    }
 
     $data = array_values($data_out);
     $keys_data = array_keys($data_out);
@@ -1647,30 +1720,31 @@ class Builder
       return [false, 'rate_limited', $rateStatus];
     }
 
-    $no_data = false;
-    $foundRows = [];
-
-    foreach ($cols as $value) {
-      $safeCol = $this->validateSingleIdentifier((string)$value);
-      $foundRows[] = $this->find($safeCol, $camp);
-    }
-
-    for ($i = 0; $i < count($foundRows); $i++) {
-      if (!empty($foundRows[$i])) {
-        $data = $foundRows[$i];
-        $no_data = true;
+    $reg = null;
+    if (!empty($cols)) {
+      $conditions = [];
+      $bindings = [];
+      foreach ($cols as $value) {
+        $safeCol = $this->validateSingleIdentifier((string)$value);
+        $conditions[] = "{$safeCol} = ?";
+        $bindings[] = $camp;
+      }
+      $whereSql = implode(' OR ', $conditions);
+      $sql = "SELECT {$this->select} FROM {$this->table} WHERE {$whereSql} LIMIT 1";
+      $rows = $this->query($sql, $bindings)->get_all();
+      if (!empty($rows) && isset($rows[0])) {
+        $reg = $rows[0];
       }
     }
 
-    if ($no_data) {
-      $reg = $data[0];
-    } else {
-      // Restaurar rate limit antes de incrementar
+    if ($reg === null) {
+      // Mitigación contra enumeración por temporización cuando el usuario no existe
+      password_verify((string)$pass, '$2y$12$000000000000000000000uG8oQ6J8q2xK8oQ6J8q2xK8oQ6J8q2xK');
       $this->rateLimitMaxAttempts = $maxAttempts;
       $this->rateLimitBlockSeconds = $blockSeconds;
       $this->incrementRateLimit($actionKey);
       $this->reset();
-      return [false, 0]; // No existe el usuario
+      return [false, 1];
     }
 
     $storedHash = (string)($reg[$col_pass] ?? '');
@@ -1693,7 +1767,7 @@ class Builder
       $this->rateLimitBlockSeconds = $blockSeconds;
       $this->incrementRateLimit($actionKey);
       $this->reset();
-      return [false, 1]; // La clave no corresponde
+      return [false, 1]; // Credenciales inválidas
     } else {
       // Éxito con clave hasheada
       $this->rateLimitMaxAttempts = $maxAttempts;
@@ -2169,7 +2243,10 @@ class Builder
    */
   public function exists()
   {
-
+    $this->select = '1';
+    $this->concat = null;
+    $this->count = '';
+    $this->total_reg = null;
     $result = $this->limit(1)->get_one();
 
     return $result !== false;
@@ -2259,6 +2336,7 @@ class Builder
 
     $bindings = array_merge([$amount], $this->values);
     $this->query($sql, $bindings);
+    $this->reset();
   }
 
   /**
@@ -2282,6 +2360,7 @@ class Builder
 
     $bindings = array_merge([$amount], $this->values);
     $this->query($sql, $bindings);
+    $this->reset();
   }
 
   /**
@@ -2360,11 +2439,11 @@ class Builder
 
   /**
    * Ejecuta un callback dentro de una transacción.
-   * Si el callback lanza una excepción, se hace rollback automáticamente.
+   * Si el callback lanza una excepción o error, se hace rollback automáticamente.
    *
    * @param callable $callback El callback a ejecutar.
    * @return mixed El resultado del callback.
-   * @throws \Exception Si ocurre un error durante la transacción.
+   * @throws \Throwable Si ocurre un error durante la transacción.
    */
   public function transaction(callable $callback)
   {
@@ -2377,7 +2456,7 @@ class Builder
       $this->commit();
 
       return $result;
-    } catch (\Exception $e) {
+    } catch (\Throwable $e) {
 
       $this->rollback();
       throw $e;
@@ -2407,6 +2486,8 @@ class Builder
     $this->where_not_in = null;
     $this->values = [];
     $this->query_error = null;
+    $this->total_reg = null;
+    $this->fillableColumns = null;
     $this->rateLimitMaxAttempts = null;
     $this->rateLimitBlockSeconds = 60;
 

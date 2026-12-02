@@ -68,9 +68,11 @@ class SafeSessionHandler implements \SessionHandlerInterface, \SessionUpdateTime
 
   /**
    * Deriva la clave binaria HMAC-SHA256 para autenticar sobres de sesión.
+   * En producción exige SEED o FRAME_MASTER_KEY sin usar fallback predecible.
    *
    * @param string|null $hmacKey Clave explícita opcional.
    * @return string Clave binaria de 32 bytes.
+   * @throws \RuntimeException Si falta SEED/FRAME_MASTER_KEY en producción.
    */
   private function deriveHmacKey(?string $hmacKey): string
   {
@@ -78,9 +80,35 @@ class SafeSessionHandler implements \SessionHandlerInterface, \SessionUpdateTime
       return hash_hmac('sha256', 'frame:safe_session_v1', trim($hmacKey), true);
     }
 
-    $seed = $_ENV['SEED'] ?? $_SERVER['SEED'] ?? getenv('SEED');
-    if (is_string($seed) && trim($seed) !== '') {
-      return hash_hmac('sha256', 'frame:safe_session_v1', trim($seed), true);
+    foreach (['SEED', 'FRAME_MASTER_KEY'] as $envName) {
+      $val = $_ENV[$envName] ?? $_SERVER[$envName] ?? null;
+      if (!is_string($val) || trim($val) === '') {
+        $envVal = getenv($envName);
+        if ($envVal !== false && trim($envVal) !== '') {
+          $val = $envVal;
+        } elseif (defined($envName)) {
+          $constVal = constant($envName);
+          $val = is_string($constVal) ? $constVal : '';
+        }
+      }
+
+      if (is_string($val) && trim($val) !== '') {
+        return hash_hmac('sha256', 'frame:safe_session_v1', trim($val), true);
+      }
+    }
+
+    $isProd = class_exists(\Base\Module\SecurityModule::class)
+      ? \Base\Module\SecurityModule::isProduction()
+      : !in_array(
+        strtolower(trim((string)($_ENV['APP_ENV'] ?? $_SERVER['APP_ENV'] ?? (getenv('APP_ENV') ?: 'production')))),
+        ['dev', 'development', 'local', 'testing', 'test'],
+        true
+      );
+
+    if ($isProd) {
+      throw new \RuntimeException(
+        'Configuración de seguridad crítica: SEED o FRAME_MASTER_KEY es obligatorio en producción para SafeSessionHandler.'
+      );
     }
 
     $root = defined('ROOT_PATH') ? (string)ROOT_PATH : __DIR__;

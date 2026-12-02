@@ -213,15 +213,29 @@ class ImgProcessModule
         continue;
       }
 
-      $current_type = strtolower(trim(explode(';', $file['type'])[0] ?? ''));
-      if (!empty($file['tmp_name']) && file_exists($file['tmp_name'])) {
-        $detectedMime = @mime_content_type($file['tmp_name']);
-        if ($detectedMime) {
-          $current_type = strtolower(trim($detectedMime));
+      $tmpPath = (string)($file['tmp_name'] ?? '');
+      $isCli = (PHP_SAPI === 'cli');
+      if ($tmpPath === '' || !file_exists($tmpPath) || (!$isCli && !is_uploaded_file($tmpPath))) {
+        $this->valid = false;
+        return;
+      }
+
+      // Detección MIME exclusiva en servidor mediante finfo, sin confiar en $file['type']
+      $current_type = '';
+      if (class_exists(\finfo::class)) {
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $detectedMime = $finfo->file($tmpPath);
+        if (is_string($detectedMime) && $detectedMime !== '') {
+          $current_type = strtolower(trim(explode(';', $detectedMime)[0] ?? ''));
+        }
+      } elseif (function_exists('mime_content_type')) {
+        $detectedMime = @mime_content_type($tmpPath);
+        if (is_string($detectedMime) && $detectedMime !== '') {
+          $current_type = strtolower(trim(explode(';', $detectedMime)[0] ?? ''));
         }
       }
 
-      if (!in_array($current_type, $allow)) {
+      if ($current_type === '' || !in_array($current_type, $allow, true)) {
         $this->valid = false;
         return;
       }
@@ -273,16 +287,20 @@ class ImgProcessModule
    */
   private function getImageDimensions(string $tmpPath, string $format): array
   {
-    // Para formatos que requieren Imagick
-    if (in_array($format, self::IMAGICK_ONLY_FORMATS)) {
+    // Para formatos que requieren Imagick (pingImage lee cabecera sin decodificar píxeles)
+    if (in_array($format, self::IMAGICK_ONLY_FORMATS, true)) {
       if (class_exists('Imagick')) {
         try {
-          $imagick = new Imagick($tmpPath);
-          return [
+          $imagick = new Imagick();
+          $imagick->pingImage($tmpPath);
+          $dims = [
             'width' => $imagick->getImageWidth(),
             'height' => $imagick->getImageHeight()
           ];
-        } catch (\Exception $e) {
+          $imagick->clear();
+          $imagick->destroy();
+          return $dims;
+        } catch (\Throwable $e) {
           error_log('Error al obtener dimensiones con Imagick: ' . $e->getMessage());
         }
       }
@@ -347,22 +365,16 @@ class ImgProcessModule
       $img_data_to_insert[] = $row;
     }
 
-    $all_keys = array_keys($img_data_to_insert[0]);
-    $key_data_bd = implode(', ', $all_keys);
-    $placeholders = implode(', ', array_fill(0, count($all_keys), '?'));
-
     $inserted_ids = [];
     $builder = new Builder($this->table);
 
     foreach ($img_data_to_insert as $row) {
-      $sql = "INSERT INTO {$this->table} ( {$key_data_bd} ) VALUES ( {$placeholders} )";
-      $builder->query_foreign($sql, array_values($row));
+      $last_id = $builder->create($row);
 
-      if ($builder->getQueryError()) {
+      if ($last_id === false || $builder->getQueryError()) {
         return false;
       }
 
-      $last_id = $builder->last_id();
       if ($last_id) {
         $inserted_ids[] = $last_id;
       }

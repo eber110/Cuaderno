@@ -59,7 +59,7 @@ class ViewOptimizerModule
       header('Vary: Cookie, Accept-Language');
     }
 
-    if (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') {
+    if (SecurityModule::isHttpsRequest()) {
       header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
     }
   }
@@ -96,21 +96,23 @@ class ViewOptimizerModule
       $opts['height'] = $opts['height'] ?? $dims['height'];
     }
 
-    // Generar srcset para responsive
+    // Generar srcset para responsive solo si existen variantes redimensionadas
     $srcset = self::generateSrcset($path);
+    $srcsetAttr = $srcset !== ''
+      ? sprintf(' sizes="%s" srcset="%s"', htmlspecialchars((string)$opts['sizes'], ENT_QUOTES, 'UTF-8'), $srcset)
+      : '';
 
-    $classAttr = $opts['class'] ? ' class="' . htmlspecialchars($opts['class']) . '"' : '';
+    $classAttr = $opts['class'] ? ' class="' . htmlspecialchars((string)$opts['class'], ENT_QUOTES, 'UTF-8') . '"' : '';
 
     return sprintf(
-      '<img src="%s" alt="%s" width="%d" height="%d" loading="%s" fetchpriority="%s" sizes="%s" srcset="%s"%s>',
-      htmlspecialchars($path),
-      htmlspecialchars($alt),
-      $opts['width'],
-      $opts['height'],
-      $opts['loading'],
-      $opts['fetchpriority'],
-      htmlspecialchars($opts['sizes']),
-      $srcset,
+      '<img src="%s" alt="%s" width="%d" height="%d" loading="%s" fetchpriority="%s"%s%s>',
+      htmlspecialchars($path, ENT_QUOTES, 'UTF-8'),
+      htmlspecialchars($alt, ENT_QUOTES, 'UTF-8'),
+      (int)$opts['width'],
+      (int)$opts['height'],
+      htmlspecialchars((string)$opts['loading'], ENT_QUOTES, 'UTF-8'),
+      htmlspecialchars((string)$opts['fetchpriority'], ENT_QUOTES, 'UTF-8'),
+      $srcsetAttr,
       $classAttr
     );
   }
@@ -138,17 +140,33 @@ class ViewOptimizerModule
   }
 
   /**
-   * Genera srcset con múltiples tamaños.
+   * Genera srcset con variantes redimensionadas existentes en disco (sin duplicar la misma URL).
    */
   private static function generateSrcset(string $path): string
   {
     $parts = [];
-    $pathInfo = pathinfo($path);
+    $cleanPath = trim(explode('?', $path, 2)[0]);
+    $pathInfo = pathinfo($cleanPath);
+    $ext = $pathInfo['extension'] ?? '';
+    $filename = $pathInfo['filename'] ?? '';
+    $dirname = $pathInfo['dirname'] ?? '';
 
-    foreach (self::SRCSET_SIZES as $size) {
-      // Por ahora, usar la misma imagen para todos los tamaños
-      // En producción, se podrían generar versiones redimensionadas
-      $parts[] = htmlspecialchars($path) . " {$size}w";
+    if ($filename === '' || $ext === '') {
+      return '';
+    }
+
+    $dirPrefix = ($dirname === '' || $dirname === '.') ? '' : rtrim($dirname, '/') . '/';
+    $isExternal = str_starts_with($cleanPath, 'http://') || str_starts_with($cleanPath, 'https://') || str_starts_with($cleanPath, '//');
+
+    if (!$isExternal && defined('ROOT_PATH')) {
+      $fsBase = rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/');
+      foreach (self::SRCSET_SIZES as $size) {
+        $candidateRel = $dirPrefix . $filename . '-' . $size . 'w.' . $ext;
+        $candidateFs = $fsBase . '/' . ltrim($candidateRel, '/');
+        if (is_file($candidateFs)) {
+          $parts[] = htmlspecialchars($candidateRel, ENT_QUOTES, 'UTF-8') . " {$size}w";
+        }
+      }
     }
 
     return implode(', ', $parts);
@@ -324,11 +342,18 @@ class ViewOptimizerModule
     
     if ('loading' in HTMLImageElement.prototype) {
         images.forEach(function(img) {
-            img.addEventListener('load', function() {
-                this.style.opacity = '1';
-            });
+            if (img.complete) {
+                img.style.opacity = '1';
+                return;
+            }
             img.style.transition = 'opacity 0.3s';
             img.style.opacity = '0';
+            img.addEventListener('load', function() {
+                this.style.opacity = '1';
+            }, { once: true });
+            img.addEventListener('error', function() {
+                this.style.opacity = '1';
+            }, { once: true });
         });
     } else {
         var observer = new IntersectionObserver(function(entries) {
@@ -342,6 +367,10 @@ class ViewOptimizerModule
         }, { rootMargin: '100px' });
         
         images.forEach(function(img) {
+            if (img.complete) {
+                img.style.opacity = '1';
+                return;
+            }
             img.style.transition = 'opacity 0.3s';
             img.style.opacity = '0';
             observer.observe(img);

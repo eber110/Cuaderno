@@ -39,13 +39,14 @@ frame/                         # Repositorio del framework (también es un proye
 ├── Base/                      # Framework (PSR-4: Base\)
 │   ├── Control/Control.php    # Controlador base (view(), viewClean(), json(), redirect(), etc.)
 │   ├── Builder/Builder.php    # Query Builder MySQL/PostgreSQL (composición sobre PDO, anti-inyección)
-│   ├── Module/                # 31 módulos reutilizables (AuthModule, GeoLocation, etc.)
+│   ├── Module/                # 36 módulos reutilizables (AuthModule, GeoLocation, etc.) + Security/
 │   ├── LibraryCssJit/         # Reglas JIT CSS (JitRule interface + reglas)
 │   ├── Helpers/               # Part.php (vistas), Svg.php (svg()), Number.php (nd, ndp), Lang.php (__(), t(), __n(), locale(), langUrl())
 │   ├── Cookie/                # CookieConfiguration
 │   ├── Error/HandlerError.php # Plantilla de error (se copia a App/errorViews/)
 │   ├── Providers/ServiceProvider.php  # Clase base de providers
-│   └── ScriptComposer/        # Scripts CLI (InitAppStructure, MakeCli, etc.) → ver §5
+│   ├── ScriptComposer/        # Scripts CLI (InitAppStructure, MakeCli, etc.) → ver §5
+│   └── Studio/                # Frame Studio (/_frame/studio, solo dev/local; excluido en producción)
 │
 ├── App/                       # CAPA DE APLICACIÓN (lo que cambia por proyecto)
 │   ├── Controllers/           # Controladores del proyecto
@@ -77,7 +78,7 @@ frame/                         # Repositorio del framework (también es un proye
 │   ├── Safety/                # JSON iniciales de seguridad → App/Safety/
 │   ├── Bootstrap/             # Arranque de Service Providers (App.php) → Bootstrap/
 │   ├── Css/                   # CSS del framework (styles, components, dark-mode…)
-│   ├── Js/                    # JS del framework (12 + 27 componentes en Js/Components/)
+│   ├── Js/                    # JS del framework (4 utilidades raíz + 46 componentes en Js/Components/)
 │   ├── Ico/                   # Iconos SVG Master (se copian a App/Rsc/Ico en cada proyecto)
 │   ├── Library/               # Librerías base como Gsap y Charts (se copian a App/Rsc/Library)
 │   └── Img/                    # Imágenes por defecto
@@ -87,6 +88,19 @@ frame/                         # Repositorio del framework (también es un proye
 ```
 
 > **Nota sobre `/App`:** En el repositorio del framework, la carpeta `/App` (junto con `/Cache`, `/Database`, `/Logs` y `/Uploads`) no se sube a Git ni requiere archivos `.gitkeep`. Toda la estructura del proyecto se construye y actualiza automáticamente mediante `Base/ScriptComposer/InitAppStructure.php` (`composer init-app` o `composer install/update`) copiando la configuración inicial desde `/Resources` sin sobrescribir archivos existentes del usuario.
+
+### Frame Studio (`Base/Studio/`)
+
+Suite visual de desarrollo montada bajo `/_frame/studio` (y `/_frame/theme-studio`). `StudioKernel` restringe sus rutas exclusivamente a entornos `development`/`testing` y peticiones locales (`127.0.0.1` / `::1`, salvo `FRAME_STUDIO_ALLOW_REMOTE`), con validación CSRF y `Content-Type: application/json` en mutaciones. El directorio `Base/Studio/` completo se excluye al empaquetar para producción.
+
+| Controlador (`Base/Studio/Controllers/`) | Rutas principales | Servicios y función |
+|---|---|---|
+| `ThemeStudioController` | `/_frame/studio`, `/_frame/theme-studio/*` | Diseño visual de `theme.json` → `_configTheme.css`, fuentes (`FontCatalogService`), iconos SVG, gráficos (`GraphicsModule`) e inputs/formularios (`FormUiModule` + JIT) |
+| `JsModulesController` | `/_frame/studio/js-catalog`, `js-detect`, `js-save` | Catálogo de módulos JS y librerías, autodetección en vistas y persistencia de `jsConfig.json` (`JsRegistryService`) |
+| `ConfigController` | `/_frame/studio/config-state`, `config-save`, `config-test-db`, `config-compile` | Gestión visual de `.env` (local/production), generación de llaves, prueba PDO y compilación del Vault (`ConfigSchema`, `EnvConfigService`, `ConfigCompilerService`) |
+| `LogsController` | `/_frame/studio/logs-list`, `logs-tail`, `logs-clear`, `logs-extra-paths` | Visor incremental de logs en `/Logs` y rutas extra de servidor (`LogViewerService`) |
+| `SessionsController` | `/_frame/studio/sessions-search`, `sessions-user`, `sessions-revoke`, `sessions-delete` | Consulta de usuarios/sesiones y revocación o eliminación de tokens (`SessionConsultantService`) |
+| `DeployController` | `/_frame/studio/deploy-status`, `deploy-sync-receiver`, `deploy-run` | Estado de receptor remoto, sincronización de `deploy.php` y disparo de `frame deploy` (`DeployStudioService`, `RemoteBridgeService`) |
 
 ---
 
@@ -105,6 +119,7 @@ frame/                         # Repositorio del framework (también es un proye
 11. **Internacionalización (i18n):** Todo texto visible en vistas debe pasar por `__('grupo.clave')` (o `t()` / `__n()`) para permitir soporte multiidioma (`APP_MULTILANG` en `.env`) sin reescribir plantillas.
 12. **Entorno *fail-closed*:** `APP_ENV` vacío o desconocido opera como `'production'`; configurar `FORCE_DOMAIN` / `ALLOWED_HOSTS` y `TRUSTED_PROXIES` en producción (y reglas Nginx si aplica: `Docs/DEPLOY_NGINX.md`).
 13. **Cero `/App` en el repositorio del framework:** `/App` solo existe en proyectos derivados. Todos los scripts CLI que operan sobre `/App` usan `Base\ScriptComposer\FrameworkGuard` para abortar en `eber/framework`, y toda prueba de scripts CLI, vistas o subidas debe ejecutarse en un directorio temporal aislado (`sys_get_temp_dir()`).
+14. **Module-First Policy:** Antes de implementar lógica transversal (HTTP/cURL, `.env`, JSON input, IP/HTTPS/tokens, PDO, logs, caché, slugs, GeoIP), revisar `Base/Module/` y `Base/Helpers/`; si el módulo existe pero le falta un parámetro o método, extender el módulo en lugar de duplicar código.
 
 ---
 
@@ -162,7 +177,7 @@ frame remote:sync-receiver [--push]                 # Regenera deploy.php local 
 
 # Optimización y Assets
 frame theme:build [--force]          # Compila theme.json a _configTheme.css (composer theme:build)
-frame theme:studio [--port=8000]     # Muestra URL de acceso a Theme Studio (composer theme:studio)
+frame theme:studio [--port=8000]     # Muestra URL de acceso a Frame Studio /_frame/studio (composer theme:studio)
 frame min                            # Compila JIT + minifica CSS/JS (composer min-script)
 frame image:convert                  # Conversor interactivo de imágenes (composer convert-image)
 
@@ -182,9 +197,9 @@ frame key:rotate [--seed] [--token] [--master-key]  # Rota SEED, DEPLOY_TOKEN y/
 
 # Generadores de código (make):
 frame make:controller <Nombre>       # Crea controlador en App/Controllers/ (composer make:controller)
-frame make:model <Nombre>            # Crea modelo en App/Models/ (composer make:model)
-frame make:component <Nombre>        # Crea componente en App/Components/ (composer make:component)
-frame make:middleware <Nombre>       # Crea middleware en App/Middleware/ (composer make:middleware)
+frame make:model <Nombre>            # Crea modelo en App/Models/ (soporta subcarpetas, ej. Admin/User) (composer make:model)
+frame make:component <Carpeta/Nombre> # Crea componente en App/Components/<Carpeta>/<Nombre>Component.php (composer make:component)
+frame make:middleware <Nombre>       # Crea middleware en App/Middleware/ implementando MiddlewareInterface (composer make:middleware)
 
 # Internacionalización (i18n):
 frame lang:make <locale> [--auto]    # Crea idioma nuevo desde el base; --auto traduce con Gemini (composer lang:make)

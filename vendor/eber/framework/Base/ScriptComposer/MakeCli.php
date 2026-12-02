@@ -105,26 +105,62 @@ class MakeCli
       exit(1);
     }
 
-    // Normalizar nombre a PascalCase
-    $className = ucfirst(trim($name));
+    $rawName = trim((string)$name);
 
     switch ($type) {
       case 'controller':
-        $this->makeController($className);
+        $this->makeController(ucfirst($rawName));
         break;
       case 'model':
-        $this->makeModel($className);
+        $this->makeModel($rawName);
         break;
       case 'component':
-        $this->makeComponent($className);
+        $this->makeComponent($rawName);
         break;
       case 'middleware':
-        $this->makeMiddleware($className);
+        $this->makeMiddleware($rawName);
         break;
       default:
         echo "❌ Error: Tipo desconocido '{$type}'. Use controller, model, component o middleware.\n";
         exit(1);
     }
+  }
+
+  /**
+   * Normaliza un nombre con subcarpetas opcionales (ej. "Admin/User" o "Menu.MenuHome").
+   *
+   * @param string $rawName Nombre ingresado por CLI.
+   * @param bool $allowDots Si es true, convierte puntos en separadores de carpeta.
+   * @return array{subfolders: array<int, string>, baseName: string}
+   */
+  private function parseRelativeTarget(string $rawName, bool $allowDots = false): array
+  {
+    $normalized = str_replace('\\', '/', trim($rawName));
+    if ($allowDots) {
+      $normalized = str_replace('.', '/', $normalized);
+    }
+    $normalized = trim($normalized, '/');
+    $segments = array_values(array_filter(explode('/', $normalized), static fn(string $seg): bool => $seg !== ''));
+
+    if ($segments === []) {
+      echo "❌ Error: El nombre no puede estar vacío.\n";
+      exit(1);
+    }
+
+    foreach ($segments as $segment) {
+      if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $segment)) {
+        echo "❌ Error: Nombre inválido '{$segment}'. Use solo letras, números y guiones bajos.\n";
+        exit(1);
+      }
+    }
+
+    $lastSegment = (string)array_pop($segments);
+    $subfolders = array_map(static fn(string $seg): string => ucfirst($seg), $segments);
+
+    return [
+      'subfolders' => $subfolders,
+      'baseName'   => ucfirst($lastSegment),
+    ];
   }
 
   private function makeController(string $name): void
@@ -174,17 +210,25 @@ PHP;
 
   private function makeModel(string $name): void
   {
-    if (!str_ends_with($name, 'Models') && !str_ends_with($name, 'Model')) {
-      $className = $name . 'Models';
+    $parsed = $this->parseRelativeTarget($name);
+    $subfolders = $parsed['subfolders'];
+    $baseName = $parsed['baseName'];
+
+    if (!str_ends_with($baseName, 'Models') && !str_ends_with($baseName, 'Model')) {
+      $className = $baseName . 'Models';
     } else {
-      $className = $name;
+      $className = $baseName;
     }
 
-    $tableName = strtolower(preg_replace('/(?<!^)[A-Z]/', '_$0', str_replace(['Model', 'Models'], '', $className))) . 's';
+    $stem = (string)preg_replace('/Models?$/', '', $className);
+    $tableName = strtolower((string)preg_replace('/(?<!^)[A-Z]/', '_$0', $stem)) . 's';
 
-    $dir = $this->basePath . '/App/Models';
+    $namespace = 'App\\Models' . ($subfolders !== [] ? '\\' . implode('\\', $subfolders) : '');
+    $relativeSubdir = $subfolders !== [] ? '/' . implode('/', $subfolders) : '';
+    $dir = $this->basePath . '/App/Models' . $relativeSubdir;
     $this->ensureDir($dir);
     $filePath = $dir . '/' . $className . '.php';
+    $relativePath = 'App/Models' . $relativeSubdir . '/' . $className . '.php';
 
     if (file_exists($filePath)) {
       echo "⚠️  El archivo ya existe: {$filePath}\n";
@@ -194,83 +238,112 @@ PHP;
     $content = <<<PHP
 <?php
 
-namespace App\Models;
+namespace {$namespace};
 
 use Base\Builder\Builder;
 
 class {$className} extends Builder
 {
   protected \$table = "{$tableName}";
+  protected array \$fillable = [];
 
   /**
    * Obtiene todos los registros activos del modelo.
+   *
+   * @return array Lista de registros.
    */
   public function getAll(): array
   {
-    return \$this->select('*')->order('id', 'DESC')->get();
+    return \$this->select("*")->order("id", "DESC")->get();
   }
 }
 
 PHP;
 
     file_put_contents($filePath, $content);
-    echo "✅ Modelo creado con éxito: App/Models/{$className}.php (tabla: '{$tableName}')\n";
+    echo "✅ Modelo creado con éxito: {$relativePath} (tabla: '{$tableName}')\n";
   }
 
   private function makeComponent(string $name): void
   {
-    $className = $name;
-    $dir = $this->basePath . '/App/Components';
+    $parsed = $this->parseRelativeTarget($name, true);
+    $subfolders = $parsed['subfolders'];
+    $componentBase = (string)preg_replace('/Component$/', '', $parsed['baseName']);
+
+    if ($componentBase === '') {
+      echo "❌ Error: El nombre del componente no puede estar vacío.\n";
+      exit(1);
+    }
+
+    $componentBase = ucfirst($componentBase);
+    if ($subfolders === []) {
+      $subfolders = [$componentBase];
+    }
+
+    $className = $componentBase . 'Component';
+    $namespace = 'App\\Components\\' . implode('\\', $subfolders);
+    $relativeSubdir = '/' . implode('/', $subfolders);
+    $dir = $this->basePath . '/App/Components' . $relativeSubdir;
     $this->ensureDir($dir);
     $filePath = $dir . '/' . $className . '.php';
+    $relativePath = 'App/Components' . $relativeSubdir . '/' . $className . '.php';
 
     if (file_exists($filePath)) {
       echo "⚠️  El archivo ya existe: {$filePath}\n";
       return;
     }
 
+    $folderDot = implode('.', $subfolders);
+    $defaultView = $folderDot . '.' . lcfirst($componentBase);
+    $componentCall = $folderDot . '.' . $componentBase;
+
     $content = <<<PHP
 <?php
 
-namespace App\Components;
+namespace {$namespace};
 
 class {$className}
 {
   /**
-   * Renderiza el componente HTML.
+   * Datos del componente.
    *
-   * @param array \$props Propiedades pasadas al componente
-   * @return string
+   * @param string \$view Ruta de la vista a renderizar.
+   * @param string \$viewType Tipo: part|form|menu|template.
+   * @param array \$params Parámetros recibidos desde _component().
+   * @return array Datos para la vista.
    */
-  public static function render(array \$props = []): string
+  public static function data(string \$view = "{$defaultView}", string \$viewType = "part", array \$params = []): array
   {
-    ob_start();
-    ?>
-    <div class="component-{$name}">
-      <!-- Componente {$name} -->
-    </div>
-    <?php
-    return (string)ob_get_clean();
+    return [
+      "params" => \$params,
+    ];
   }
 }
 
 PHP;
 
     file_put_contents($filePath, $content);
-    echo "✅ Componente creado con éxito: App/Components/{$className}.php\n";
+    echo "✅ Componente creado con éxito: {$relativePath} (uso: _component(\"{$componentCall}\"))\n";
   }
 
   private function makeMiddleware(string $name): void
   {
-    if (!str_ends_with($name, 'Middleware')) {
-      $className = $name . 'Middleware';
+    $parsed = $this->parseRelativeTarget($name);
+    $subfolders = $parsed['subfolders'];
+    $baseName = $parsed['baseName'];
+
+    if (!str_ends_with($baseName, 'Middleware')) {
+      $className = $baseName . 'Middleware';
     } else {
-      $className = $name;
+      $className = $baseName;
     }
 
-    $dir = $this->basePath . '/App/Middleware';
+    $namespace = 'App\\Middleware' . ($subfolders !== [] ? '\\' . implode('\\', $subfolders) : '');
+    $relativeSubdir = $subfolders !== [] ? '/' . implode('/', $subfolders) : '';
+    $dir = $this->basePath . '/App/Middleware' . $relativeSubdir;
     $this->ensureDir($dir);
     $filePath = $dir . '/' . $className . '.php';
+    $relativePath = 'App/Middleware' . $relativeSubdir . '/' . $className . '.php';
 
     if (file_exists($filePath)) {
       echo "⚠️  El archivo ya existe: {$filePath}\n";
@@ -280,28 +353,31 @@ PHP;
     $content = <<<PHP
 <?php
 
-namespace App\Middleware;
+namespace {$namespace};
 
-class {$className}
+use App\Middleware\MiddlewareInterface\MiddlewareInterface;
+
+class {$className} implements MiddlewareInterface
 {
   /**
    * Maneja una solicitud entrante.
    *
-   * @param callable \$next Callback hacia el siguiente middleware o controlador
-   * @return mixed
+   * @param mixed \$requestData Los datos de la solicitud actual (ej. \$_GET, \$_POST).
+   * @param callable \$next El siguiente middleware en la pila o el controlador final.
+   * @return mixed La respuesta generada por el siguiente middleware o el controlador.
    */
-  public function handle(callable \$next)
+  public function handle(\$requestData, callable \$next)
   {
     // Lógica previa del middleware (ej: verificar permisos o sesión)
 
-    return \$next();
+    return \$next(\$requestData);
   }
 }
 
 PHP;
 
     file_put_contents($filePath, $content);
-    echo "✅ Middleware creado con éxito: App/Middleware/{$className}.php\n";
+    echo "✅ Middleware creado con éxito: {$relativePath}\n";
   }
 
   private function ensureDir(string $dir): void

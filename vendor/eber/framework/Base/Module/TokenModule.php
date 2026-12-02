@@ -113,8 +113,8 @@ class TokenModule
       return false;
     }
 
-    // Validar expiración
-    if (isset($payload['exp']) && time() > $payload['exp']) {
+    // Validar expiración obligatoria
+    if (!isset($payload['exp']) || !is_numeric($payload['exp']) || time() > (int)$payload['exp']) {
       return false;
     }
 
@@ -205,8 +205,8 @@ class TokenModule
       return false;
     }
 
-    // Validar expiración
-    if (isset($payload['exp']) && time() > $payload['exp']) {
+    // Validar expiración obligatoria
+    if (!isset($payload['exp']) || !is_numeric($payload['exp']) || time() > (int)$payload['exp']) {
       return false;
     }
 
@@ -225,8 +225,20 @@ class TokenModule
    */
   private static function getSeed(): string
   {
-    $seed = $_ENV['SEED'] ?? getenv('SEED') ?? (defined('SEED') ? SEED : '');
-    if (empty($seed) || strlen($seed) < 32) {
+    $seed = $_ENV['SEED'] ?? $_SERVER['SEED'] ?? null;
+    if (!is_string($seed) || trim($seed) === '') {
+      $envSeed = getenv('SEED');
+      if ($envSeed !== false && trim($envSeed) !== '') {
+        $seed = $envSeed;
+      } elseif (defined('SEED')) {
+        $seed = (string)SEED;
+      } else {
+        $seed = '';
+      }
+    }
+
+    $seed = trim((string)$seed);
+    if ($seed === '' || strlen($seed) < 32) {
       throw new \RuntimeException(
         "Configuración de seguridad crítica: La variable de entorno SEED debe estar definida y contener al menos 32 caracteres criptográficamente seguros."
       );

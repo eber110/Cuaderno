@@ -29,7 +29,7 @@ class InteractionModule
     public static function build(array $config): array
     {
         // 1. Recolectar contexto automático
-        $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        $ip = SecurityModule::resolveClientIp();
         $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
         $timestamp = date('Y-m-d H:i:s');
         

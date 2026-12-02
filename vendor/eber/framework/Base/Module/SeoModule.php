@@ -237,7 +237,7 @@ class SeoModule
 
     $domain = defined('DOMAIN') ? DOMAIN : (defined('URL') ? URL : '');
     if (empty($domain) && isset($_SERVER['HTTP_HOST'])) {
-      $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+      $scheme = SecurityModule::isHttpsRequest() ? 'https' : 'http';
       $domain = $scheme . '://' . $_SERVER['HTTP_HOST'];
     }
 

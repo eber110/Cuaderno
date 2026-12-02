@@ -113,6 +113,7 @@ use Base\Builder\Builder;
 class HomeModels extends Builder
 {
   protected $table = "posts";
+  protected array $fillable = [];
 
   /**
    * Obtiene los posts recientes publicados.
@@ -351,6 +352,10 @@ Route::middleware([AuthMiddleware::class])->group(function () {
 | `GraphicsModule` | `configStyle()`, `arcMeter()`, `stackedTones()`, `tileTreemap()`, `hybridSpline()`, `pillPillars()` — gráficos SVG puros con OKLCH y 400ms |
 | `LangModule` | `get()`, `choice()`, `detect()`, `setLocale()`, `getLocale()`, `localizedUrl()` — internacionalización (i18n) |
 
+### Frame Studio (`/_frame/studio`)
+
+Panel visual de desarrollo integrado en el framework (accesible solo en entorno local/dev desde `127.0.0.1` / `::1` vía `/_frame/studio` o `frame theme:studio`; deshabilitado y excluido automáticamente en producción). Incluye módulos visuales para: **Theme & UI Studio** (colores, fuentes, iconos, gráficos e inputs), **JS Modules** (catálogo, autodetección en vistas y `jsConfig.json`), **Config & Vault** (`.env` local/producción, llaves, test PDO y compilación), **Logs** en vivo, **Sesiones/Tokens** y **Deploy**.
+
 ---
 
 ## 5. Comandos CLI (Frame CLI y Composer)
@@ -360,7 +365,7 @@ Los comandos se pueden ejecutar directamente desde cualquier terminal de PowerSh
 ```bash
 # Optimización y Assets
 frame theme:build [--force]          # Compila theme.json a _configTheme.css (composer theme:build)
-frame theme:studio [--port=8000]     # Muestra URL de acceso a Theme Studio (composer theme:studio)
+frame theme:studio [--port=8000]     # Muestra URL de acceso a Frame Studio /_frame/studio (composer theme:studio)
 frame min                            # JIT + minificación CSS/JS → App/Public/Min + jit-compiled.css (composer min-script)
 frame link                           # Vincula o actualiza la ruta del framework en composer.json (composer link)
 frame image:convert                  # Conversor de imágenes (composer convert-image)
@@ -397,9 +402,9 @@ frame key:rotate [--seed] [--token] [--master-key]  # Rotar claves SEED, DEPLOY_
 
 # Generadores CLI rápidos (make):
 frame make:controller <Nombre>       # Crea controlador en App/Controllers/ (composer make:controller)
-frame make:model <Nombre>            # Crea modelo en App/Models/ (composer make:model)
-frame make:component <Nombre>        # Crea componente en App/Components/ (composer make:component)
-frame make:middleware <Nombre>       # Crea middleware en App/Middleware/ (composer make:middleware)
+frame make:model <Nombre>            # Crea modelo en App/Models/ (soporta subcarpetas, ej. Admin/User) (composer make:model)
+frame make:component <Carpeta/Nombre> # Crea componente en App/Components/<Carpeta>/<Nombre>Component.php (composer make:component)
+frame make:middleware <Nombre>       # Crea middleware en App/Middleware/ implementando MiddlewareInterface (composer make:middleware)
 
 # Internacionalización (i18n):
 frame lang:make <locale> [--auto]    # Crea idioma nuevo desde el base; --auto traduce con Gemini (composer lang:make)
@@ -429,6 +434,7 @@ frame lang:import <archivo>          # Importa traducciones desde JSON/CSV (comp
 12. **Protección CSRF y métodos seguros:** Todas las operaciones mutables (`POST`, `PUT`, `PATCH`, `DELETE`) validan CSRF automáticamente vía `Base\Middleware\CsrfMiddleware` cuando `CSRF_PROTECTION="true"`. Usar `csrf_field()` en formularios HTML, `<meta name="csrf-token">` / `X-CSRF-TOKEN` en `fetch()`, y reservar `Route::withoutCsrf()->post(...)` exclusivamente para webhooks externos verificados criptográficamente (HMAC).
 13. **Despliegue y Proxy en Producción:** Establecer `APP_ENV="production"` (cualquier valor vacío o desconocido actúa *fail-closed* como producción), definir `FORCE_DOMAIN` o `ALLOWED_HOSTS` (anti Host-Header Poisoning), configurar `TRUSTED_PROXIES` (IPs/CIDRs) detrás de Cloudflare/Nginx/ALB, y replicar reglas de bloqueo si se usa Nginx (`vendor/eber/framework/Docs/DEPLOY_NGINX.md`).
 14. **Internacionalización (i18n):** Todo texto visible en vistas debe pasar por `__('grupo.clave')` (o `t()` / `__n()`) centralizando los diccionarios en `App/Lang/{locale}/`.
+15. **Module-First Policy:** Antes de implementar lógica transversal (HTTP/cURL, `.env`, JSON input, IP/HTTPS/tokens, PDO, logs, caché, slugs, GeoIP) en `App/Rsc/Helper/`, controladores o modelos, revisar primero `vendor/eber/framework/Base/Module/` y `Base/Helpers/` para reutilizar el módulo existente (y si falta un parámetro o método del framework, solicitar su extensión al usuario en lugar de duplicar lógica, respetando la Regla #1).
 
 ---
 
