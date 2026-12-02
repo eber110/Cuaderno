@@ -2075,5 +2075,50 @@
         "uri": "/_frame/studio/logs-tail",
         "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
         "context": []
+    },
+    {
+        "timestamp": "2026-12-02 19:17:13",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/seo-save",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/seo-save",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 19:17:29",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/config-pull-remote",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/config-pull-remote",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 19:17:40",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/config-save",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/config-save",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 19:17:43",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/api/actions/config-build",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/api/actions/config-build",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-02 19:17:59",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/api/actions/min",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/api/actions/min",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
     }
 ]
