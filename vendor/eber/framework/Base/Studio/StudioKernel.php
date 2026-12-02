@@ -141,6 +141,23 @@ class StudioKernel
       \Core\Route::post('/_frame/studio/sessions-delete', [$sessCtrl, 'deleteToken']);
     }
 
+    $secCtrl = \Base\Studio\Controllers\SecurityController::class;
+    if (class_exists($secCtrl)) {
+      \Core\Route::get('/_frame/studio/security-state', [$secCtrl, 'state']);
+      \Core\Route::post('/_frame/studio/security-block-ip', [$secCtrl, 'blockIp']);
+      \Core\Route::post('/_frame/studio/security-unblock-ip', [$secCtrl, 'unblockIp']);
+      \Core\Route::post('/_frame/studio/security-clear-intrusions', [$secCtrl, 'clearIntrusions']);
+      \Core\Route::post('/_frame/studio/security-scan-routes', [$secCtrl, 'scanRoutes']);
+      \Core\Route::post('/_frame/studio/security-save-policy', [$secCtrl, 'savePolicy']);
+    }
+
+    $seoCtrl = \Base\Studio\Controllers\SeoController::class;
+    if (class_exists($seoCtrl)) {
+      \Core\Route::get('/_frame/studio/seo-state', [$seoCtrl, 'state']);
+      \Core\Route::post('/_frame/studio/seo-save', [$seoCtrl, 'save']);
+      \Core\Route::post('/_frame/studio/seo-preview', [$seoCtrl, 'preview']);
+    }
+
     $deployCtrl = \Base\Studio\Controllers\DeployController::class;
     if (class_exists($deployCtrl)) {
       \Core\Route::get('/_frame/studio/deploy-status', [$deployCtrl, 'status']);

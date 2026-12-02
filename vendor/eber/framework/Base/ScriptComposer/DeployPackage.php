@@ -3452,6 +3452,321 @@ if ($remoteAction !== '') {
         ]);
         return;
 
+      case 'security_state':
+        $safetyDir = __DIR__ . '/App/Safety';
+        $blockedFile = $safetyDir . '/blocked_ips.json';
+        $intrusionsJsonFile = $safetyDir . '/intrusions.json';
+        $routesFile = $safetyDir . '/routes_security.json';
+        $policyFile = $safetyDir . '/security_policy.json';
+        $errorViewsDir = __DIR__ . '/App/errorViews';
+
+        $readJsonSafe = static function (string $path, array $fallback): array {
+          if (!is_file($path)) {
+            return $fallback;
+          }
+          $fp = @fopen($path, 'r');
+          if ($fp === false) {
+            return $fallback;
+          }
+          try {
+            @flock($fp, LOCK_SH);
+            $raw = stream_get_contents($fp);
+            $dec = (is_string($raw) && trim($raw) !== '') ? json_decode($raw, true) : null;
+            return is_array($dec) ? $dec : $fallback;
+          } finally {
+            @flock($fp, LOCK_UN);
+            @fclose($fp);
+          }
+        };
+
+        $blockedData = $readJsonSafe($blockedFile, ['blocked' => [], 'attempts' => []]);
+        $nowTs = time();
+        $activeBlocked = [];
+        foreach (($blockedData['blocked'] ?? []) as $bIp => $bInfo) {
+          if (!is_array($bInfo)) {
+            continue;
+          }
+          $exp = (int)($bInfo['expires_timestamp'] ?? 0);
+          if ($exp === 0 || $nowTs <= $exp) {
+            $activeBlocked[$bIp] = $bInfo;
+          }
+        }
+
+        $intrusions = $readJsonSafe($intrusionsJsonFile, []);
+        if (count($intrusions) > 100) {
+          $intrusions = array_slice($intrusions, -100);
+        }
+
+        $routesSec = $readJsonSafe($routesFile, ['generated_at' => null, 'total_routes' => 0, 'static_routes' => [], 'dynamic_routes' => [], 'summary_by_method' => []]);
+        $policyData = $readJsonSafe($policyFile, []);
+
+        $errorViews = [];
+        if (is_dir($errorViewsDir)) {
+          foreach (scandir($errorViewsDir) ?: [] as $evFile) {
+            if (is_string($evFile) && str_ends_with(strtolower($evFile), '.php')) {
+              $errorViews[] = substr($evFile, 0, -4);
+            }
+          }
+          sort($errorViews);
+        }
+
+        $envFlags = [];
+        if (is_array($compiledCfgLoaded['env'] ?? null)) {
+          $envFlags = $compiledCfgLoaded['env'];
+        }
+        $isHttpsSrv = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (int)($_SERVER['SERVER_PORT'] ?? 0) === 443;
+
+        echo json_encode([
+          'success'         => true,
+          'blocked_ips'     => $activeBlocked,
+          'intrusions'      => array_reverse($intrusions),
+          'routes_security' => $routesSec,
+          'policy'          => $policyData,
+          'error_views'     => $errorViews,
+          'environment'     => [
+            'env'             => (string)($envFlags['APP_ENV'] ?? 'production'),
+            'config_source'   => $configSourceMode,
+            'https'           => $isHttpsSrv,
+            'csrf_protection' => array_key_exists('CSRF_PROTECTION', $envFlags) ? (bool)$envFlags['CSRF_PROTECTION'] : true,
+            'session_safe'    => array_key_exists('SESSION_SAFE_HANDLER', $envFlags) ? (bool)$envFlags['SESSION_SAFE_HANDLER'] : true,
+            'disable_phar'    => array_key_exists('DISABLE_PHAR_WRAPPER', $envFlags) ? (bool)$envFlags['DISABLE_PHAR_WRAPPER'] : true,
+            'force_domain'    => (string)($envFlags['FORCE_DOMAIN'] ?? ''),
+            'allowed_hosts'   => (string)($envFlags['ALLOWED_HOSTS'] ?? ''),
+          ],
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return;
+
+      case 'security_block_ip':
+        $ip = trim((string)($payload['ip'] ?? ''));
+        $reason = trim(strip_tags((string)($payload['reason'] ?? 'Bloqueo manual desde Frame Studio')));
+        $duration = max(0, (int)($payload['duration_seconds'] ?? 86400));
+        if ($ip === '' || filter_var($ip, FILTER_VALIDATE_IP) === false) {
+          http_response_code(422);
+          echo json_encode(['success' => false, 'message' => 'Dirección IP no válida.']);
+          return;
+        }
+        if ($reason === '') {
+          $reason = 'Bloqueo manual desde Frame Studio';
+        }
+        $safetyDir = __DIR__ . '/App/Safety';
+        if (!is_dir($safetyDir)) {
+          @mkdir($safetyDir, 0755, true);
+        }
+        $blockedFile = $safetyDir . '/blocked_ips.json';
+        $fp = @fopen($blockedFile, 'c+');
+        if ($fp === false) {
+          http_response_code(500);
+          echo json_encode(['success' => false, 'message' => 'No se pudo abrir blocked_ips.json.']);
+          return;
+        }
+        try {
+          @flock($fp, LOCK_EX);
+          $raw = stream_get_contents($fp);
+          $data = (is_string($raw) && trim($raw) !== '') ? json_decode($raw, true) : null;
+          if (!is_array($data)) {
+            $data = ['blocked' => [], 'attempts' => []];
+          }
+          if (!is_array($data['blocked'] ?? null)) {
+            $data['blocked'] = [];
+          }
+          $exp = $duration > 0 ? (time() + $duration) : 0;
+          $data['blocked'][$ip] = [
+            'ip'                => $ip,
+            'reason'            => $reason,
+            'blocked_at'        => date('Y-m-d H:i:s'),
+            'expires_at'        => $exp > 0 ? date('Y-m-d H:i:s', $exp) : 'permanent',
+            'expires_timestamp' => $exp,
+          ];
+          rewind($fp);
+          ftruncate($fp, 0);
+          fwrite($fp, (string)json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+          fflush($fp);
+        } finally {
+          @flock($fp, LOCK_UN);
+          @fclose($fp);
+        }
+        echo json_encode(['success' => true, 'message' => "IP {$ip} bloqueada en producción."]);
+        return;
+
+      case 'security_unblock_ip':
+        $ip = trim((string)($payload['ip'] ?? ''));
+        if ($ip === '') {
+          http_response_code(422);
+          echo json_encode(['success' => false, 'message' => 'IP requerida.']);
+          return;
+        }
+        $blockedFile = __DIR__ . '/App/Safety/blocked_ips.json';
+        $removed = false;
+        if (is_file($blockedFile)) {
+          $fp = @fopen($blockedFile, 'c+');
+          if ($fp !== false) {
+            try {
+              @flock($fp, LOCK_EX);
+              $raw = stream_get_contents($fp);
+              $data = (is_string($raw) && trim($raw) !== '') ? json_decode($raw, true) : null;
+              if (is_array($data) && isset($data['blocked'][$ip])) {
+                unset($data['blocked'][$ip]);
+                $removed = true;
+                rewind($fp);
+                ftruncate($fp, 0);
+                fwrite($fp, (string)json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+                fflush($fp);
+              }
+            } finally {
+              @flock($fp, LOCK_UN);
+              @fclose($fp);
+            }
+          }
+        }
+        echo json_encode([
+          'success' => $removed,
+          'message' => $removed ? "IP {$ip} desbloqueada en producción." : "La IP {$ip} no estaba bloqueada.",
+        ]);
+        return;
+
+      case 'security_clear_intrusions':
+        $safetyDir = __DIR__ . '/App/Safety';
+        if (!is_dir($safetyDir)) {
+          @mkdir($safetyDir, 0755, true);
+        }
+        @file_put_contents($safetyDir . '/intrusions.json', "[]\n", LOCK_EX);
+        @file_put_contents($safetyDir . '/intrusions.log', '', LOCK_EX);
+        echo json_encode(['success' => true, 'message' => 'Registro de intrusiones limpiado en producción.']);
+        return;
+
+      case 'security_save_policy':
+        $policy = is_array($payload['policy'] ?? null) ? $payload['policy'] : null;
+        if ($policy === null) {
+          http_response_code(422);
+          echo json_encode(['success' => false, 'message' => 'Política de seguridad inválida.']);
+          return;
+        }
+        $safetyDir = __DIR__ . '/App/Safety';
+        if (!is_dir($safetyDir)) {
+          @mkdir($safetyDir, 0755, true);
+        }
+        $policyFile = $safetyDir . '/security_policy.json';
+        $fp = @fopen($policyFile, 'c+');
+        if ($fp === false) {
+          http_response_code(500);
+          echo json_encode(['success' => false, 'message' => 'No se pudo escribir security_policy.json.']);
+          return;
+        }
+        try {
+          @flock($fp, LOCK_EX);
+          rewind($fp);
+          ftruncate($fp, 0);
+          fwrite($fp, (string)json_encode($policy, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+          fflush($fp);
+        } finally {
+          @flock($fp, LOCK_UN);
+          @fclose($fp);
+        }
+        if (function_exists('opcache_invalidate')) {
+          @opcache_invalidate($policyFile, true);
+        }
+        echo json_encode(['success' => true, 'message' => 'Política de seguridad guardada en producción.']);
+        return;
+
+      case 'seo_state':
+        $seoFile = __DIR__ . '/App/Config/seo.json';
+        $seoData = null;
+        if (is_file($seoFile)) {
+          $rawSeo = @file_get_contents($seoFile);
+          $decSeo = (is_string($rawSeo) && trim($rawSeo) !== '') ? json_decode($rawSeo, true) : null;
+          if (is_array($decSeo)) {
+            $seoData = $decSeo;
+          }
+        }
+        $remoteEnv = [];
+        if (is_array($compiledCfgLoaded)) {
+          if (is_array($compiledCfgLoaded['env'] ?? null)) {
+            $remoteEnv = array_merge($remoteEnv, $compiledCfgLoaded['env']);
+          }
+          if (is_array($compiledCfgLoaded['constants'] ?? null)) {
+            $remoteEnv = array_merge($remoteEnv, $compiledCfgLoaded['constants']);
+          }
+        }
+        $routesFile = __DIR__ . '/App/Safety/routes_security.json';
+        $routesList = [];
+        if (is_file($routesFile)) {
+          $rDec = json_decode((string)@file_get_contents($routesFile), true);
+          if (is_array($rDec['static_routes'] ?? null)) {
+            foreach ($rDec['static_routes'] as $sr) {
+              if (strtoupper((string)($sr['method'] ?? 'GET')) === 'GET' && !empty($sr['uri'])) {
+                $routesList[] = [
+                  'method' => 'GET',
+                  'uri'    => (string)$sr['uri'],
+                  'action' => (string)($sr['action'] ?? ''),
+                ];
+              }
+            }
+          }
+        }
+        echo json_encode([
+          'success'    => true,
+          'seo_exists' => $seoData !== null,
+          'seo'        => $seoData ?? [],
+          'env'        => [
+            'APP_NAME'        => (string)($remoteEnv['APP_NAME'] ?? ''),
+            'APP_DESCRIPTION' => (string)($remoteEnv['APP_DESCRIPTION'] ?? ''),
+            'FORCE_DOMAIN'    => (string)($remoteEnv['FORCE_DOMAIN'] ?? ''),
+            'OG_LOCALE'       => (string)($remoteEnv['OG_LOCALE'] ?? ''),
+            'NO_INDEX_HOSTS'  => (string)($remoteEnv['NO_INDEX_HOSTS'] ?? ''),
+            'NO_INDEX'        => $remoteEnv['NO_INDEX'] ?? [],
+            'SEO_PERSON_NAME' => (string)($remoteEnv['SEO_PERSON_NAME'] ?? ''),
+            'SEO_PERSON_URL'  => (string)($remoteEnv['SEO_PERSON_URL'] ?? ''),
+            'SEO_PERSON_JOB'  => (string)($remoteEnv['SEO_PERSON_JOB'] ?? ''),
+            'SEO_PERSON_KNOWS'=> (string)($remoteEnv['SEO_PERSON_KNOWS'] ?? ''),
+          ],
+          'routes'     => $routesList,
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return;
+
+      case 'seo_save':
+        $seoCfg = is_array($payload['config'] ?? null) ? $payload['config'] : null;
+        if ($seoCfg === null) {
+          http_response_code(422);
+          echo json_encode(['success' => false, 'message' => 'Configuración SEO inválida.']);
+          return;
+        }
+        $cfgDir = __DIR__ . '/App/Config';
+        if (!is_dir($cfgDir)) {
+          @mkdir($cfgDir, 0755, true);
+        }
+        $seoFile = $cfgDir . '/seo.json';
+        $fp = @fopen($seoFile, 'c+');
+        if ($fp === false) {
+          http_response_code(500);
+          echo json_encode(['success' => false, 'message' => 'No se pudo escribir App/Config/seo.json.']);
+          return;
+        }
+        try {
+          @flock($fp, LOCK_EX);
+          rewind($fp);
+          ftruncate($fp, 0);
+          fwrite($fp, (string)json_encode($seoCfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+          fflush($fp);
+        } finally {
+          @flock($fp, LOCK_UN);
+          @fclose($fp);
+        }
+        if (function_exists('opcache_invalidate')) {
+          @opcache_invalidate($seoFile, true);
+        }
+        $viewsCache = __DIR__ . '/Cache/Views';
+        if (is_dir($viewsCache)) {
+          foreach (glob($viewsCache . '/*') ?: [] as $cacheItem) {
+            if (is_dir($cacheItem)) {
+              $removeDirRecursive($cacheItem);
+            } else {
+              @unlink($cacheItem);
+            }
+          }
+        }
+        echo json_encode(['success' => true, 'message' => 'Configuración SEO guardada en producción.']);
+        return;
+
       default:
         http_response_code(400);
         echo json_encode(['error' => "Acción remota no reconocida: {$remoteAction}"]);

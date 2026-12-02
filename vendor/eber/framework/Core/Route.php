@@ -658,6 +658,53 @@ class Route
       }
     }
 
+    // Política de seguridad de rutas y anti-scraping configurable desde Studio
+    if (class_exists('\\Base\\Module\\Security\\SecurityPolicy')) {
+      if (\Base\Module\Security\SecurityPolicy::isRouteBlocked($uri)) {
+        ErrorHandler::handle403(function_exists('__') ? __('global.errors.403_security') : 'Ruta bloqueada por la política de seguridad.');
+        return null;
+      }
+      $secPolicy = \Base\Module\Security\SecurityPolicy::load();
+      if (!empty($secPolicy['anti_scraper_enabled']) && !str_starts_with($uri, '/_frame/') && class_exists('\\Base\\Module\\Security\\AntiScraper')) {
+        $clientIp = class_exists('\\Base\\Module\\SecurityModule')
+          ? \Base\Module\SecurityModule::resolveClientIp()
+          : (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+        $rpm = max(5, (int)($secPolicy['anti_scraper_rpm'] ?? 60));
+        if (\Base\Module\Security\AntiScraper::checkScrapingRateLimit($clientIp, $rpm)) {
+          ErrorHandler::handleCode(429, 429, 'Demasiadas solicitudes. Intenta nuevamente en unos momentos.');
+          return null;
+        }
+      }
+    }
+
+    // Integración SEO global: X-Robots-Tag y rutas automáticas /robots.txt + /sitemap.xml
+    if (class_exists('\\Base\\Module\\SeoModule')) {
+      $seoGlobalCfg = \Base\Module\SeoModule::loadGlobalConfig();
+      if (!empty($seoGlobalCfg['no_index_routes']) && is_array($seoGlobalCfg['no_index_routes'])) {
+        \Base\Module\SeoModule::noindex($seoGlobalCfg['no_index_routes']);
+      }
+      \Base\Module\SeoModule::applyHeaderIfMatch($uri);
+
+      if (!empty($seoGlobalCfg['auto_routes_enabled'])) {
+        if (!isset(self::$staticRoutes[self::METHOD_GET]['/robots.txt'])) {
+          self::get('/robots.txt', static function (): string {
+            if (!headers_sent()) {
+              header('Content-Type: text/plain; charset=UTF-8');
+            }
+            return \Base\Module\SeoModule::buildRobotsTxt();
+          });
+        }
+        if (!isset(self::$staticRoutes[self::METHOD_GET]['/sitemap.xml'])) {
+          self::get('/sitemap.xml', static function (): string {
+            if (!headers_sent()) {
+              header('Content-Type: application/xml; charset=UTF-8');
+            }
+            return \Base\Module\SeoModule::buildSitemapXml();
+          });
+        }
+      }
+    }
+
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? self::METHOD_GET));
     if ($method === self::METHOD_POST && isset($_POST['_method'])) {
       $submittedMethod = strtoupper($_POST['_method']);

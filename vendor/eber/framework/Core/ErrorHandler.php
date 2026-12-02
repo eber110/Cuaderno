@@ -313,6 +313,68 @@ class ErrorHandler
   }
 
   /**
+   * Resuelve textos, botón, icono y vista personalizada de error desde SecurityPolicy si existe configuración.
+   *
+   * @return array{errorFile: string, title: string, description: string, messageHtml: string, buttonText: string, buttonUrl: string, icon: string}
+   */
+  private static function resolveConfiguredErrorPage(
+    int $httpCode,
+    string $defaultTitle,
+    string $defaultDesc,
+    string $defaultMessageHtml,
+    string $defaultButtonText,
+    string $defaultButtonUrl,
+    string $defaultIcon = ''
+  ): array {
+    $resolved = [
+      'errorFile'   => 'HandlerError',
+      'title'       => $defaultTitle,
+      'description' => $defaultDesc,
+      'messageHtml' => $defaultMessageHtml,
+      'buttonText'  => $defaultButtonText,
+      'buttonUrl'   => $defaultButtonUrl,
+      'icon'        => $defaultIcon,
+    ];
+
+    if (!class_exists(\Base\Module\Security\SecurityPolicy::class)) {
+      return $resolved;
+    }
+
+    $cfg = \Base\Module\Security\SecurityPolicy::getErrorPage($httpCode);
+    if (!is_array($cfg)) {
+      return $resolved;
+    }
+
+    if (!empty($cfg['title'])) {
+      $resolved['title'] = (string)$cfg['title'];
+    }
+    if (!empty($cfg['message'])) {
+      $resolved['description'] = (string)$cfg['message'];
+      $resolved['messageHtml'] = htmlspecialchars((string)$cfg['message'], ENT_QUOTES, 'UTF-8');
+    }
+    if (!empty($cfg['button_text'])) {
+      $resolved['buttonText'] = (string)$cfg['button_text'];
+    }
+    if (!empty($cfg['button_url'])) {
+      $resolved['buttonUrl'] = (string)$cfg['button_url'];
+    }
+    if (!empty($cfg['icon'])) {
+      $resolved['icon'] = (string)$cfg['icon'];
+    }
+    if (!empty($cfg['custom_view'])) {
+      $viewName = (string)$cfg['custom_view'];
+      $errorDir = defined('ROUTE_ERROR_VIEW')
+        ? rtrim(str_replace('\\', '/', (string)ROUTE_ERROR_VIEW), '/')
+        : (defined('ROOT_PATH') ? ROOT_PATH . '/App/errorViews' : '');
+      if ($errorDir !== '' && is_file($errorDir . '/' . $viewName . '.php')) {
+        $resolved['errorFile'] = $viewName;
+      }
+    }
+
+    return $resolved;
+  }
+
+  /**
    * Error 404 - No Encontrado.
    */
   public static function handle404(): void
@@ -326,12 +388,14 @@ class ErrorHandler
     $btn = function_exists('__') ? __('global.back_home') : 'Volver al Inicio';
     $homeLink = function_exists('langUrl') ? langUrl('/') : (defined('LINK') ? LINK : '/');
 
+    $cfg = self::resolveConfiguredErrorPage(404, $title, $desc, htmlspecialchars($desc, ENT_QUOTES, 'UTF-8'), $btn, $homeLink, '');
+
     self::render(
       404,
-      'HandlerError',
-      $title,
-      $desc,
-      [404, '404', htmlspecialchars($desc, ENT_QUOTES, 'UTF-8'), $homeLink, $btn, '']
+      $cfg['errorFile'],
+      $cfg['title'],
+      $cfg['description'],
+      [404, '404', $cfg['messageHtml'], $cfg['buttonUrl'], $cfg['buttonText'], $cfg['icon']]
     );
   }
 
@@ -366,12 +430,14 @@ class ErrorHandler
     $desc = function_exists('__') ? __('global.errors.405_desc') : 'El método solicitado no está permitido para esta URI.';
     $btn = function_exists('__') ? __('global.back') : 'Volver';
 
+    $cfg = self::resolveConfiguredErrorPage(405, $title, $desc, $message, $btn, '', '');
+
     self::render(
       405,
-      'HandlerError',
-      $title,
-      $desc,
-      [405, 'METHOD_NOT_ALLOWED', $message, '', $btn, '']
+      $cfg['errorFile'],
+      $cfg['title'],
+      $cfg['description'],
+      [405, 'METHOD_NOT_ALLOWED', $cfg['messageHtml'], $cfg['buttonUrl'], $cfg['buttonText'], $cfg['icon']]
     );
   }
 
@@ -412,12 +478,15 @@ class ErrorHandler
     $desc = function_exists('__') ? __('global.errors.500_desc') : 'Error interno del servidor.';
     $btn = function_exists('__') ? __('global.back') : 'Volver';
 
+    $cfg = self::resolveConfiguredErrorPage($httpCode, $title, $desc, $userMessage, $btn, '', '');
+    $finalMsgHtml = (self::isDev() && $showDetails && $message !== '') ? $userMessage : $cfg['messageHtml'];
+
     self::render(
       $httpCode,
-      'HandlerError',
-      $title,
-      $desc,
-      [$httpCode, 'INTERNAL_SERVER_ERROR', $userMessage, '', $btn, ''],
+      $cfg['errorFile'],
+      $cfg['title'],
+      $cfg['description'],
+      [$httpCode, 'INTERNAL_SERVER_ERROR', $finalMsgHtml, $cfg['buttonUrl'], $cfg['buttonText'], $cfg['icon']],
       $exception
     );
   }
@@ -437,13 +506,14 @@ class ErrorHandler
 
     $title = function_exists('__') ? __('global.errors.403_title') : 'Error 403 - Acceso Prohibido';
     $btn = function_exists('__') ? __('global.back') : 'Volver';
+    $cfg = self::resolveConfiguredErrorPage(403, $title, $message, htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), $btn, '', '');
 
     self::render(
       403,
-      'HandlerError',
-      $title,
-      $message,
-      [403, 'FORBIDDEN', htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), '', $btn, '']
+      $cfg['errorFile'],
+      $cfg['title'],
+      $cfg['description'],
+      [403, 'FORBIDDEN', $cfg['messageHtml'], $cfg['buttonUrl'], $cfg['buttonText'], $cfg['icon']]
     );
   }
 
@@ -463,13 +533,14 @@ class ErrorHandler
     $title = function_exists('__') ? __('global.errors.401_title') : 'Error 401 - No Autorizado';
     $btn = function_exists('__') ? __('global.login') : 'Iniciar Sesión';
     $loginUrl = function_exists('langUrl') ? langUrl('/login') : (defined('LINK') ? LINK . 'login' : '/login');
+    $cfg = self::resolveConfiguredErrorPage(401, $title, $message, htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), $btn, $loginUrl, '');
 
     self::render(
       401,
-      'HandlerError',
-      $title,
-      $message,
-      [401, 'UNAUTHORIZED', htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), $loginUrl, $btn, '']
+      $cfg['errorFile'],
+      $cfg['title'],
+      $cfg['description'],
+      [401, 'UNAUTHORIZED', $cfg['messageHtml'], $cfg['buttonUrl'], $cfg['buttonText'], $cfg['icon']]
     );
   }
 
@@ -501,13 +572,14 @@ class ErrorHandler
     ]);
 
     $errorPrefix = function_exists('__') ? __('global.errors.title') : 'Error';
+    $cfg = self::resolveConfiguredErrorPage($http, "{$errorPrefix} {$code}", $message, htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), $buttonText, $redirect, $svg);
 
     self::render(
       $http,
-      'HandlerError',
-      "{$errorPrefix} {$code}",
-      $message,
-      [$http, $code, htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), $redirect, $buttonText, $svg]
+      $cfg['errorFile'],
+      $cfg['title'],
+      $cfg['description'],
+      [$http, $code, $cfg['messageHtml'], $cfg['buttonUrl'], $cfg['buttonText'], $cfg['icon']]
     );
   }
 

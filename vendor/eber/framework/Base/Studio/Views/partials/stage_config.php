@@ -840,6 +840,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
             }
             if (ctx === 'logs' && typeof loadLogsCatalog === 'function') loadLogsCatalog(true);
             if (ctx === 'sessions' && typeof searchUserSessions === 'function') searchUserSessions();
+            if (ctx === 'sec' && typeof loadSecurityState === 'function') loadSecurityState(true);
+            if (ctx === 'seo' && typeof loadSeoState === 'function') loadSeoState(true);
           } else if (data.needs_manual_first_upload) {
             showToast('⚠️ deploy.php local listo; súbelo 1 vez por cPanel/FTP');
           } else {
@@ -914,6 +916,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
             }
             if (ctx === 'logs' && typeof loadLogsCatalog === 'function') loadLogsCatalog(true);
             if (ctx === 'sessions' && typeof searchUserSessions === 'function') searchUserSessions();
+            if (ctx === 'sec' && typeof loadSecurityState === 'function') loadSecurityState(true);
+            if (ctx === 'seo' && typeof loadSeoState === 'function') loadSeoState(true);
           } else {
             showToast('❌ ' + (data.message || 'Error ejecutando deploy'));
           }

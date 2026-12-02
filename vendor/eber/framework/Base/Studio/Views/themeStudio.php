@@ -538,6 +538,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     #logsSandboxView,
     #logsConsoleBox,
     #sessionsSandboxView,
+    #securitySandboxView,
+    #seoSandboxView,
     #workflowSandboxView,
     #wfConsoleBody,
     #chartSandboxStage,
@@ -556,6 +558,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     #logsSandboxView::-webkit-scrollbar,
     #logsConsoleBox::-webkit-scrollbar,
     #sessionsSandboxView::-webkit-scrollbar,
+    #securitySandboxView::-webkit-scrollbar,
+    #seoSandboxView::-webkit-scrollbar,
     #workflowSandboxView::-webkit-scrollbar,
     #wfConsoleBody::-webkit-scrollbar,
     #chartSandboxStage::-webkit-scrollbar,
@@ -3000,6 +3004,32 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         </button>
       </div>
 
+      <!-- Acciones: Seguridad -->
+      <div id="tsActionsSecurity" class="ts-actions-group" style="display:none;">
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="scanSecurityRoutes()" title="Escanear App/Route y actualizar routes_security.json">
+          🔍 <span>Escanear Rutas</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="loadSecurityState(true)" title="Refrescar estado de seguridad">
+          🔄 <span>Refrescar</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-success" onclick="saveSecurityPolicy()" title="Guardar política de seguridad, rutas bloqueadas y páginas de error">
+          💾 <span>Guardar Política</span>
+        </button>
+      </div>
+
+      <!-- Acciones: SEO -->
+      <div id="tsActionsSeo" class="ts-actions-group" style="display:none;">
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="refreshSeoPreview()" title="Generar vista previa de robots.txt y sitemap.xml">
+          👁️ <span>Previsualizar</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-secondary" onclick="loadSeoState(true)" title="Recargar configuración SEO">
+          🔄 <span>Refrescar</span>
+        </button>
+        <button type="button" class="ts-btn ts-btn-success" onclick="saveSeoConfig()" title="Guardar configuración SEO global">
+          💾 <span>Guardar SEO</span>
+        </button>
+      </div>
+
       <!-- Acciones: Pipeline / Flujo Dev -->
       <div id="tsActionsWorkflow" class="ts-actions-group" style="display:none;">
         <button type="button" class="ts-btn ts-btn-secondary" onclick="window.studioWorkflow && window.studioWorkflow.refreshAll()" title="Re-evaluar checks del repositorio y profiler">
@@ -3035,6 +3065,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         <button type="button" class="ts-tab-btn" id="tabBtnConfig" data-tab-id="config" onclick="switchTab('config', this)">⚙️ Config</button>
         <button type="button" class="ts-tab-btn" id="tabBtnLogs" data-tab-id="logs" onclick="switchTab('logs', this)">📜 Logs</button>
         <button type="button" class="ts-tab-btn" id="tabBtnSessions" data-tab-id="sessions" onclick="switchTab('sessions', this)">🔐 Sesiones</button>
+        <button type="button" class="ts-tab-btn" id="tabBtnSecurity" data-tab-id="security" onclick="switchTab('security', this)">🛡️ Seguridad</button>
+        <button type="button" class="ts-tab-btn" id="tabBtnSeo" data-tab-id="seo" onclick="switchTab('seo', this)">🔎 SEO</button>
         <button type="button" class="ts-tab-btn" data-tab-id="json" onclick="switchTab('json', this)">📋 JSON</button>
         <button type="button" class="ts-tab-btn ts-tab-btn-full" id="tabBtnWorkflow" data-tab-id="workflow" onclick="switchTab('workflow', this)">
           <span>⚡ Flujo Dev / Pipeline</span>
@@ -4448,6 +4480,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <?php require __DIR__ . '/partials/tab_config.php'; ?>
       <?php require __DIR__ . '/partials/tab_logs.php'; ?>
       <?php require __DIR__ . '/partials/tab_sessions.php'; ?>
+      <?php require __DIR__ . '/partials/tab_security.php'; ?>
+      <?php require __DIR__ . '/partials/tab_seo.php'; ?>
       <?php require __DIR__ . '/partials/tab_workflow.php'; ?>
 
     </aside>
@@ -4489,6 +4523,12 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
             </button>
             <button type="button" class="ts-stage-btn" id="btnStageSessions" onclick="setStageMode('sessions')">
               🔐 <span>Sesiones</span>
+            </button>
+            <button type="button" class="ts-stage-btn" id="btnStageSecurity" onclick="setStageMode('security')">
+              🛡️ <span>Seguridad</span>
+            </button>
+            <button type="button" class="ts-stage-btn" id="btnStageSeo" onclick="setStageMode('seo')">
+              🔎 <span>SEO</span>
             </button>
             <button type="button" class="ts-stage-btn" id="btnStageWorkflow" onclick="setStageMode('workflow')">
               ⚡ <span>Pipeline</span>
@@ -4539,6 +4579,12 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           </div>
           <div id="sessionsBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
             <span>🔐 Consultor de Sesiones</span>
+          </div>
+          <div id="securityBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
+            <span>🛡️ Seguridad, Rutas &amp; Errores</span>
+          </div>
+          <div id="seoBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
+            <span>🔎 SEO Global &amp; Sitemap</span>
           </div>
           <div id="workflowBarStatus" style="display:none; align-items:center; gap:6px; font-size:0.78rem; color:var(--ts-muted); white-space:nowrap;">
             <span>⚡ Asistente de Flujo Dev &amp; Consola</span>
@@ -4829,6 +4875,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <?php require __DIR__ . '/partials/stage_config.php'; ?>
       <?php require __DIR__ . '/partials/stage_logs.php'; ?>
       <?php require __DIR__ . '/partials/stage_sessions.php'; ?>
+      <?php require __DIR__ . '/partials/stage_security.php'; ?>
+      <?php require __DIR__ . '/partials/stage_seo.php'; ?>
       <?php require __DIR__ . '/partials/stage_workflow.php'; ?>
     </main>
 
@@ -5122,7 +5170,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     function getStudioScrollContainers() {
       const list = [];
       document.querySelectorAll('.ts-tab-content').forEach((el) => list.push(el));
-      ['jsModulesSandboxView', 'configSandboxView', 'logsSandboxView', 'logsConsoleBox', 'sessionsSandboxView', 'workflowSandboxView', 'wfConsoleBody', 'chartSandboxStage', 'fontSandboxStage', 'iconSandboxStage', 'inputSandboxStage', 'jsonViewer'].forEach((id) => {
+      ['jsModulesSandboxView', 'configSandboxView', 'logsSandboxView', 'logsConsoleBox', 'sessionsSandboxView', 'securitySandboxView', 'seoSandboxView', 'workflowSandboxView', 'wfConsoleBody', 'chartSandboxStage', 'fontSandboxStage', 'iconSandboxStage', 'inputSandboxStage', 'jsonViewer'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) list.push(el);
       });
@@ -6819,7 +6867,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       saveWorkspaceState();
     }
 
-    const DEDICATED_STAGE_TABS = ['charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config', 'logs', 'sessions', 'workflow'];
+    const DEDICATED_STAGE_TABS = ['charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config', 'logs', 'sessions', 'security', 'seo', 'workflow'];
     const SITE_THEME_TABS = ['themes', 'colors', 'dark', 'layout', 'wcag', 'gradients', 'json'];
     let lastSiteThemeTabId = 'themes';
 
@@ -7875,6 +7923,18 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           skipNetwork: (currentStageMode !== 'sessions') || !!opts.skipNetwork
         });
       }
+      if (typeof setSecurityTarget === 'function') {
+        setSecurityTarget(currentStudioEnvMode === 'production' ? 'remote' : 'local', {
+          fromTopbar: true,
+          skipNetwork: (currentStageMode !== 'security') || !!opts.skipNetwork
+        });
+      }
+      if (typeof setSeoTarget === 'function') {
+        setSeoTarget(currentStudioEnvMode === 'production' ? 'remote' : 'local', {
+          fromTopbar: true,
+          skipNetwork: (currentStageMode !== 'seo') || !!opts.skipNetwork
+        });
+      }
 
       if (!opts.skipSave && typeof saveWorkspaceState === 'function') {
         saveWorkspaceState();
@@ -7883,9 +7943,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
     function syncTopbarForContext(tabId, stageMode) {
       let context = 'theme';
-      if (stageMode === 'config' || stageMode === 'logs' || stageMode === 'sessions' || stageMode === 'jsmodules' || stageMode === 'workflow') {
+      if (stageMode === 'config' || stageMode === 'logs' || stageMode === 'sessions' || stageMode === 'security' || stageMode === 'seo' || stageMode === 'jsmodules' || stageMode === 'workflow') {
         context = stageMode;
-      } else if (tabId === 'config' || tabId === 'logs' || tabId === 'sessions' || tabId === 'jsmodules' || tabId === 'workflow') {
+      } else if (tabId === 'config' || tabId === 'logs' || tabId === 'sessions' || tabId === 'security' || tabId === 'seo' || tabId === 'jsmodules' || tabId === 'workflow') {
         context = tabId;
       }
 
@@ -7894,7 +7954,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const centerJs = document.getElementById('tsTopCenterJsModules');
       const centerWf = document.getElementById('tsTopCenterWorkflow');
 
-      const showEnvCenter = (context === 'config' || context === 'logs' || context === 'sessions');
+      const showEnvCenter = (context === 'config' || context === 'logs' || context === 'sessions' || context === 'security' || context === 'seo');
       if (centerTheme) centerTheme.style.display = context === 'theme' ? 'flex' : 'none';
       if (centerEnv) centerEnv.style.display = showEnvCenter ? 'flex' : 'none';
       if (centerJs) centerJs.style.display = context === 'jsmodules' ? 'flex' : 'none';
@@ -7906,6 +7966,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         jsmodules: document.getElementById('tsActionsJsModules'),
         logs: document.getElementById('tsActionsLogs'),
         sessions: document.getElementById('tsActionsSessions'),
+        security: document.getElementById('tsActionsSecurity'),
+        seo: document.getElementById('tsActionsSeo'),
         workflow: document.getElementById('tsActionsWorkflow')
       };
       Object.entries(actMap).forEach(([key, el]) => {
@@ -7914,8 +7976,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     }
 
     function setStageMode(mode) {
-      currentStageMode = (mode === 'charts' || mode === 'inputs' || mode === 'icons' || mode === 'fonts' || mode === 'jsmodules' || mode === 'config' || mode === 'logs' || mode === 'sessions' || mode === 'workflow') ? mode : 'site';
-      const isToolStage = (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions' || currentStageMode === 'workflow');
+      currentStageMode = (mode === 'charts' || mode === 'inputs' || mode === 'icons' || mode === 'fonts' || mode === 'jsmodules' || mode === 'config' || mode === 'logs' || mode === 'sessions' || mode === 'security' || mode === 'seo' || mode === 'workflow') ? mode : 'site';
+      const isToolStage = (currentStageMode === 'jsmodules' || currentStageMode === 'config' || currentStageMode === 'logs' || currentStageMode === 'sessions' || currentStageMode === 'security' || currentStageMode === 'seo' || currentStageMode === 'workflow');
       if (currentStageMode !== 'logs' && typeof pauseLogsPolling === 'function') {
         pauseLogsPolling();
       }
@@ -7928,6 +7990,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const btnConfig = document.getElementById('btnStageConfig');
       const btnLogs = document.getElementById('btnStageLogs');
       const btnSessions = document.getElementById('btnStageSessions');
+      const btnSecurity = document.getElementById('btnStageSecurity');
+      const btnSeo = document.getElementById('btnStageSeo');
       const btnWorkflow = document.getElementById('btnStageWorkflow');
       const sandboxWindow = document.getElementById('sandboxWindow');
       const viewportBar = document.getElementById('viewportBar');
@@ -7940,6 +8004,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const cfgView = document.getElementById('configSandboxView');
       const logsView = document.getElementById('logsSandboxView');
       const sessionsView = document.getElementById('sessionsSandboxView');
+      const securityView = document.getElementById('securitySandboxView');
+      const seoView = document.getElementById('seoSandboxView');
       const workflowView = document.getElementById('workflowSandboxView');
       const routeBar = document.getElementById('projectRouteBar');
       const chartStatus = document.getElementById('chartBarStatus');
@@ -7950,6 +8016,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const cfgStatus = document.getElementById('configBarStatus');
       const logsStatus = document.getElementById('logsBarStatus');
       const sessionsStatus = document.getElementById('sessionsBarStatus');
+      const securityStatus = document.getElementById('securityBarStatus');
+      const seoStatus = document.getElementById('seoBarStatus');
       const workflowStatus = document.getElementById('workflowBarStatus');
 
       if (btnSite) btnSite.classList.toggle('active', currentStageMode === 'site');
@@ -7961,6 +8029,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (btnConfig) btnConfig.classList.toggle('active', currentStageMode === 'config');
       if (btnLogs) btnLogs.classList.toggle('active', currentStageMode === 'logs');
       if (btnSessions) btnSessions.classList.toggle('active', currentStageMode === 'sessions');
+      if (btnSecurity) btnSecurity.classList.toggle('active', currentStageMode === 'security');
+      if (btnSeo) btnSeo.classList.toggle('active', currentStageMode === 'seo');
       if (btnWorkflow) btnWorkflow.classList.toggle('active', currentStageMode === 'workflow');
 
       if (sandboxWindow) sandboxWindow.style.display = isToolStage ? 'none' : '';
@@ -7974,6 +8044,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (cfgView) cfgView.style.display = currentStageMode === 'config' ? 'flex' : 'none';
       if (logsView) logsView.style.display = currentStageMode === 'logs' ? 'flex' : 'none';
       if (sessionsView) sessionsView.style.display = currentStageMode === 'sessions' ? 'flex' : 'none';
+      if (securityView) securityView.style.display = currentStageMode === 'security' ? 'flex' : 'none';
+      if (seoView) seoView.style.display = currentStageMode === 'seo' ? 'flex' : 'none';
       if (workflowView) workflowView.style.display = currentStageMode === 'workflow' ? 'flex' : 'none';
       if (routeBar) routeBar.style.display = currentStageMode === 'site' ? 'flex' : 'none';
       if (chartStatus) chartStatus.style.display = currentStageMode === 'charts' ? 'flex' : 'none';
@@ -7984,6 +8056,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       if (cfgStatus) cfgStatus.style.display = currentStageMode === 'config' ? 'flex' : 'none';
       if (logsStatus) logsStatus.style.display = currentStageMode === 'logs' ? 'flex' : 'none';
       if (sessionsStatus) sessionsStatus.style.display = currentStageMode === 'sessions' ? 'flex' : 'none';
+      if (securityStatus) securityStatus.style.display = currentStageMode === 'security' ? 'flex' : 'none';
+      if (seoStatus) seoStatus.style.display = currentStageMode === 'seo' ? 'flex' : 'none';
       if (workflowStatus) workflowStatus.style.display = currentStageMode === 'workflow' ? 'flex' : 'none';
 
       if (DEDICATED_STAGE_TABS.includes(currentStageMode)) {
@@ -8035,6 +8109,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         loadLogsCatalog(false);
       } else if (currentStageMode === 'sessions' && typeof initSessionsViewIfNeeded === 'function') {
         initSessionsViewIfNeeded();
+      } else if (currentStageMode === 'security' && typeof loadSecurityState === 'function') {
+        loadSecurityState(false);
+      } else if (currentStageMode === 'seo' && typeof loadSeoState === 'function') {
+        loadSeoState(false);
       } else if (currentStageMode === 'workflow' && window.studioWorkflow && typeof window.studioWorkflow.refreshAll === 'function') {
         window.studioWorkflow.refreshAll();
       }
@@ -12418,7 +12496,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         const targetTab = (urlTab && document.getElementById('tab-' + urlTab))
           ? urlTab
           : ((saved?.tab && document.getElementById('tab-' + saved.tab)) ? saved.tab : 'themes');
-        const validStages = ['site', 'charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config', 'logs', 'sessions', 'workflow'];
+        const validStages = ['site', 'charts', 'inputs', 'icons', 'fonts', 'jsmodules', 'config', 'logs', 'sessions', 'security', 'seo', 'workflow'];
         const targetStage = (urlStage && validStages.includes(urlStage))
           ? urlStage
           : ((saved?.stage && validStages.includes(saved.stage)) ? saved.stage : null);

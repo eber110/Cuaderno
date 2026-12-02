@@ -149,6 +149,9 @@ class AccessBlocker
     if (class_exists(SecurityModule::class) && SecurityModule::isTrustedProxy($ip)) {
       return false;
     }
+    if (class_exists(SecurityPolicy::class) && SecurityPolicy::isIpWhitelisted($ip)) {
+      return false;
+    }
 
     self::updateJsonTransaction(
       self::getStorageFilePath(),
@@ -261,10 +264,30 @@ class AccessBlocker
       return false;
     }
 
+    $blockDuration = 86400;
+    if (class_exists(SecurityPolicy::class)) {
+      if (SecurityPolicy::isIpWhitelisted($ip)) {
+        return false;
+      }
+      $policy = SecurityPolicy::load();
+      if (empty($policy['auto_block_enabled'])) {
+        return false;
+      }
+      if ($threshold === 5 && isset($policy['intrusion_threshold'])) {
+        $threshold = max(1, (int)$policy['intrusion_threshold']);
+      }
+      if ($windowSeconds === 3600 && isset($policy['intrusion_window_seconds'])) {
+        $windowSeconds = max(60, (int)$policy['intrusion_window_seconds']);
+      }
+      if (isset($policy['block_duration_seconds'])) {
+        $blockDuration = max(0, (int)$policy['block_duration_seconds']);
+      }
+    }
+
     return (bool)self::updateJsonTransaction(
       self::getStorageFilePath(),
       ['blocked' => [], 'attempts' => []],
-      static function (array &$data, bool &$dirty) use ($ip, $reason, $threshold, $windowSeconds): bool {
+      static function (array &$data, bool &$dirty) use ($ip, $reason, $threshold, $windowSeconds, $blockDuration): bool {
         self::pruneStorageData($data, $windowSeconds);
         $currentTime = time();
 
@@ -275,12 +298,12 @@ class AccessBlocker
         $dirty = true;
 
         if (count($validAttempts) >= $threshold) {
-          $expiresAt = $currentTime + 86400;
+          $expiresAt = $blockDuration > 0 ? ($currentTime + $blockDuration) : 0;
           $data['blocked'][$ip] = [
             'ip' => $ip,
             'reason' => "Bloqueo automático: Superó {$threshold} intentos de intrusión ({$reason})",
             'blocked_at' => date('Y-m-d H:i:s'),
-            'expires_at' => date('Y-m-d H:i:s', $expiresAt),
+            'expires_at' => $expiresAt > 0 ? date('Y-m-d H:i:s', $expiresAt) : 'permanent',
             'expires_timestamp' => $expiresAt
           ];
           unset($data['attempts'][$ip]);

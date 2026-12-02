@@ -36,9 +36,30 @@ class Control
   protected int $viewCacheTtl = 0;
   private bool $useCsrfPlaceholder = false;
 
+  /**
+   * Overrides SEO locales definidos por el controlador (heredan el SEO global para campos omitidos).
+   *
+   * @var array<string, mixed>
+   */
+  protected array $seo = [];
+
   public function __construct()
   {
     ViewOptimizerModule::init();
+  }
+
+  /**
+   * Configura metadatos SEO dinámicos para la vista actual desde el controlador.
+   * Cualquier campo omitido hereda automáticamente la configuración global (`App/Config/seo.json`).
+   *
+   * @param array<string, mixed> $seoConfig Opciones SEO (title, description, keywords, author, canonical, robots, image, type, schema, etc.).
+   * @return static
+   */
+  public function seo(array $seoConfig): static
+  {
+    $this->seo = array_merge($this->seo, $seoConfig);
+    SeoModule::configure($this->seo);
+    return $this;
   }
 
   /**
@@ -337,6 +358,10 @@ class Control
    */
   public function confView()
   {
+    if (!empty($this->seo)) {
+      SeoModule::configure($this->seo);
+    }
+
     $activeTheme = function_exists('theme_name') ? theme_name() : 'default';
     if (!defined('THEME_NAME')) {
       define('THEME_NAME', $activeTheme);
@@ -355,25 +380,35 @@ class Control
       echo \Base\Module\SecurityModule::csrfMeta();
     }
     echo SeoModule::metaDescription();
-    
+    if (method_exists(SeoModule::class, 'metaKeywords')) {
+      echo SeoModule::metaKeywords();
+    }
+    if (method_exists(SeoModule::class, 'metaAuthor')) {
+      echo SeoModule::metaAuthor();
+    }
+
     // Canónico dinámico libre de parámetros query y escapado contra XSS
     $currentUri = $_SERVER['REDIRECT_URL'] ?? $_SERVER['REQUEST_URI'] ?? '/';
     $currentUri = str_replace(["\r", "\n", "\0"], '', (string)$currentUri);
     if (($qPos = strpos($currentUri, '?')) !== false) {
         $currentUri = substr($currentUri, 0, $qPos);
     }
-    $canonicalUrl = rtrim(DOMAIN, '/') . '/' . ltrim($currentUri, '/');
-    $canonicalUrl = preg_replace('#(?<!:)//+#', '/', $canonicalUrl);
+    $canonicalUrl = method_exists(SeoModule::class, 'canonicalUrl')
+      ? SeoModule::canonicalUrl($currentUri)
+      : preg_replace('#(?<!:)//+#', '/', rtrim(DOMAIN, '/') . '/' . ltrim($currentUri, '/'));
     echo '<link rel="canonical" href="' . htmlspecialchars((string)$canonicalUrl, ENT_QUOTES, 'UTF-8') . '">';
     if (method_exists(SeoModule::class, 'hreflang')) {
       echo SeoModule::hreflang($currentUri);
     }
-    
+
     echo SeoModule::getRobotsMeta();
     echo SeoModule::openGraph();
 
-    // JSON-LD estructurado de Persona (opcional, solo si está configurado)
+    // JSON-LD estructurado de Persona y esquemas personalizados del controlador
     echo SeoModule::personSchema();
+    if (method_exists(SeoModule::class, 'renderCustomSchemas')) {
+      echo SeoModule::renderCustomSchemas();
+    }
 
     // Diccionario de traducciones JS seguro (<script type="application/json" id="i18n">)
     if (class_exists('\Base\Module\LangModule')) {
