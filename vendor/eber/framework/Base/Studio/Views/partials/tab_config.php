@@ -41,4 +41,31 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <div id="cfgDeployResultBox" style="display:none; font-size:0.72rem; line-height:1.45; border-radius:6px; padding:7px 8px; border:1px solid var(--ts-border);"></div>
     </div>
   </div>
+
+  <style>
+    #cfgBackupsDetails > summary { list-style: none; transition: background 0.15s ease; }
+    #cfgBackupsDetails > summary::-webkit-details-marker { display: none; }
+    #cfgBackupsDetails > summary:hover { background: var(--ts-surface-hover); }
+    #cfgBackupsDetails[open] .cfg-backups-chevron { transform: rotate(90deg); }
+  </style>
+  <div id="cfgBackupsSection" class="ts-section" style="display:none;">
+    <details id="cfgBackupsDetails" ontoggle="if (typeof syncStudioFloatingScrolls === 'function') requestAnimationFrame(syncStudioFloatingScrolls);" style="background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; overflow:hidden;">
+      <summary style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; cursor:pointer; user-select:none; font-size:0.78rem; font-weight:700; color:var(--ts-text);">
+        <span style="display:inline-flex; align-items:center; gap:6px; min-width:0;">
+          <span class="cfg-backups-chevron" style="display:inline-block; font-size:0.7rem; color:var(--ts-muted); transition:transform 0.15s ease;">▸</span>
+          <span>🕒 Backups Locales</span>
+        </span>
+        <span id="cfgBackupsCount" class="ts-badge" style="font-size:0.68rem; padding:2px 7px;">0</span>
+      </summary>
+      <div style="padding:8px 10px 10px; border-top:1px solid var(--ts-border); display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+          <span style="font-size:0.7rem; color:var(--ts-muted); line-height:1.3;">30 días · Solo PC local</span>
+          <button type="button" class="ts-btn ts-btn-secondary" style="padding:3px 8px; font-size:0.7rem;" onclick="loadConfigBackups()">🔄 Actualizar</button>
+        </div>
+        <div id="cfgBackupsList" style="display:flex; flex-direction:column; gap:7px; max-height:320px; overflow-y:auto; font-size:0.73rem; color:var(--ts-muted);">
+          Cargando backups locales…
+        </div>
+      </div>
+    </details>
+  </div>
 </div>

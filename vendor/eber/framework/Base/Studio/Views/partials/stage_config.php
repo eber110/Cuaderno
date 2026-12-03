@@ -26,20 +26,6 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     </div>
   </section>
 
-  <!-- Backups locales automáticos de configuración (solo PC local, 30 días) -->
-  <section id="cfgBackupsSection" style="display:none; flex-direction:column; gap:10px; background:var(--ts-surface); border:1px solid var(--ts-border); border-radius:12px; padding:14px 18px;">
-    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-      <div>
-        <h3 style="font-size:0.92rem; font-weight:700; color:var(--ts-text);">🕒 Backups Locales de Configuración (30 días · Solo PC local)</h3>
-        <p style="font-size:0.74rem; color:var(--ts-muted);">Se crean automáticamente antes de desplegar cambios de configuración. Nunca se suben al servidor y expiran a los 30 días.</p>
-      </div>
-      <button type="button" class="ts-btn ts-btn-secondary" style="padding:5px 10px; font-size:0.74rem;" onclick="loadConfigBackups()">🔄 Actualizar</button>
-    </div>
-    <div id="cfgBackupsList" style="display:flex; flex-direction:column; gap:8px; font-size:0.77rem; color:var(--ts-muted);">
-      Cargando backups locales…
-    </div>
-  </section>
-
   <div id="cfgSectionsContainer" style="display:flex; flex-direction:column; gap:16px;"></div>
 </div>
 
@@ -109,7 +95,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       syncBar.style.display = __cfgActiveProfile === 'production' ? 'flex' : 'none';
     }
     if (backupsSec) {
-      backupsSec.style.display = __cfgActiveProfile === 'production' ? 'flex' : 'none';
+      backupsSec.style.display = __cfgActiveProfile === 'production' ? 'block' : 'none';
     }
     if (subtitle) {
       subtitle.textContent = __cfgActiveProfile === 'production'
@@ -285,6 +271,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
   async function loadConfigBackups() {
     const listEl = document.getElementById('cfgBackupsList');
+    const countEl = document.getElementById('cfgBackupsCount');
     try {
       const res = await fetch('/_frame/studio/config-backups');
       const data = await res.json();
@@ -293,15 +280,26 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         renderConfigBackupsList();
       }
     } catch (e) {
+      if (countEl && (!Array.isArray(__cfgBackupsList) || __cfgBackupsList.length === 0)) {
+        countEl.textContent = '0';
+      }
       if (listEl) listEl.textContent = 'No se pudieron cargar los backups locales.';
     }
   }
 
   function renderConfigBackupsList() {
     const listEl = document.getElementById('cfgBackupsList');
+    const countEl = document.getElementById('cfgBackupsCount');
+    const total = Array.isArray(__cfgBackupsList) ? __cfgBackupsList.length : 0;
+    if (countEl) {
+      countEl.textContent = String(total);
+    }
     if (!listEl) return;
-    if (!Array.isArray(__cfgBackupsList) || __cfgBackupsList.length === 0) {
-      listEl.innerHTML = '<div style="padding:8px 10px; background:var(--ts-bg); border:1px dashed var(--ts-border); border-radius:8px;">Aún no hay backups locales. Se generará uno automáticamente cada vez que despliegues cambios de configuración.</div>';
+    if (total === 0) {
+      listEl.innerHTML = '<div style="padding:8px 10px; background:var(--ts-surface); border:1px dashed var(--ts-border); border-radius:8px; line-height:1.4;">Aún no hay backups locales. Se generará uno automáticamente cada vez que despliegues cambios de configuración.</div>';
+      if (typeof syncStudioFloatingScrolls === 'function') {
+        requestAnimationFrame(syncStudioFloatingScrolls);
+      }
       return;
     }
 
@@ -320,26 +318,31 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       const srcLabel = escapeHtmlStudio(sourceLabels[b.source] || b.source || 'Backup');
       const keys = Array.isArray(b.changed_keys) ? b.changed_keys : [];
       const keysHtml = keys.length > 0
-        ? `Claves modificadas: <code>${escapeHtmlStudio(keys.slice(0, 6).join(', '))}${keys.length > 6 ? '…' : ''}</code>`
+        ? `Claves: <code>${escapeHtmlStudio(keys.slice(0, 5).join(', '))}${keys.length > 5 ? '…' : ''}</code>`
         : 'Snapshot completo';
       const compatWarn = b.key_compatible === false
-        ? ' <span style="color:#f87171;">⚠️ Clave rotada</span>'
+        ? '<span style="color:#f87171; font-size:0.68rem;">⚠️ Clave rotada</span>'
         : '';
 
       return `
-        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; background:var(--ts-bg); border:1px solid var(--ts-border); border-radius:8px; padding:9px 12px;">
-          <div style="display:flex; flex-direction:column; gap:2px; min-width:220px; flex:1;">
-            <div style="font-size:0.8rem; font-weight:700; color:var(--ts-text);">📦 ${dateStr} <span style="font-weight:500; font-size:0.71rem; color:var(--ts-primary);">· ${srcLabel}</span>${compatWarn}</div>
-            <div style="font-size:0.71rem; color:var(--ts-muted);">${keysHtml} · Expira en <strong>${daysLeft} día(s)</strong></div>
+        <div style="display:flex; flex-direction:column; gap:5px; background:var(--ts-surface); border:1px solid var(--ts-border); border-radius:7px; padding:8px 9px;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:0.74rem; font-weight:700; color:var(--ts-text); line-height:1.3;">
+            <span>📦 ${dateStr}</span>
+            <span style="font-weight:500; font-size:0.68rem; color:var(--ts-primary);">· ${srcLabel}</span>
+            ${compatWarn}
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="ts-btn ts-btn-secondary" style="padding:4px 9px; font-size:0.73rem;" onclick="loadBackupIntoEditor('${idEsc}')">👁️ Cargar</button>
-            <button type="button" class="ts-btn ts-btn-primary cfg-backup-rollback-btn ${busy ? 'wf-btn-locked' : ''}" ${busy ? 'disabled' : ''} style="padding:4px 9px; font-size:0.73rem;" onclick="confirmRollbackBackup('${idEsc}')">⏪ Rollback</button>
-            <button type="button" class="ts-btn ts-btn-secondary" style="padding:4px 8px; font-size:0.73rem;" title="Eliminar backup local" onclick="deleteConfigBackup('${idEsc}')">🗑️</button>
+          <div style="font-size:0.69rem; color:var(--ts-muted); word-break:break-word; line-height:1.35;">${keysHtml} · Expira en <strong>${daysLeft} día(s)</strong></div>
+          <div style="display:flex; gap:5px; margin-top:2px;">
+            <button type="button" class="ts-btn ts-btn-secondary" style="flex:1; justify-content:center; padding:4px 6px; font-size:0.71rem;" onclick="loadBackupIntoEditor('${idEsc}')">👁️ Cargar</button>
+            <button type="button" class="ts-btn ts-btn-primary cfg-backup-rollback-btn ${busy ? 'wf-btn-locked' : ''}" ${busy ? 'disabled' : ''} style="flex:1; justify-content:center; padding:4px 6px; font-size:0.71rem;" onclick="confirmRollbackBackup('${idEsc}')">⏪ Rollback</button>
+            <button type="button" class="ts-btn ts-btn-secondary" style="padding:4px 7px; font-size:0.71rem;" title="Eliminar backup local" onclick="deleteConfigBackup('${idEsc}')">🗑️</button>
           </div>
         </div>
       `;
     }).join('');
+    if (typeof syncStudioFloatingScrolls === 'function') {
+      requestAnimationFrame(syncStudioFloatingScrolls);
+    }
   }
 
   async function loadBackupIntoEditor(backupId) {
