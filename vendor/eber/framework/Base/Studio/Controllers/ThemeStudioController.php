@@ -452,43 +452,7 @@ class ThemeStudioController extends Control
       return ['css' => '', 'js' => ''];
     }
 
-    $css = (string)@file_get_contents($chartsDir . '/charts.css');
-    $orderedFiles = [
-      'arcMeter.js',
-      'stackedTones.js',
-      'tileTreemap.js',
-      'hybridSpline.js',
-      'pillPillars.js',
-      'simpleBars.js',
-      'horizontalBars.js',
-      'bulletTarget.js',
-      'roundedDonut.js',
-      'pyramidStack.js',
-      'splineDynamics.js',
-      'matrixHeatmap.js',
-      'tooltip.js',
-      'charts.js',
-    ];
-
-    $bundleParts = ["(function() {\n\"use strict\";"];
-    foreach ($orderedFiles as $file) {
-      $filePath = $chartsDir . '/' . $file;
-      if (!is_file($filePath)) {
-        continue;
-      }
-      $code = (string)@file_get_contents($filePath);
-      $code = (string)preg_replace('/^\s*import\s+[\s\S]*?from\s+["\'][^"\']+["\'];?\s*$/m', '', $code);
-      $code = (string)preg_replace('/^\s*export\s+\{[\s\S]*?\};?\s*$/m', '', $code);
-      $code = (string)preg_replace('/^\s*export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/m', '', $code);
-      $code = str_ireplace('</script', '<\/script', $code);
-      $bundleParts[] = "// --- {$file} ---\n" . trim($code);
-    }
-    $bundleParts[] = "})();";
-
-    return [
-      'css' => $css,
-      'js' => implode("\n\n", $bundleParts),
-    ];
+    return \Base\Module\MinifyModule::assembleChartsBundle($chartsDir);
   }
 
   /**

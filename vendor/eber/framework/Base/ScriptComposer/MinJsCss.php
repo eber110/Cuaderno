@@ -138,6 +138,16 @@ if (is_dir($appChartsDir) && is_dir($srcChartsDir)) {
   }
 }
 
+// Empaquetar y minificar librería Charts en charts.min.js + charts.min.css para eliminar la cascada de 14 módulos ES
+if (is_dir($appChartsDir) && is_file($appChartsDir . '/charts.js')) {
+  $chartsBundle = MinifyModule::minifyChartsLibrary($appChartsDir, false);
+  if (!empty($chartsBundle['jsPath'])) {
+    $chartsJsKb = round(($chartsBundle['jsBytes'] ?? 0) / 1024, 2);
+    $chartsCssKb = round(($chartsBundle['cssBytes'] ?? 0) / 1024, 2);
+    echo "📊 Charts empaquetado: charts.min.js ({$chartsJsKb} KB) + charts.min.css ({$chartsCssKb} KB)\n";
+  }
+}
+
 // Flujo original de minificación
 MinifyModule::minifyCss(
   $cssPaths,

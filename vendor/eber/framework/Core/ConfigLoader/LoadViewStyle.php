@@ -24,6 +24,11 @@ class LoadViewStyle
   private static ?bool $forceInlineCss = null;
 
   /**
+   * Estado forzado de inyección inline para el cargador JS modular (true/false) o null si se resuelve por entorno.
+   */
+  private static ?bool $forceInlineJsLoader = null;
+
+  /**
    * Caché en memoria para almacenar el contenido de archivos CSS y evitar lecturas repetidas de disco.
    *
    * @var array<string, string>
@@ -74,6 +79,46 @@ class LoadViewStyle
     }
 
     return filter_var($_ENV['CSS_INLINE'] ?? false, FILTER_VALIDATE_BOOLEAN);
+  }
+
+  /**
+   * Define o anula la inyección inline del arrancador JS modular para la petición actual.
+   *
+   * @param bool|null $status True para forzar inline, false para forzar loader.js externo, null para resolver por entorno (.env)
+   */
+  public static function setInlineJsLoader(?bool $status): void
+  {
+    self::$forceInlineJsLoader = $status;
+  }
+
+  /**
+   * Determina si se debe inyectar el arrancador JS modular inline en <head> basándose en:
+   * 1. Decisión local explícita ($forceInlineJsLoader !== null)
+   * 2. Constante global JS_INLINE_LOADER
+   * 3. Variables de entorno JS_INLINE_LOADER ($_ENV / $_SERVER / getenv)
+   * 4. Fallback: true (activo por defecto)
+   *
+   * @return bool
+   */
+  public static function isInlineJsLoader(): bool
+  {
+    if (self::$forceInlineJsLoader !== null) {
+      return self::$forceInlineJsLoader;
+    }
+
+    if (defined('JS_INLINE_LOADER')) {
+      return (bool) JS_INLINE_LOADER;
+    }
+
+    $raw = $_ENV['JS_INLINE_LOADER']
+      ?? $_SERVER['JS_INLINE_LOADER']
+      ?? (getenv('JS_INLINE_LOADER') !== false ? getenv('JS_INLINE_LOADER') : null);
+
+    if ($raw !== null && trim((string)$raw) !== '') {
+      return filter_var($raw, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    return true;
   }
 
   /**
@@ -362,7 +407,7 @@ class LoadViewStyle
         $fullEntry = $fsBase . '/' . $entry;
         if (is_dir($fullEntry)) {
           $subFiles = $instance->getDirectoryFiles($fullEntry);
-          $cssMeta = [];
+          $cssFiles = [];
           $jsFiles = [];
 
           foreach ($subFiles as $sf) {
@@ -372,14 +417,20 @@ class LoadViewStyle
             }
             $ext = strtolower(pathinfo($sf, PATHINFO_EXTENSION));
             if ($ext === 'css') {
-              $cssMeta[] = [
-                'file' => $sf,
-                'mtime' => (int)@filemtime($sfPath),
-                'hash' => (string)@md5_file($sfPath),
-              ];
+              $cssFiles[] = $sf;
             } elseif ($ext === 'js') {
               $jsFiles[] = $sf;
             }
+          }
+
+          $cssMeta = [];
+          foreach ($instance->resolveLibraryCssFiles($cssFiles) as $cssName) {
+            $cssPath = $fullEntry . '/' . $cssName;
+            $cssMeta[] = [
+              'file' => $cssName,
+              'mtime' => (int)@filemtime($cssPath),
+              'hash' => (string)@md5_file($cssPath),
+            ];
           }
 
           $orderedJs = $instance->resolveLibraryJsOrder($entry, $fullEntry, $jsFiles);
@@ -424,7 +475,43 @@ class LoadViewStyle
   }
 
   /**
+   * Filtra los archivos CSS de una librería priorizando versiones `.min.css` sobre su fuente sin minificar.
+   *
+   * @param array<int, string> $cssFiles Lista de archivos .css encontrados.
+   * @return array<int, string>
+   */
+  private function resolveLibraryCssFiles(array $cssFiles): array
+  {
+    $minBases = [];
+    foreach ($cssFiles as $css) {
+      $lower = strtolower($css);
+      if (str_ends_with($lower, '.min.css')) {
+        $minBases[substr($lower, 0, -8)] = true;
+      }
+    }
+
+    if (empty($minBases)) {
+      return $cssFiles;
+    }
+
+    $resolved = [];
+    foreach ($cssFiles as $css) {
+      $lower = strtolower($css);
+      if (!str_ends_with($lower, '.min.css') && str_ends_with($lower, '.css')) {
+        $base = substr($lower, 0, -4);
+        if (isset($minBases[$base])) {
+          continue;
+        }
+      }
+      $resolved[] = $css;
+    }
+
+    return $resolved;
+  }
+
+  /**
    * Ordena y filtra los archivos JS de una librería aplicando detección de entry-point ES Module.
+   * Si un entry-point con imports relativos tiene su bundle hermano `<nombre>.min.js`, lo prioriza.
    *
    * @param string $ruteClean Nombre de la librería.
    * @param string $libDir Ruta física del directorio.
@@ -436,6 +523,10 @@ class LoadViewStyle
     $entryFile = null;
     $ruteLower = strtolower($ruteClean);
     foreach ($jsFiles as $js) {
+      $jsLower = strtolower($js);
+      if (str_ends_with($jsLower, '.min.js')) {
+        continue;
+      }
       $fileBase = strtolower(pathinfo($js, PATHINFO_FILENAME));
       if ($fileBase === $ruteLower || $fileBase === 'index' || $fileBase === 'main' || str_starts_with($fileBase, $ruteLower . '.')) {
         $entryFile = $js;
@@ -447,6 +538,15 @@ class LoadViewStyle
     $hasRelativeImports = $isEntryModule && $this->hasRelativeImports($libDir . '/' . $entryFile);
 
     if ($hasRelativeImports && $entryFile !== null) {
+      $minExpected = strtolower(pathinfo($entryFile, PATHINFO_FILENAME)) . '.min.js';
+      foreach ($jsFiles as $js) {
+        if (strtolower($js) === $minExpected) {
+          $minPath = $libDir . '/' . $js;
+          if (is_file($minPath) && (int)@filesize($minPath) > 0) {
+            return [$js];
+          }
+        }
+      }
       return [$entryFile];
     }
 
@@ -816,7 +916,7 @@ class LoadViewStyle
       if (($libMeta['type'] ?? '') === 'dir') {
         $cssAttr = $this->resolveLibraryCssAttr($param);
         foreach ((array)($libMeta['css'] ?? []) as $css) {
-          print '<link rel="stylesheet" href="' . $urlBase . $css['file'] . '?v=' . $css['mtime'] . '"' . $cssAttr . ' fetchpriority="high">';
+          print '<link rel="stylesheet" href="' . $urlBase . $css['file'] . '?v=' . $css['mtime'] . '"' . $cssAttr . '>';
         }
         foreach ((array)($libMeta['js_to_inject'] ?? []) as $js) {
           $jsParam = $this->resolveLibraryJsParam(!empty($js['is_es_module']), $param);
@@ -882,11 +982,12 @@ class LoadViewStyle
         }
       }
 
+      $cssFiles = $this->resolveLibraryCssFiles($cssFiles);
       $cssAttr = $this->resolveLibraryCssAttr($param);
       foreach ($cssFiles as $css) {
         $cssFullPath = $libDir . '/' . $css;
         $vCss = file_exists($cssFullPath) ? '?v=' . filemtime($cssFullPath) : '';
-        print '<link rel="stylesheet" href="' . $urlBase . $css . $vCss . '"' . $cssAttr . ' fetchpriority="high">';
+        print '<link rel="stylesheet" href="' . $urlBase . $css . $vCss . '"' . $cssAttr . '>';
       }
 
       $jsFilesToInject = $this->resolveLibraryJsOrder($ruteClean, $libDir, $jsFiles);
@@ -1159,40 +1260,133 @@ class LoadViewStyle
   }
 
   /**
-   * Inyecta la directiva modulepreload para el JS minificado principal con caché-busting `?v=filemtime()`,
-   * eliminando el delay en el descubrimiento por import de loader.js.
+   * Obtiene las URLs versionadas (?v=mtime) de los bundles JS minificados.
+   * Sirve como fuente única de verdad para modulePreloadJs() e inlineJsLoader().
+   *
+   * @param string $dir Directorio opcional con los bundles JS minificados.
+   * @return array<int, string>
    */
-  public function modulePreloadJs(string $dir = '')
+  public function getMinJsUrls(string $dir = ''): array
   {
     $normInput = rtrim(str_replace('\\', '/', $dir), '/');
-    $defaultDir = rtrim(str_replace('\\', '/', ROOT_PATH), '/') . '/App/Public/Min/Js';
+    $root = defined('ROOT_PATH') ? rtrim(str_replace('\\', '/', (string)ROOT_PATH), '/') : '';
+    $defaultDir = $root . '/App/Public/Min/Js';
+    $domainBase = rtrim((string)(defined('DOMAIN') ? DOMAIN : '/'), '/') . '/';
 
     if ($dir === '' || $normInput === $defaultDir) {
       $manifest = $this->getAssetsManifest();
       if ($manifest !== null && isset($manifest['min_js']) && is_array($manifest['min_js'])) {
+        $urls = [];
         foreach ($manifest['min_js'] as $entry) {
-          $href = DOMAIN . 'App/Public/Min/Js/' . $entry['file'] . '?v=' . $entry['mtime'];
-          print '<link rel="modulepreload" href="' . $href . '" crossorigin>';
+          if (!is_array($entry) || empty($entry['file'])) {
+            continue;
+          }
+          $v = isset($entry['mtime']) ? '?v=' . (int)$entry['mtime'] : '';
+          $urls[] = $domainBase . 'App/Public/Min/Js/' . $entry['file'] . $v;
         }
-        return;
+        return $urls;
       }
     }
 
-    if (empty($dir)) {
-      $dir = ROOT_PATH . '/App/Public/Min/Js/';
+    if ($dir === '') {
+      $dir = $defaultDir . '/';
     }
 
-    if (is_dir($dir)) {
-      $files = $this->getDirectoryFiles($dir);
-      $urlPath = $this->fsPathToUrl($dir);
-      $baseDir = rtrim($dir, '/\\');
-      foreach ($files as $file) {
-        if (strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'js') {
-          $fullPath = $baseDir . '/' . $file;
-          $v = file_exists($fullPath) ? '?v=' . filemtime($fullPath) : '';
-          print '<link rel="modulepreload" href="' . DOMAIN . ltrim($urlPath, '/') . $file . $v . '" crossorigin>';
-        }
+    if (!is_dir($dir)) {
+      return [];
+    }
+
+    $files = $this->getDirectoryFiles($dir);
+    $urlRel = trim($this->fsPathToUrl($dir), '/');
+    $urlPrefix = $urlRel !== '' ? $urlRel . '/' : '';
+    $baseDir = rtrim(str_replace('\\', '/', $dir), '/');
+
+    $urls = [];
+    foreach ($files as $file) {
+      if (strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'js') {
+        $fullPath = $baseDir . '/' . $file;
+        $v = file_exists($fullPath) ? '?v=' . filemtime($fullPath) : '';
+        $urls[] = $domainBase . $urlPrefix . $file . $v;
       }
     }
+
+    return $urls;
+  }
+
+  /**
+   * Inyecta la directiva modulepreload para el JS minificado principal con caché-busting `?v=filemtime()`,
+   * eliminando el delay en el descubrimiento por import.
+   *
+   * @param string $dir Directorio opcional con los bundles JS minificados.
+   */
+  public function modulePreloadJs(string $dir = '')
+  {
+    foreach ($this->getMinJsUrls($dir) as $url) {
+      print '<link rel="modulepreload" href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" crossorigin>';
+    }
+  }
+
+  /**
+   * Imprime el arrancador JS modular inline importando directamente las URLs versionadas (?v=mtime)
+   * para eliminar el salto HTTP de loader.js y garantizar coincidencia 1:1 con modulepreload.
+   *
+   * @param string $dir Directorio opcional con los bundles JS minificados.
+   * @return bool True si se inyectó el loader inline; false si no hay bundles JS y debe usarse fallback.
+   */
+  public function inlineJsLoader(string $dir = ''): bool
+  {
+    $urls = $this->getMinJsUrls($dir);
+    if (empty($urls)) {
+      return false;
+    }
+
+    $jsonFlags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP;
+    if (count($urls) === 1) {
+      $importsCode = 'import * as functionModule from ' . json_encode($urls[0], $jsonFlags) . ';';
+    } else {
+      $importLines = [];
+      $modNames = [];
+      foreach ($urls as $idx => $url) {
+        $varName = '__fmeMod' . $idx;
+        $importLines[] = 'import * as ' . $varName . ' from ' . json_encode($url, $jsonFlags) . ';';
+        $modNames[] = $varName;
+      }
+      $importsCode = implode("\n", $importLines)
+        . "\nconst functionModule = Object.assign({}, " . implode(', ', $modNames) . ');';
+    }
+
+    $script = "<script type=\"module\">\n"
+      . $importsCode . "\n"
+      . "async function __fmeRun(cfg) {\n"
+      . "  if (!cfg || typeof cfg !== \"object\") return;\n"
+      . "  for (const name in cfg) {\n"
+      . "    const args = Array.isArray(cfg[name]) ? cfg[name] : [];\n"
+      . "    if (typeof functionModule[name] === \"function\") {\n"
+      . "      try {\n"
+      . "        await functionModule[name](...args);\n"
+      . "      } catch (error) {\n"
+      . "        console.error(\"Error ejecutando \\\"\" + name + \"\\\":\", error);\n"
+      . "      }\n"
+      . "    } else {\n"
+      . "      console.warn(\"ADVERTENCIA: La función \\\"\" + name + \"\\\" no existe en el módulo.\");\n"
+      . "    }\n"
+      . "  }\n"
+      . "}\n"
+      . "(async () => {\n"
+      . "  if (!window.jsConfig) {\n"
+      . "    console.error(\"Error: window.jsConfig no está definido. Verifica que inlineJsConfig() se ejecute antes de este script.\");\n"
+      . "    return;\n"
+      . "  }\n"
+      . "  const fns = window.jsConfig.functions || {};\n"
+      . "  const tasks = [];\n"
+      . "  if (fns.async && Object.keys(fns.async).length > 0) tasks.push(__fmeRun(fns.async));\n"
+      . "  if (fns.defer && Object.keys(fns.defer).length > 0) tasks.push(__fmeRun(fns.defer));\n"
+      . "  if (tasks.length > 0) await Promise.all(tasks);\n"
+      . "  document.documentElement.classList.remove(\"js-loading\");\n"
+      . "})();\n"
+      . "</script>\n";
+
+    print $script;
+    return true;
   }
 }

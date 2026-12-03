@@ -331,4 +331,127 @@ class MinifyModule
     $minifier->add($jsContent);
     return $minifier->minify();
   }
+
+  /**
+   * Ensambla la librería Charts (módulos ES + charts.js) en un único IIFE autocontenido
+   * y devuelve también el contenido CSS original de charts.css.
+   *
+   * @param string $chartsDir Directorio físico de la librería Charts.
+   * @return array{css: string, js: string}
+   */
+  public static function assembleChartsBundle(string $chartsDir): array
+  {
+    $dir = rtrim(str_replace('\\', '/', $chartsDir), '/');
+    $entryPath = $dir . '/charts.js';
+    if (!is_file($entryPath)) {
+      return ['css' => '', 'js' => ''];
+    }
+
+    $css = is_file($dir . '/charts.css') ? (string)@file_get_contents($dir . '/charts.css') : '';
+
+    $orderedFiles = [
+      'arcMeter.js',
+      'stackedTones.js',
+      'tileTreemap.js',
+      'hybridSpline.js',
+      'pillPillars.js',
+      'simpleBars.js',
+      'horizontalBars.js',
+      'bulletTarget.js',
+      'roundedDonut.js',
+      'pyramidStack.js',
+      'splineDynamics.js',
+      'matrixHeatmap.js',
+      'tooltip.js',
+    ];
+
+    // Descubrir dinámicamente cualquier submódulo relativo adicional importado por charts.js
+    $entryCode = (string)@file_get_contents($entryPath);
+    if (preg_match_all('/^\s*import\s+[\s\S]*?from\s+["\']\.\/([^"\']+\.js)["\'];?/m', $entryCode, $matches)) {
+      foreach ($matches[1] as $relFile) {
+        $baseName = basename($relFile);
+        if ($baseName === 'charts.js' || $baseName === 'charts.min.js') {
+          continue;
+        }
+        if (!in_array($baseName, $orderedFiles, true)) {
+          $orderedFiles[] = $baseName;
+        }
+      }
+    }
+    $orderedFiles[] = 'charts.js';
+
+    $bundleParts = ["(function() {\n\"use strict\";"];
+    foreach ($orderedFiles as $file) {
+      $filePath = $dir . '/' . $file;
+      if (!is_file($filePath)) {
+        continue;
+      }
+      $code = (string)@file_get_contents($filePath);
+      $code = (string)preg_replace('/^\s*import\s+[\s\S]*?from\s+["\'][^"\']+["\'];?\s*$/m', '', $code);
+      $code = (string)preg_replace('/^\s*export\s+\{[\s\S]*?\};?\s*$/m', '', $code);
+      $code = (string)preg_replace('/^\s*export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/m', '', $code);
+      $code = str_ireplace('</script', '<\/script', $code);
+      $bundleParts[] = "// --- {$file} ---\n" . trim($code);
+    }
+    $bundleParts[] = "})();";
+
+    return [
+      'css' => $css,
+      'js' => implode("\n\n", $bundleParts),
+    ];
+  }
+
+  /**
+   * Empaqueta y minifica la librería Charts en charts.min.js y charts.min.css
+   * dentro del directorio indicado para eliminar la cascada de módulos ES.
+   *
+   * @param string $chartsDir Directorio físico de la librería Charts.
+   * @param bool $verbose Mostrar resumen por consola.
+   * @return array{jsPath: ?string, cssPath: ?string, jsBytes: int, cssBytes: int}
+   */
+  public static function minifyChartsLibrary(string $chartsDir, bool $verbose = true): array
+  {
+    $dir = rtrim(str_replace('\\', '/', $chartsDir), '/');
+    $assembled = self::assembleChartsBundle($dir);
+    if ($assembled['js'] === '') {
+      return [
+        'jsPath' => null,
+        'cssPath' => null,
+        'jsBytes' => 0,
+        'cssBytes' => 0,
+      ];
+    }
+
+    $minJs = self::minifyJsFromContent($assembled['js']);
+    $jsOut = $dir . '/charts.min.js';
+    if (@file_put_contents($jsOut, $minJs, LOCK_EX) === false) {
+      $jsOut = null;
+    }
+
+    $cssOut = null;
+    $minCss = '';
+    if ($assembled['css'] !== '') {
+      $minCss = self::minifyCssFromContent($assembled['css']);
+      $cssTarget = $dir . '/charts.min.css';
+      if (@file_put_contents($cssTarget, $minCss, LOCK_EX) !== false) {
+        $cssOut = $cssTarget;
+      }
+    }
+
+    $jsBytes = strlen($minJs);
+    $cssBytes = strlen($minCss);
+
+    if ($verbose) {
+      $jsKb = round($jsBytes / 1024, 2);
+      $cssKb = round($cssBytes / 1024, 2);
+      echo "📊 Charts empaquetado: charts.min.js ({$jsKb} KB) + charts.min.css ({$cssKb} KB)\n";
+    }
+
+    return [
+      'jsPath' => $jsOut,
+      'cssPath' => $cssOut,
+      'jsBytes' => $jsBytes,
+      'cssBytes' => $cssBytes,
+    ];
+  }
 }

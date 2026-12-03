@@ -819,4 +819,98 @@ PHP);
   }
 });
 
+$runner->test('Core\\ConfigLoader\\LoadViewStyle & LoadStyle - Arrancador JS inline, modulepreload 1:1 y opt-out', function (ModularSuiteRunner $r): void {
+  $sandbox = str_replace('\\', '/', sys_get_temp_dir() . '/frame_js_loader_' . bin2hex(random_bytes(5)));
+  @mkdir($sandbox . '/App/Public/Min/Js', 0755, true);
+  @mkdir($sandbox . '/App/Public/Min/Css', 0755, true);
+  @mkdir($sandbox . '/App/Rsc/JsLoad', 0755, true);
+  file_put_contents($sandbox . '/jsConfig.json', '{"priority":["querie.js"],"exclude":[],"functions":{"defer":{"animations":[]},"async":{}}}');
+  file_put_contents($sandbox . '/App/Public/Min/Js/js.min.js', 'export function animations(){}');
+  $jsMtime = (int)@filemtime($sandbox . '/App/Public/Min/Js/js.min.js');
+  file_put_contents($sandbox . '/App/Rsc/JsLoad/loader.js', '/* fallback */');
+
+  $runLoadStyle = static function (string $envMode, ?string $jsInlineEnv = null) use ($sandbox): array {
+    $tmpScript = tempnam(sys_get_temp_dir(), 'frame_lvs_sub_') . '.php';
+    $sandboxLit = var_export($sandbox, true);
+    $rootLit = var_export(ROOT_PATH, true);
+    $envLit = var_export($envMode, true);
+    $jsInlineLine = $jsInlineEnv !== null
+      ? '$_ENV["JS_INLINE_LOADER"] = $_SERVER["JS_INLINE_LOADER"] = ' . var_export($jsInlineEnv, true) . ';'
+      : '';
+    file_put_contents($tmpScript, <<<PHP
+<?php
+define('ROOT_PATH', {$sandboxLit});
+define('FRAMEWORK_PATH', {$rootLit} . '/');
+\$_ENV['APP_ENV'] = {$envLit};
+\$_SERVER['APP_ENV'] = {$envLit};
+{$jsInlineLine}
+require_once {$rootLit} . '/vendor/autoload.php';
+require_once {$rootLit} . '/config.php';
+ob_start();
+require {$rootLit} . '/Core/ConfigLoader/LoadStyle.php';
+echo ob_get_clean();
+PHP);
+    $out = [];
+    $code = 1;
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tmpScript) . ' 2>&1', $out, $code);
+    @unlink($tmpScript);
+    return ['code' => $code, 'output' => trim(implode("\n", $out))];
+  };
+
+  try {
+    // 1. Modo disco con js.min.js: modulepreload e import coinciden exactamente (?v=mtime), sin loader.js
+    $resDisk = $runLoadStyle('testing');
+    $r->assertSame(0, $resDisk['code'], 'Subproceso disco LoadStyle debe terminar con código 0: ' . $resDisk['output']);
+    $preloadMatched = preg_match('/<link rel="modulepreload" href="([^"]*\/App\/Public\/Min\/Js\/js\.min\.js\?v=' . $jsMtime . ')" crossorigin>/', $resDisk['output'], $mPreload);
+    $importMatched = preg_match('/import \* as functionModule from "([^"]*\/App\/Public\/Min\/Js\/js\.min\.js\?v=' . $jsMtime . ')";/', $resDisk['output'], $mImport);
+    $r->assert($preloadMatched === 1, 'LoadStyle debe emitir modulepreload versionado para js.min.js');
+    $r->assert($importMatched === 1, 'LoadStyle debe emitir import versionado en script module inline');
+    $r->assertSame($mPreload[1] ?? '', $mImport[1] ?? '', 'URL de modulepreload y de import inline deben coincidir exactamente');
+    $r->assert(!str_contains($resDisk['output'], '/App/Rsc/JsLoad/loader.js'), 'LoadStyle no debe emitir loader.js externo cuando inlineJsLoader está activo');
+
+    // 2. Modo producción con Cache/assets-manifest.php
+    $resMan = \Core\ConfigLoader\LoadViewStyle::generateAssetsManifest($sandbox);
+    $r->assert(!empty($resMan['written']), 'generateAssetsManifest debe escribir Cache/assets-manifest.php en sandbox');
+    $resProd = $runLoadStyle('production');
+    $r->assertSame(0, $resProd['code'], 'Subproceso producción LoadStyle debe terminar con código 0: ' . $resProd['output']);
+    $preloadProd = preg_match('/<link rel="modulepreload" href="([^"]*\/App\/Public\/Min\/Js\/js\.min\.js\?v=' . $jsMtime . ')" crossorigin>/', $resProd['output'], $mPreProd);
+    $importProd = preg_match('/import \* as functionModule from "([^"]*\/App\/Public\/Min\/Js\/js\.min\.js\?v=' . $jsMtime . ')";/', $resProd['output'], $mImpProd);
+    $r->assert($preloadProd === 1 && $importProd === 1, 'En producción con assets-manifest.php deben emitirse modulepreload e import versionados');
+    $r->assertSame($mPreProd[1] ?? '', $mImpProd[1] ?? '', 'En producción las URLs de modulepreload e import deben coincidir exactamente');
+    $r->assert(!str_contains($resProd['output'], '/App/Rsc/JsLoad/loader.js'), 'En producción no debe emitirse loader.js externo con JS_INLINE_LOADER activo');
+
+    // 3. Múltiples bundles .js en App/Public/Min/Js/
+    @unlink($sandbox . '/Cache/assets-manifest.php');
+    file_put_contents($sandbox . '/App/Public/Min/Js/extra.min.js', 'export function extraFn(){}');
+    $extraMtime = (int)@filemtime($sandbox . '/App/Public/Min/Js/extra.min.js');
+    $resMulti = $runLoadStyle('testing');
+    $r->assertSame(0, $resMulti['code'], 'Subproceso multi-bundle debe terminar con código 0: ' . $resMulti['output']);
+    $r->assert(
+      str_contains($resMulti['output'], 'import * as __fmeMod0 from ')
+      && str_contains($resMulti['output'], 'import * as __fmeMod1 from ')
+      && str_contains($resMulti['output'], 'js.min.js?v=' . $jsMtime)
+      && str_contains($resMulti['output'], 'extra.min.js?v=' . $extraMtime)
+      && str_contains($resMulti['output'], 'const functionModule = Object.assign({}, __fmeMod0, __fmeMod1);'),
+      'inlineJsLoader debe importar múltiples bundles versionados y combinarlos con Object.assign'
+    );
+
+    // 4. Opt-out JS_INLINE_LOADER=false recurre a loader.js externo (sin /vendor/)
+    $resOptOut = $runLoadStyle('production', 'false');
+    $r->assertSame(0, $resOptOut['code'], 'Subproceso opt-out debe terminar con código 0: ' . $resOptOut['output']);
+    $r->assert(
+      str_contains($resOptOut['output'], '/App/Rsc/JsLoad/loader.js?v=')
+      && !str_contains($resOptOut['output'], 'import * as functionModule')
+      && !str_contains($resOptOut['output'], '/vendor/'),
+      'Con JS_INLINE_LOADER=false LoadStyle debe usar /App/Rsc/JsLoad/loader.js?v= y nunca /vendor/'
+    );
+
+    // 5. ConfigSchema incluye JS_INLINE_LOADER con default true
+    $fieldsMap = ConfigSchema::getFieldsMap();
+    $r->assert(isset($fieldsMap['JS_INLINE_LOADER']), 'ConfigSchema debe incluir JS_INLINE_LOADER');
+    $r->assert(($fieldsMap['JS_INLINE_LOADER']['default'] ?? null) === true, 'ConfigSchema JS_INLINE_LOADER debe tener default true');
+  } finally {
+    frameSuiteRmDir($sandbox);
+  }
+});
+
 exit($runner->finish() ? 0 : 1);

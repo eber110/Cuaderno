@@ -102,6 +102,7 @@ if (!defined('CSRF_PROTECTION')) define('CSRF_PROTECTION', $envBool('CSRF_PROTEC
 if (!defined('DB_POOLING')) define('DB_POOLING', $envBool('DB_POOLING', true));
 if (!defined('USE_CACHE')) define('USE_CACHE', $envBool('USE_CACHE', true));
 if (!defined('CSS_INLINE')) define('CSS_INLINE', $envBool('CSS_INLINE', false));
+if (!defined('JS_INLINE_LOADER')) define('JS_INLINE_LOADER', $envBool('JS_INLINE_LOADER', true));
 
 // Límite de lectura para cuerpos crudos JSON/PUT/PATCH/DELETE en php://input (10 MB por defecto; no afecta $_FILES)
 if (!defined('MAX_INPUT_BYTES')) {
