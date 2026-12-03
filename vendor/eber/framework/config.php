@@ -161,6 +161,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     @ini_set('session.use_strict_mode', '1');
     @ini_set('session.use_only_cookies', '1');
     @ini_set('session.upload_progress.enabled', '0');
+    @ini_set('session.cache_limiter', '');
 }
 
 $request_scheme = $isHttps ? 'https' : 'http';

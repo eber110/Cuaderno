@@ -37,6 +37,11 @@ class ResponseModule
   private static ?array $lastResponse = null;
 
   /**
+   * Última directiva Cache-Control aplicada en la petición actual.
+   */
+  private static ?string $lastCacheControl = null;
+
+  /**
    * Determina si el entorno actual corresponde explícitamente a pruebas (`testing`).
    *
    * @return bool
@@ -144,6 +149,17 @@ class ResponseModule
     self::$explicitTestingMode = null;
     self::$testingThrow = false;
     self::$lastResponse = null;
+    self::$lastCacheControl = null;
+  }
+
+  /**
+   * Devuelve la última directiva Cache-Control emitida por ResponseModule.
+   *
+   * @return string|null
+   */
+  public static function getLastCacheControl(): ?string
+  {
+    return self::$lastCacheControl;
   }
 
   /**
@@ -352,16 +368,54 @@ class ResponseModule
   }
 
   /**
-   * Establece cabeceras para prevenir caché.
-   * 
+   * Establece cabeceras para prevenir caché (política estricta no-store).
+   *
    * @return void
    */
   public static function noCache(): void
   {
-    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-    header('Cache-Control: post-check=0, pre-check=0', false);
-    header('Pragma: no-cache');
-    header('Expires: Thu, 01 Jan 1970 00:00:00 GMT');
+    $policy = 'no-store, no-cache, must-revalidate, max-age=0';
+    self::$lastCacheControl = $policy;
+
+    if (!headers_sent()) {
+      header('Cache-Control: ' . $policy, true);
+      header('Cache-Control: post-check=0, pre-check=0', false);
+      header('Pragma: no-cache', true);
+      header('Expires: Thu, 01 Jan 1970 00:00:00 GMT', true);
+    }
+  }
+
+  /**
+   * Establece cabeceras HTTP de caché pública compatibles con bfcache.
+   * Si existe una sesión de usuario autenticada (salvo $allowAuthenticated = true),
+   * degrada automáticamente a noCache() (fail-closed) para proteger datos privados.
+   *
+   * @param int $maxAge Segundos de vigencia en caché pública (0 = no-cache, must-revalidate).
+   * @param bool $allowAuthenticated Si es true, omite la degradación automática aunque haya sesión activa.
+   * @return void
+   */
+  public static function publicCache(int $maxAge = 0, bool $allowAuthenticated = false): void
+  {
+    $isAuthenticated = !$allowAuthenticated
+      && class_exists(Session::class)
+      && Session::session_active();
+
+    if ($isAuthenticated) {
+      self::noCache();
+      return;
+    }
+
+    $ttl = max(0, $maxAge);
+    $cacheHeader = $ttl > 0 ? "public, max-age={$ttl}" : 'no-cache, must-revalidate';
+    self::$lastCacheControl = $cacheHeader;
+
+    if (!headers_sent()) {
+      if (function_exists('header_remove')) {
+        @header_remove('Pragma');
+        @header_remove('Expires');
+      }
+      header('Cache-Control: ' . $cacheHeader, true);
+    }
   }
 
   /**

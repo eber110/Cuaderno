@@ -35,6 +35,7 @@ class Control
   protected ?bool $isInlineCss = null;
   protected int $viewCacheTtl = 0;
   private bool $useCsrfPlaceholder = false;
+  protected ?array $publicCacheConfig = null;
 
   /**
    * Overrides SEO locales definidos por el controlador (heredan el SEO global para campos omitidos).
@@ -90,6 +91,50 @@ class Control
     return $this;
   }
 
+  /**
+   * Configura la política de caché pública HTTP (bfcache) desde el controlador
+   * para la vista o respuesta actual.
+   *
+   * @param int $maxAge Segundos de vigencia en caché pública (0 = no-cache, must-revalidate).
+   * @param bool $csrf Si es true, conserva la emisión de <meta name="csrf-token"> en visitantes anónimos.
+   * @return static
+   */
+  public function publicCache(int $maxAge = 0, bool $csrf = false): static
+  {
+    $ttl = max(0, $maxAge);
+    $this->publicCacheConfig = [
+      'enabled' => true,
+      'max_age' => $ttl,
+      'csrf'    => $csrf,
+    ];
+    ResponseModule::publicCache($ttl);
+    return $this;
+  }
+
+  /**
+   * Determina si la vista debe emitir <meta name="csrf-token"> en la petición actual.
+   *
+   * @return bool
+   */
+  private function shouldEmitCsrfMeta(): bool
+  {
+    if ($this->publicCacheConfig !== null && !empty($this->publicCacheConfig['enabled'])) {
+      if (!empty($this->publicCacheConfig['csrf'])) {
+        return true;
+      }
+      if (class_exists(\Base\Module\Session::class)) {
+        return \Base\Module\Session::isStarted() || \Base\Module\Session::hasSessionCookie();
+      }
+      return session_status() === PHP_SESSION_ACTIVE;
+    }
+
+    if (class_exists(\Core\Route::class) && method_exists(\Core\Route::class, 'shouldRenderCsrfMeta')) {
+      return \Core\Route::shouldRenderCsrfMeta();
+    }
+
+    return true;
+  }
+
   // ============================================
   // MÉTODOS DE RENDERIZADO DE VISTAS
   // ============================================
@@ -137,6 +182,7 @@ class Control
       if ($cachedHtml !== null && $cachedHtml !== '') {
         $cachedHtml = $this->injectFreshCsrfMeta($cachedHtml);
         $this->viewCacheTtl = 0;
+        $this->publicCacheConfig = null;
         if ($this->isInlineCss !== null) {
           LoadViewStyle::setInlineCss(null);
         }
@@ -163,6 +209,7 @@ class Control
       $datas = $this->injectFreshCsrfMeta($datas);
     }
     $this->viewCacheTtl = 0;
+    $this->publicCacheConfig = null;
 
     // Restablecer estado local de inlineCss
     if ($this->isInlineCss !== null) {
@@ -182,7 +229,9 @@ class Control
       return $html;
     }
 
-    $meta = class_exists(SecurityModule::class) ? SecurityModule::csrfMeta() : '';
+    $meta = ($this->shouldEmitCsrfMeta() && class_exists(SecurityModule::class))
+      ? SecurityModule::csrfMeta()
+      : '';
     return str_replace(self::CSRF_PLACEHOLDER, $meta, $html);
   }
 
@@ -376,7 +425,7 @@ class Control
     echo '<title>' . htmlspecialchars(SeoModule::title(), ENT_QUOTES, 'UTF-8') . '</title>';
     if ($this->useCsrfPlaceholder) {
       echo self::CSRF_PLACEHOLDER;
-    } elseif (class_exists('\Base\Module\SecurityModule')) {
+    } elseif ($this->shouldEmitCsrfMeta() && class_exists('\Base\Module\SecurityModule')) {
       echo \Base\Module\SecurityModule::csrfMeta();
     }
     echo SeoModule::metaDescription();

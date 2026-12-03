@@ -17,14 +17,14 @@ use Core\Route;
 Route::addGlobalMiddleware([CsrfMiddleware::class]);
 
 #Configuración SEO
-Route::get("/robots.txt", function(){ SeoModule::robots([],["llms.txt"]); });
+Route::get("/robots.txt", function(){ SeoModule::robots([],["llms.txt"]); })->public();
 Route::get("/sitemap.xml", function(){ 
   SeoModule::sitemap([
     "/ingresar",
     "/registrar",
     "/recuperar"
   ], ['/' => ['priority' => 1.0, 'changefreq' => 'daily']]); 
-});
+})->public();
 Route::get("/llms.txt", function(){ SeoModule::llms([
     "title"    => "Mi Proyecto Web",
     "summary"  => "Aplicación web optimizada construida con Eber-Framework (Software propietario).",
@@ -39,7 +39,7 @@ Route::get("/llms.txt", function(){ SeoModule::llms([
       ]
     ]
   ])
-;});
+;})->public();
 
 // ==================== LEMON SQUEEZY PAYMENT GATEWAY ====================
 use App\Controllers\LemonSqueezyControllers;
@@ -98,7 +98,7 @@ Route::prefix("/panel/:user")->middleware([DashboardMiddleware::class])->group(f
 Route::middleware([AuthMiddleware::class])->group(function(){
 
   //HomeControllers: pagina de entrada de la aplicación
-  Route::get("/", [HomeControllers::class, "home"]);
+  Route::get("/", [HomeControllers::class, "home"])->public();
   
   //LoginController: métodos de registro y validación de ingreso de usuarios
   Route::get("/ingresar", [LoginControllers::class, "login"]);
@@ -144,7 +144,7 @@ Route::get("/proxy", function() {
 });
 
 // UserControllers: Datos y página pública del perfil de usuario
-Route::get("/:user", [UserControllers::class, "userPage"]);
+Route::get("/:user", [UserControllers::class, "userPage"])->public();
 
 Route::get("/op/image", function(){
   if (defined('ENVIRONMENT') && ENVIRONMENT === 'production') {
@@ -179,7 +179,7 @@ Route::withoutCsrf()->post("/op/track-view", function(){
   $success  = \App\Models\VisitModels::processVisit($user, ['referrer' => $referrer]);
   echo json_encode(['success' => $success]);
   exit;
-});
+})->public();
 
 Route::withoutCsrf()->post("/op/track-click", function(){
   header('Content-Type: application/json');
@@ -197,7 +197,7 @@ Route::withoutCsrf()->post("/op/track-click", function(){
   ]);
   echo json_encode(['success' => $success]);
   exit;
-});
+})->public();
 
 Route::withoutCsrf()->post("/op/active-viewers", function(){
   header('Content-Type: application/json');
@@ -213,11 +213,10 @@ Route::withoutCsrf()->post("/op/active-viewers", function(){
     exit;
   }
 
-  if (session_status() === PHP_SESSION_NONE) {
-    @session_start();
-  }
-
   if (empty($token)) {
+    if (session_status() === PHP_SESSION_NONE) {
+      @session_start();
+    }
     $token = $_SESSION['viewer_token'] ?? null;
     if (empty($token)) {
       $token = bin2hex(random_bytes(16));
@@ -228,7 +227,7 @@ Route::withoutCsrf()->post("/op/active-viewers", function(){
   $count = \App\Rsc\Helper\ActiveViewersHelper::registerHeartbeat($user, $token);
   echo json_encode(['success' => true, 'count' => $count, 'token' => $token]);
   exit;
-});
+})->public();
 
 Route::get("/op/active-viewers", function(){
   header('Content-Type: application/json');
@@ -240,11 +239,10 @@ Route::get("/op/active-viewers", function(){
     exit;
   }
 
-  if (session_status() === PHP_SESSION_NONE) {
-    @session_start();
-  }
-
   if (empty($token)) {
+    if (session_status() === PHP_SESSION_NONE) {
+      @session_start();
+    }
     $token = $_SESSION['viewer_token'] ?? null;
     if (empty($token)) {
       $token = bin2hex(random_bytes(16));
@@ -255,4 +253,4 @@ Route::get("/op/active-viewers", function(){
   $count = \App\Rsc\Helper\ActiveViewersHelper::registerHeartbeat($user, $token);
   echo json_encode(['success' => true, 'count' => $count, 'token' => $token]);
   exit;
-});
+})->public();

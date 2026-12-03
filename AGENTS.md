@@ -313,7 +313,7 @@ class DashboardMiddleware implements MiddlewareInterface
 ### 3.6 Rutas (`App/Route/web.php`)
 
 - Se cargan solas (recursivo con `RouteLoader`), sin registrarlas en ningún lado.
-- Usa grupos con `prefix()` y `middleware()` para agrupar permisos.
+- Usa grupos con `prefix()` y `middleware()` para agrupar permisos, y `->public()` (o `Route::public()->group(...)`) en rutas públicas para habilitar `bfcache` y evitar sesiones PHP innecesarias a visitantes anónimos (`->public(csrf: true)` si la vista pública usa formularios/AJAX CSRF).
 
 ```php
 <?php

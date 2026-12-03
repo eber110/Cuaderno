@@ -656,24 +656,32 @@ PHP;
       $mwStr = $effectiveMw !== [] ? implode(', ', $effectiveMw) : '-';
       $name = trim((string)($route['name'] ?? ''));
       $nameDisplay = $name !== '' ? $name : '-';
+      $isPublic = !empty($route['public']);
+      $publicMaxAge = max(0, (int)($route['public_max_age'] ?? 0));
+      $cacheDisplay = $isPublic
+        ? ($publicMaxAge > 0 ? "public ({$publicMaxAge}s)" : 'public')
+        : 'private';
 
       if ($methodFilter !== '' && $method !== $methodFilter) {
         continue;
       }
       if ($textFilter !== '') {
-        $haystack = $method . ' ' . $uri . ' ' . $action . ' ' . $mwStr . ' ' . $nameDisplay;
+        $haystack = $method . ' ' . $uri . ' ' . $action . ' ' . $mwStr . ' ' . $nameDisplay . ' ' . $cacheDisplay;
         if (stripos($haystack, $textFilter) === false) {
           continue;
         }
       }
 
       $rows[] = [
-        'method'      => $method,
-        'uri'         => $uri,
-        'action'      => $action,
-        'middlewares' => $effectiveMw,
-        'mw_text'     => $mwStr,
-        'name'        => $nameDisplay,
+        'method'         => $method,
+        'uri'            => $uri,
+        'action'         => $action,
+        'middlewares'    => $effectiveMw,
+        'mw_text'        => $mwStr,
+        'name'           => $nameDisplay,
+        'public'         => $isPublic,
+        'public_max_age' => $publicMaxAge,
+        'cache_text'     => $cacheDisplay,
       ];
     }
 
@@ -684,11 +692,13 @@ PHP;
 
     if ($jsonMode) {
       $jsonRows = array_map(static fn(array $r): array => [
-        'method'      => $r['method'],
-        'uri'         => $r['uri'],
-        'action'      => $r['action'],
-        'middlewares' => $r['middlewares'],
-        'name'        => $r['name'] === '-' ? null : $r['name'],
+        'method'         => $r['method'],
+        'uri'            => $r['uri'],
+        'action'         => $r['action'],
+        'middlewares'    => $r['middlewares'],
+        'name'           => $r['name'] === '-' ? null : $r['name'],
+        'public'         => $r['public'],
+        'public_max_age' => $r['public_max_age'],
       ], $rows);
       echo json_encode($jsonRows, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
       return 0;
@@ -705,9 +715,10 @@ PHP;
       $r['action'],
       $r['mw_text'],
       $r['name'],
+      $r['cache_text'],
     ], $rows);
 
-    $this->renderTable(['Método', 'URI', 'Acción', 'Middlewares', 'Nombre'], $tableRows);
+    $this->renderTable(['Método', 'URI', 'Acción', 'Middlewares', 'Nombre', 'Caché'], $tableRows);
     echo "Total de rutas: " . count($rows) . "\n";
     return 0;
   }

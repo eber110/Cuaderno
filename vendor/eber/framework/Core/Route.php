@@ -7,8 +7,11 @@ use Exception;
 /**
  * Clase Route
  *
- * Gestiona el registro, indexación O(1), nombres, recursos RESTful y despacho
- * de rutas HTTP con soporte de inyección de dependencias vía Core\Container.
+ * Gestiona el registro, indexación O(1), nombres, recursos RESTful, políticas de caché pública
+ * y despacho de rutas HTTP con soporte de inyección de dependencias vía Core\Container.
+ *
+ * @method static static public(int $maxAge = 0, bool $csrf = false) Marca el siguiente grupo o ruta como pública (habilita bfcache).
+ * @method static public(int $maxAge = 0, bool $csrf = false) Marca la ruta o grupo actual como pública (habilita bfcache).
  */
 class Route
 {
@@ -74,6 +77,12 @@ class Route
   private static array $pendingMiddlewares = [];
   // Prefijo pendiente para el siguiente grupo.
   private static string $pendingPrefix = '';
+  // Política de caché pública activa para el grupo actual.
+  private static ?array $currentPublicGroup = null;
+  // Política de caché pública pendiente para la siguiente ruta o grupo.
+  private static ?array $pendingPublic = null;
+  // Ruta coincidente durante la ejecución de Route::run().
+  private static ?array $currentRoute = null;
 
   // Constantes para los métodos HTTP para evitar errores tipográficos.
   private const METHOD_GET = 'GET';
@@ -226,6 +235,130 @@ class Route
   }
 
   /**
+   * Interpreta los argumentos de ->public($maxAge, $csrf) / Route::public($maxAge, $csrf).
+   *
+   * @param array<int|string, mixed> $args Argumentos posicionales o nombrados.
+   * @return array{enabled: bool, max_age: int, csrf: bool}
+   */
+  private static function parsePublicArgs(array $args): array
+  {
+    $rawMaxAge = $args['maxAge'] ?? ($args[0] ?? 0);
+    $rawCsrf = $args['csrf'] ?? ($args[1] ?? false);
+
+    return [
+      'enabled' => true,
+      'max_age' => max(0, (int)$rawMaxAge),
+      'csrf'    => (bool)$rawCsrf,
+    ];
+  }
+
+  /**
+   * Sobrecarga de métodos de instancia para soportar ->public() en PHP 8 sin colisión con la palabra reservada.
+   *
+   * @param string $name Nombre del método invocado.
+   * @param array<int|string, mixed> $arguments Argumentos recibidos.
+   * @return mixed
+   */
+  public function __call(string $name, array $arguments): mixed
+  {
+    if ($name === 'public') {
+      $cfg = self::parsePublicArgs($arguments);
+      if ($this->lastRouteIndex !== null && isset(self::$routes[$this->lastRouteIndex])) {
+        self::$routes[$this->lastRouteIndex]['public'] = true;
+        self::$routes[$this->lastRouteIndex]['public_max_age'] = $cfg['max_age'];
+        self::$routes[$this->lastRouteIndex]['public_csrf'] = $cfg['csrf'];
+        return $this;
+      }
+
+      self::$pendingPublic = $cfg;
+      return $this;
+    }
+
+    throw new \BadMethodCallException("Método Route::{$name}() no existe.");
+  }
+
+  /**
+   * Sobrecarga estática para soportar Route::public() en grupos o rutas individuales.
+   *
+   * @param string $name Nombre del método estático invocado.
+   * @param array<int|string, mixed> $arguments Argumentos recibidos.
+   * @return mixed
+   */
+  public static function __callStatic(string $name, array $arguments): mixed
+  {
+    if ($name === 'public') {
+      self::$pendingPublic = self::parsePublicArgs($arguments);
+      return new static();
+    }
+
+    throw new \BadMethodCallException("Método estático Route::{$name}() no existe.");
+  }
+
+  /**
+   * Devuelve la entrada de la ruta actualmente despachada, o null si no se está ejecutando una ruta.
+   *
+   * @return array<string, mixed>|null
+   */
+  public static function current(): ?array
+  {
+    return self::$currentRoute;
+  }
+
+  /**
+   * Indica si la ruta actual fue declarada como pública mediante ->public().
+   *
+   * @return bool
+   */
+  public static function isCurrentPublic(): bool
+  {
+    return !empty(self::$currentRoute['public']);
+  }
+
+  /**
+   * Determina si las vistas deben emitir <meta name="csrf-token"> en la petición actual.
+   * En rutas públicas sin sesión previa ni bandera csrf:true se omite para evitar iniciar sesión PHP anónima.
+   *
+   * @return bool
+   */
+  public static function shouldRenderCsrfMeta(): bool
+  {
+    if (self::$currentRoute === null || empty(self::$currentRoute['public'])) {
+      return true;
+    }
+
+    if (!empty(self::$currentRoute['public_csrf'])) {
+      return true;
+    }
+
+    if (class_exists(\Base\Module\Session::class)) {
+      return \Base\Module\Session::isStarted() || \Base\Module\Session::hasSessionCookie();
+    }
+
+    return session_status() === PHP_SESSION_ACTIVE;
+  }
+
+  /**
+   * Aplica la política HTTP Cache-Control correspondiente a la ruta coincidente.
+   *
+   * @param array<string, mixed> $route Entrada de ruta resuelta.
+   * @return void
+   */
+  private static function applyCachePolicy(array $route): void
+  {
+    if (!class_exists(\Base\Module\ResponseModule::class)) {
+      return;
+    }
+
+    if (!empty($route['public'])) {
+      $maxAge = max(0, (int)($route['public_max_age'] ?? 0));
+      \Base\Module\ResponseModule::publicCache($maxAge);
+      return;
+    }
+
+    \Base\Module\ResponseModule::noCache();
+  }
+
+  /**
    * Verifica si existe una ruta nombrada registrada.
    *
    * @param string $name Nombre de la ruta.
@@ -310,6 +443,8 @@ class Route
     array $routeSpecificMiddlewares
   ): static {
     $processedUri = self::normalizeUri(self::$currentPrefix . '/' . ltrim($uri, '/'));
+    $publicCfg = self::$pendingPublic ?? self::$currentPublicGroup;
+    self::$pendingPublic = null;
 
     $entry = [
       'method'              => $method,
@@ -318,6 +453,9 @@ class Route
       'middlewares'         => array_merge(self::$currentMiddlewareGroup, $routeSpecificMiddlewares),
       'exclude_middlewares' => self::$excludeMiddlewareForNextRoute,
       'name'                => null,
+      'public'              => !empty($publicCfg['enabled']),
+      'public_max_age'      => max(0, (int)($publicCfg['max_age'] ?? 0)),
+      'public_csrf'         => !empty($publicCfg['csrf']),
     ];
 
     $index = self::indexRouteEntry($entry);
@@ -398,6 +536,9 @@ class Route
         'middlewares'         => array_values((array)($route['middlewares'] ?? [])),
         'exclude_middlewares' => array_values((array)($route['exclude_middlewares'] ?? [])),
         'name'                => isset($route['name']) && is_string($route['name']) ? $route['name'] : null,
+        'public'              => !empty($route['public']),
+        'public_max_age'      => max(0, (int)($route['public_max_age'] ?? 0)),
+        'public_csrf'         => !empty($route['public_csrf']),
       ];
     }
     return $export;
@@ -426,6 +567,9 @@ class Route
       $entry['middlewares'] = array_values((array)($entry['middlewares'] ?? []));
       $entry['exclude_middlewares'] = array_values((array)($entry['exclude_middlewares'] ?? []));
       $entry['name'] = isset($entry['name']) && is_string($entry['name']) ? $entry['name'] : null;
+      $entry['public'] = !empty($entry['public']);
+      $entry['public_max_age'] = max(0, (int)($entry['public_max_age'] ?? 0));
+      $entry['public_csrf'] = !empty($entry['public_csrf']);
       self::indexRouteEntry($entry);
     }
   }
@@ -439,6 +583,7 @@ class Route
   {
     $previousPrefix = self::$currentPrefix;
     $previousMiddlewareGroup = self::$currentMiddlewareGroup;
+    $previousPublicGroup = self::$currentPublicGroup;
 
     if (self::$pendingPrefix !== '') {
       self::$currentPrefix .= '/' . trim(self::$pendingPrefix, '/');
@@ -448,10 +593,18 @@ class Route
     self::$currentMiddlewareGroup = array_merge(self::$currentMiddlewareGroup, self::$pendingMiddlewares);
     self::$pendingMiddlewares = [];
 
-    call_user_func($callback);
+    if (self::$pendingPublic !== null) {
+      self::$currentPublicGroup = self::$pendingPublic;
+      self::$pendingPublic = null;
+    }
 
-    self::$currentPrefix = $previousPrefix;
-    self::$currentMiddlewareGroup = $previousMiddlewareGroup;
+    try {
+      call_user_func($callback);
+    } finally {
+      self::$currentPrefix = $previousPrefix;
+      self::$currentMiddlewareGroup = $previousMiddlewareGroup;
+      self::$currentPublicGroup = $previousPublicGroup;
+    }
   }
 
   /**
@@ -692,7 +845,7 @@ class Route
               header('Content-Type: text/plain; charset=UTF-8');
             }
             return \Base\Module\SeoModule::buildRobotsTxt();
-          });
+          })->public();
         }
         if (!isset(self::$staticRoutes[self::METHOD_GET]['/sitemap.xml'])) {
           self::get('/sitemap.xml', static function (): string {
@@ -700,7 +853,7 @@ class Route
               header('Content-Type: application/xml; charset=UTF-8');
             }
             return \Base\Module\SeoModule::buildSitemapXml();
-          });
+          })->public();
         }
       }
     }
@@ -734,6 +887,8 @@ class Route
     }
 
     if ($matchedRoute !== null) {
+      self::$currentRoute = $matchedRoute;
+      self::applyCachePolicy($matchedRoute);
       try {
         $effectiveGlobals = self::$globalMiddlewares;
         $csrfActive = defined('CSRF_PROTECTION') && (CSRF_PROTECTION === true || CSRF_PROTECTION === 'true' || CSRF_PROTECTION === 1 || CSRF_PROTECTION === '1');
@@ -989,6 +1144,9 @@ class Route
     self::$excludeMiddlewareForNextRoute = [];
     self::$pendingMiddlewares = [];
     self::$pendingPrefix = '';
+    self::$currentPublicGroup = null;
+    self::$pendingPublic = null;
+    self::$currentRoute = null;
     Request::setCurrent(null);
   }
 }

@@ -108,6 +108,10 @@ class Session
       );
     }
 
+    if (function_exists('session_cache_limiter')) {
+      @session_cache_limiter('');
+    }
+
     session_start();
     self::$started = true;
 
@@ -508,6 +512,10 @@ class Session
     $sid = SessionRegistry::generateSid();
     $_SESSION['user'] = $data;
     $_SESSION['_frame_sid'] = $sid;
+
+    if (!headers_sent() && class_exists(ResponseModule::class)) {
+      ResponseModule::noCache();
+    }
 
     $ttl = class_exists('\Base\Module\TokenModule')
       ? TokenModule::getJwtExpiration()

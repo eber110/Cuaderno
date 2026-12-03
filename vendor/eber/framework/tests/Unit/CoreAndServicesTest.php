@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/bootstrap.php';
 use Base\Module\EventModule;
 use Base\Module\MailServiceModule;
 use Base\Module\PhpCliResolver;
+use Base\Module\ResponseModule;
 use Base\Module\Security\ConfigVault;
 use Base\Studio\Services\ConfigBackupService;
 use Base\Studio\Services\ConfigCompilerService;
@@ -626,6 +627,193 @@ PHP
       $r->assertSame(0, $schedCode, 'schedule:run debe retornar 0 cargando App/Config/config.php: ' . $schedOut . $schedErr);
       $r->assert(str_contains($schedOut, 'boot-check'), 'schedule:run debe ejecutar la tarea tras cargar App/Config/config.php');
     }
+  } finally {
+    frameSuiteRmDir($sandbox);
+  }
+});
+
+$runner->test('Core\\Route ->public(), caché serializable, política HTTP y omisión de sesión anónima', function (ModularSuiteRunner $r): void {
+  Route::reset();
+  ResponseModule::resetTestingState();
+  ResponseModule::setTestingMode(true);
+
+  Route::get('/publico', static fn() => 'ok')->public();
+  Route::get('/publico-ttl', static fn() => 'ttl')->public(60);
+  Route::get('/publico-csrf', static fn() => 'csrf')->public(csrf: true);
+  Route::public()->get('/publico-prefijo', static fn() => 'pre');
+  Route::public(maxAge: 120)->group(function (): void {
+    Route::get('/grupo-a', static fn() => 'a');
+  });
+  Route::prefix('/op')->public()->group(function (): void {
+    Route::post('/track', static fn() => 'track');
+  });
+  Route::get('/privado', static fn() => 'priv');
+
+  $routes = Route::getRoutes();
+  $byUri = [];
+  foreach ($routes as $rt) {
+    $byUri[$rt['uri']] = $rt;
+  }
+
+  $r->assert(!empty($byUri['/publico']['public']), '->public() debe marcar la ruta como pública');
+  $r->assertSame(0, $byUri['/publico']['public_max_age'] ?? -1, '->public() por defecto debe usar max_age 0');
+  $r->assert(empty($byUri['/publico']['public_csrf']), '->public() por defecto no debe activar public_csrf');
+  $r->assertSame(60, $byUri['/publico-ttl']['public_max_age'] ?? 0, '->public(60) debe guardar max_age=60');
+  $r->assert(!empty($byUri['/publico-csrf']['public_csrf']), '->public(csrf: true) debe activar public_csrf');
+  $r->assert(!empty($byUri['/publico-prefijo']['public']), 'Route::public()->get(...) debe marcar la ruta');
+  $r->assert(!empty($byUri['/grupo-a']['public']) && ($byUri['/grupo-a']['public_max_age'] ?? 0) === 120, 'Route::public(maxAge: 120)->group() debe propagar política');
+  $r->assert(!empty($byUri['/op/track']['public']), 'Route::prefix()->public()->group() debe propagar política');
+  $r->assert(empty($byUri['/privado']['public']), 'La ruta sin ->public() debe permanecer privada por defecto');
+
+  // Persistencia en exportSerializableRoutes + loadFromCache
+  Route::reset();
+  Route::get('/cached-pub', 'DummyController@show')->public(maxAge: 90, csrf: true);
+  Route::get('/cached-priv', 'DummyController@secret');
+  $exported = Route::exportSerializableRoutes();
+  $r->assert(is_array($exported) && count($exported) === 2, 'exportSerializableRoutes debe exportar rutas con ->public()');
+  Route::reset();
+  Route::loadFromCache($exported);
+  $reloaded = Route::getRoutes();
+  $r->assert(!empty($reloaded[0]['public']) && ($reloaded[0]['public_max_age'] ?? 0) === 90 && !empty($reloaded[0]['public_csrf']), 'loadFromCache debe restaurar flags public, public_max_age y public_csrf');
+  $r->assert(empty($reloaded[1]['public']), 'loadFromCache debe mantener privada la ruta sin ->public()');
+
+  // Ejecución en Route::run(): políticas Cache-Control anónima vs autenticada
+  Route::reset();
+  Route::get('/run-pub', static fn() => 'pub')->public();
+  Route::get('/run-pub-ttl', static fn() => 'ttl')->public(60);
+  Route::get('/run-priv', static fn() => 'priv');
+
+  $prevMethod = $_SERVER['REQUEST_METHOD'] ?? null;
+  $prevUri = $_SERVER['REQUEST_URI'] ?? null;
+  try {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REQUEST_URI'] = '/run-pub';
+    Route::run();
+    $r->assertSame('no-cache, must-revalidate', ResponseModule::getLastCacheControl(), 'Ruta pública anónima debe emitir no-cache, must-revalidate');
+
+    $_SERVER['REQUEST_URI'] = '/run-pub-ttl';
+    Route::run();
+    $r->assertSame('public, max-age=60', ResponseModule::getLastCacheControl(), 'Ruta pública con maxAge=60 debe emitir public, max-age=60');
+
+    $_SERVER['REQUEST_URI'] = '/run-priv';
+    Route::run();
+    $r->assertSame('no-store, no-cache, must-revalidate, max-age=0', ResponseModule::getLastCacheControl(), 'Ruta privada debe emitir no-store');
+
+    // Simular usuario autenticado: ->public() debe degradar automáticamente a no-store
+    if (session_status() === PHP_SESSION_NONE) {
+      @session_start();
+    }
+    $_SESSION['user'] = ['user_id' => 1, 'username' => 'eber'];
+    $_SERVER['REQUEST_URI'] = '/run-pub';
+    Route::run();
+    $r->assertSame('no-store, no-cache, must-revalidate, max-age=0', ResponseModule::getLastCacheControl(), 'Ruta pública con usuario autenticado debe degradar a no-store');
+    unset($_SESSION['user']);
+  } finally {
+    if ($prevMethod === null) {
+      unset($_SERVER['REQUEST_METHOD']);
+    } else {
+      $_SERVER['REQUEST_METHOD'] = $prevMethod;
+    }
+    if ($prevUri === null) {
+      unset($_SERVER['REQUEST_URI']);
+    } else {
+      $_SERVER['REQUEST_URI'] = $prevUri;
+    }
+    ResponseModule::resetTestingState();
+    Route::reset();
+  }
+
+  // Subprocesos aislados para verificar Control::view(), session_status() y <meta name="csrf-token">
+  $sandbox = str_replace('\\', '/', sys_get_temp_dir() . '/frame_pub_view_' . bin2hex(random_bytes(5)));
+  @mkdir($sandbox . '/App/Views/Demo', 0755, true);
+  @mkdir($sandbox . '/App/Public/Css', 0755, true);
+  @mkdir($sandbox . '/App/Public/Min/Css', 0755, true);
+  @mkdir($sandbox . '/App/Public/Min/Js', 0755, true);
+  @mkdir($sandbox . '/App/Safety', 0755, true);
+  @mkdir($sandbox . '/App/Lang/es', 0755, true);
+  file_put_contents($sandbox . '/App/Views/Demo/pub.php', '<h1>Vista Publica</h1>');
+
+  $runScenario = static function (string $scenarioCode) use ($sandbox): array {
+    $tmpScript = tempnam(sys_get_temp_dir(), 'frame_pub_sub_') . '.php';
+    $sandboxLit = var_export($sandbox, true);
+    $rootLit = var_export(ROOT_PATH, true);
+    file_put_contents($tmpScript, <<<PHP
+<?php
+define('ROOT_PATH', {$sandboxLit});
+define('FRAMEWORK_PATH', {$rootLit} . '/');
+\$_ENV['APP_ENV'] = 'testing';
+\$_SERVER['APP_ENV'] = 'testing';
+require_once {$rootLit} . '/vendor/autoload.php';
+require_once {$rootLit} . '/config.php';
+\Base\Module\ResponseModule::setTestingMode(true);
+{$scenarioCode}
+PHP);
+    $out = [];
+    $code = 1;
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tmpScript) . ' 2>&1', $out, $code);
+    @unlink($tmpScript);
+    return ['code' => $code, 'output' => trim(implode("\n", $out))];
+  };
+
+  try {
+    // 1. Ruta pública anónima: sin csrf-token meta, sin sesión PHP activa, con no-cache, must-revalidate
+    $resPub = $runScenario(<<<'PHP'
+\Core\Route::get('/demo-pub', static function () {
+  (new \Base\Control\Control())->view('Demo.pub');
+})->public();
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/demo-pub';
+\Core\Route::run();
+$resp = \Base\Module\ResponseModule::getLastResponse();
+echo json_encode([
+  'has_csrf_meta' => str_contains((string)($resp['body'] ?? ''), 'name="csrf-token"'),
+  'session_active' => session_status() === PHP_SESSION_ACTIVE,
+  'cache_control' => \Base\Module\ResponseModule::getLastCacheControl(),
+]);
+PHP);
+    $dataPub = json_decode($resPub['output'], true);
+    $r->assert($resPub['code'] === 0 && is_array($dataPub), 'Subproceso ruta pública debe ejecutarse correctamente: ' . $resPub['output']);
+    $r->assert(($dataPub['has_csrf_meta'] ?? true) === false, 'Ruta ->public() anónima no debe renderizar meta csrf-token');
+    $r->assert(($dataPub['session_active'] ?? true) === false, 'Ruta ->public() anónima no debe iniciar sesión PHP');
+    $r->assertSame('no-cache, must-revalidate', $dataPub['cache_control'] ?? '', 'Ruta ->public() anónima debe mantener no-cache, must-revalidate');
+
+    // 2. Ruta pública con csrf:true: sí renderiza meta csrf-token y mantiene no-cache, must-revalidate
+    $resPubCsrf = $runScenario(<<<'PHP'
+\Core\Route::get('/demo-pub-csrf', static function () {
+  (new \Base\Control\Control())->view('Demo.pub');
+})->public(csrf: true);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/demo-pub-csrf';
+\Core\Route::run();
+$resp = \Base\Module\ResponseModule::getLastResponse();
+echo json_encode([
+  'has_csrf_meta' => str_contains((string)($resp['body'] ?? ''), 'name="csrf-token"'),
+  'cache_control' => \Base\Module\ResponseModule::getLastCacheControl(),
+]);
+PHP);
+    $dataPubCsrf = json_decode($resPubCsrf['output'], true);
+    $r->assert($resPubCsrf['code'] === 0 && is_array($dataPubCsrf), 'Subproceso ruta pública con csrf:true debe ejecutarse correctamente: ' . $resPubCsrf['output']);
+    $r->assert(($dataPubCsrf['has_csrf_meta'] ?? false) === true, 'Ruta ->public(csrf: true) sí debe renderizar meta csrf-token');
+    $r->assertSame('no-cache, must-revalidate', $dataPubCsrf['cache_control'] ?? '', 'Ruta ->public(csrf: true) debe mantener no-cache, must-revalidate sin no-store');
+
+    // 3. Ruta privada normal: renderiza meta csrf-token y emite no-store
+    $resPriv = $runScenario(<<<'PHP'
+\Core\Route::get('/demo-priv', static function () {
+  (new \Base\Control\Control())->view('Demo.pub');
+});
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/demo-priv';
+\Core\Route::run();
+$resp = \Base\Module\ResponseModule::getLastResponse();
+echo json_encode([
+  'has_csrf_meta' => str_contains((string)($resp['body'] ?? ''), 'name="csrf-token"'),
+  'cache_control' => \Base\Module\ResponseModule::getLastCacheControl(),
+]);
+PHP);
+    $dataPriv = json_decode($resPriv['output'], true);
+    $r->assert($resPriv['code'] === 0 && is_array($dataPriv), 'Subproceso ruta privada debe ejecutarse correctamente: ' . $resPriv['output']);
+    $r->assert(($dataPriv['has_csrf_meta'] ?? false) === true, 'Ruta privada debe renderizar meta csrf-token');
+    $r->assertSame('no-store, no-cache, must-revalidate, max-age=0', $dataPriv['cache_control'] ?? '', 'Ruta privada debe emitir no-store');
   } finally {
     frameSuiteRmDir($sandbox);
   }
