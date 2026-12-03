@@ -82,7 +82,7 @@ RewriteCond %{REQUEST_URI} \.php[0-9]?/ [NC]
 RewriteRule ^ - [F,L]
 
 # Bloquear acceso web directo a carpetas sensibles del sistema
-RewriteRule ^(Cache|Logs|Database|\.git|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews))(/|$) - [F,L,NC]
+RewriteRule ^(Cache|Logs|Database|dist|backups|\.git|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews|DatabaseComponent|Components|Database|Console|Requests))(/|$) - [F,L,NC]
 
 # --- PROTECCIÓN CONTRA ESCANEOS Y BOTS (HTTP 418 I'm a teapot 🫖) ---
 # ErrorDocument 418 "418 I'm a teapot. This server is a teapot, not WordPress 🫖"

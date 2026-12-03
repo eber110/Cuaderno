@@ -583,13 +583,16 @@ PHP;
 
     $watchTargets = [
       $targetRoot . '/App/Views',
+      $targetRoot . '/App/Segment',
+      $targetRoot . '/App/Components',
       $targetRoot . '/App/Public/Css',
       $targetRoot . '/App/Public/Js',
+      $targetRoot . '/vendor/eber/framework/Resources',
       $targetRoot . '/Resources',
     ];
 
     $snapshot = $this->collectWatchSnapshot($watchTargets, $targetRoot);
-    echo "👀 Observando " . count($snapshot) . " archivo(s) en App/Views, App/Public/Css, App/Public/Js y Resources/\n";
+    echo "👀 Observando " . count($snapshot) . " archivo(s) en App/{Views,Segment,Components,Public} y Resources/\n";
 
     if ($once) {
       return $this->dispatch($minScript, [], $targetRoot);
@@ -804,10 +807,14 @@ PHP;
     $filter = trim((string)($parsed['options']['filter'] ?? ''));
     $baseDir = $this->resolveTargetPath($parsed['options']['path'] ?? null);
 
-    $testsDir = is_dir($baseDir . '/tests') ? ($baseDir . '/tests') : ($this->frameworkPath . '/tests');
-    $runRoot = dirname($testsDir);
+    require_once __DIR__ . '/FrameworkGuard.php';
+    $isFrameworkRepo = \Base\ScriptComposer\FrameworkGuard::isFrameworkRepo($baseDir);
+
+    $testsDir = $isFrameworkRepo ? ($this->frameworkPath . '/tests') : ($baseDir . '/tests');
+    $runRoot = $isFrameworkRepo ? dirname($testsDir) : $baseDir;
     if (!is_dir($testsDir)) {
       echo "ℹ️  No se encontró el directorio tests/ en {$baseDir}.\n";
+      echo "   Ejecuta 'frame init' para inicializar tests/bootstrap.php y crea tus pruebas en tests/Unit/ o tests/Feature/ usando Base\\Testing\\TestCase.\n";
       return 0;
     }
 
@@ -861,6 +868,11 @@ PHP;
     }
 
     if ($targets === []) {
+      if ($filter === '' && !$isFrameworkRepo) {
+        echo "ℹ️  El proyecto aún no tiene archivos de prueba en {$testsDir}.\n";
+        echo "   Crea archivos PHP en tests/Unit/ o tests/Feature/ (usando tests/bootstrap.php y Base\\Testing\\TestCase).\n";
+        return 0;
+      }
       echo "⚠️  No se encontraron archivos de prueba que coincidan con '{$filter}'.\n";
       return 1;
     }
@@ -1229,6 +1241,11 @@ PHP;
       return;
     }
 
+    if (is_file($targetRoot . '/App/Config/config.php')) {
+      require_once $targetRoot . '/App/Config/config.php';
+      return;
+    }
+
     if (is_file($targetRoot . '/.env') && class_exists(\Dotenv\Dotenv::class)) {
       \Dotenv\Dotenv::createImmutable($targetRoot)->safeLoad();
     }
@@ -1482,7 +1499,7 @@ PHP;
       }
     }
 
-    $filesToSync = ['config.php', 'AGENTS.md', 'AGENTS_PROJECTS.md'];
+    $filesToSync = ['config.php', '.env.example', '.htaccess', 'AGENTS.md', 'AGENTS_PROJECTS.md'];
     foreach ($filesToSync as $file) {
       $srcFile = $this->frameworkPath . '/' . $file;
       $dstFile = $vendorFramework . '/' . $file;

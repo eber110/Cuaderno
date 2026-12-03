@@ -76,7 +76,7 @@ RewriteCond %{REQUEST_URI} \.php[0-9]?/ [NC]
 RewriteRule ^ - [F,L]
 
 # Bloquear acceso web directo a carpetas internas del sistema, artefactos y código de aplicación
-RewriteRule ^(Cache|Logs|Database|dist|\.git|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews|DatabaseComponent|Components))(/|$) - [F,L,NC]
+RewriteRule ^(Cache|Logs|Database|dist|backups|\.git|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews|DatabaseComponent|Components|Database|Console|Requests))(/|$) - [F,L,NC]
 
 # Bloquear descarga directa de bases GeoIP (.mmdb) y paquetes comprimidos (.zip) sin distinción de mayúsculas
 RewriteRule \.(mmdb|zip)$ - [F,L,NC]

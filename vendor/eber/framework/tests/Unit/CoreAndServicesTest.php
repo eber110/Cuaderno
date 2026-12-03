@@ -5,6 +5,13 @@ require_once dirname(__DIR__) . '/bootstrap.php';
 use Base\Module\EventModule;
 use Base\Module\MailServiceModule;
 use Base\Module\PhpCliResolver;
+use Base\Module\Security\ConfigVault;
+use Base\Studio\Services\ConfigBackupService;
+use Base\Studio\Services\ConfigCompilerService;
+use Base\Studio\Services\ConfigSchema;
+use Base\Studio\Services\EnvConfigService;
+use Base\Studio\Services\JsRegistryService;
+use Base\Studio\Services\WorkflowReadinessService;
 use Core\Container;
 use Core\Request;
 use Core\Route;
@@ -313,6 +320,315 @@ $runner->test('PhpCliResolver - Resolución de PHP CLI en Apache/Wamp64, XAMPP, 
   $r->assert(is_file($realBinary), 'PhpCliResolver::resolve() en el entorno real debe retornar un binario existente');
   $r->assert(PhpCliResolver::isCliBinaryPath($realBinary), 'El binario resuelto en el entorno real debe cumplir isCliBinaryPath()');
   unset($norm);
+});
+
+$runner->test('WorkflowReadinessService + ConfigBackupService - FORCE_DOMAIN en producción, retención 30 días y rollback', function (ModularSuiteRunner $r): void {
+  $sandbox = str_replace('\\', '/', sys_get_temp_dir() . '/frame_cfg_backup_' . bin2hex(random_bytes(5)));
+  @mkdir($sandbox . '/App/Config', 0755, true);
+  @mkdir($sandbox . '/App/Safety', 0755, true);
+  @mkdir($sandbox . '/App/Public/Css', 0755, true);
+  @mkdir($sandbox . '/App/Public/Min/Css', 0755, true);
+  @mkdir($sandbox . '/App/Public/Min/Js', 0755, true);
+  @mkdir($sandbox . '/Cache', 0755, true);
+
+  try {
+    // 1. .env local con FORCE_DOMAIN= vacío y perfil producción con www.clikhub.app -> Etapa 1 debe quedar 'ready'
+    $seed = bin2hex(random_bytes(16));
+    $token = bin2hex(random_bytes(16));
+    file_put_contents($sandbox . '/.env', implode("\n", [
+      'APP_ENV=development',
+      'APP_NAME="TestSite"',
+      'APP_URL=',
+      'FORCE_DOMAIN=',
+      'ALLOWED_HOSTS=',
+      'SEED=' . $seed,
+      'DEPLOY_URL=https://clikhub.app/deploy.php',
+      'DEPLOY_TOKEN=' . $token,
+    ]) . "\n");
+    file_put_contents($sandbox . '/composer.json', json_encode(['name' => 'demo/clikhub-test']));
+
+    $saveProd1 = EnvConfigService::saveProfile('production', [
+      'APP_NAME'     => 'Clikhub',
+      'FORCE_DOMAIN' => 'www.clikhub.app',
+      'SEED'         => $seed,
+      'DEPLOY_TOKEN' => $token,
+      'DB_PASSWORD'  => 'ClaveSecreta_V1!',
+    ], $sandbox);
+    $r->assert(!empty($saveProd1['success']), 'saveProfile production debe guardar borrador');
+
+    $compile1 = ConfigCompilerService::compile($sandbox);
+    $r->assert(!empty($compile1['success']), 'ConfigCompilerService::compile debe compilar v1');
+
+    $wfStatus = WorkflowReadinessService::getStatus($sandbox);
+    $stage1 = $wfStatus['stages'][0] ?? [];
+    $r->assertSame('ready', $stage1['status'] ?? '', 'Etapa 1 debe marcar Listo cuando FORCE_DOMAIN está en el perfil de producción aunque esté vacío en .env');
+
+    // 2. Crear backup v1, comprobar cifrado AEAD (no secreto en texto plano) y deduplicación por hash
+    $t0 = 1700000000;
+    $b1 = ConfigBackupService::createBackup($sandbox, [
+      'source'      => 'local_pre_deploy',
+      'next_values' => ['FORCE_DOMAIN' => 'v2.clikhub.app', 'DB_PASSWORD' => 'ClaveSecreta_V2!'],
+      'now'         => $t0,
+    ]);
+    $r->assert(!empty($b1['success']) && !empty($b1['created']), 'createBackup debe crear snapshot v1');
+    $b1Id = (string)$b1['backup']['id'];
+    $r->assert(in_array('FORCE_DOMAIN', $b1['backup']['changed_keys'], true), 'changed_keys debe listar FORCE_DOMAIN');
+    $r->assert(is_file($sandbox . '/backups/.gitignore'), 'Debe crearse backups/.gitignore para nunca subir backups a Git');
+
+    $manifestRaw = (string)file_get_contents($sandbox . '/backups/config/' . $b1Id . '/manifest.json');
+    $r->assert(!str_contains($manifestRaw, 'ClaveSecreta_V1!'), 'manifest.json jamás debe almacenar secretos en texto plano');
+
+    $bDup = ConfigBackupService::createBackup($sandbox, ['source' => 'local_pre_deploy', 'now' => $t0 + 60]);
+    $r->assert(!empty($bDup['success']) && !empty($bDup['skipped']), 'Backup idéntico debe deduplicarse sin crear copia repetida');
+
+    // 3. Modificar perfil a v2 y compilar
+    EnvConfigService::saveProfile('production', [
+      'APP_NAME'     => 'Clikhub V2',
+      'FORCE_DOMAIN' => 'v2.clikhub.app',
+      'SEED'         => $seed,
+      'DEPLOY_TOKEN' => $token,
+      'DB_PASSWORD'  => 'ClaveSecreta_V2!',
+    ], $sandbox);
+    ConfigCompilerService::compile($sandbox);
+
+    // Crear backup v2 con fecha posterior
+    $b2 = ConfigBackupService::createBackup($sandbox, ['source' => 'local_pre_deploy', 'now' => $t0 + 3600]);
+    $r->assert(!empty($b2['created']), 'Backup v2 debe crearse al haber cambios');
+    $b2Id = (string)$b2['backup']['id'];
+
+    // 4. Retención de 30 días: a los 10 días ambos siguen vigentes; a los 31 días desde b1, b1 expira si b2 es más nuevo
+    $listDay10 = ConfigBackupService::listBackups($sandbox, $t0 + (10 * 86400));
+    $r->assert(count($listDay10['backups']) === 2, 'A los 10 días deben conservarse ambos backups');
+    $r->assert((int)$listDay10['backups'][0]['days_left'] >= 20, 'days_left debe reflejar vigencia restante de 30 días');
+
+    $listDay31 = ConfigBackupService::listBackups($sandbox, $t0 + (31 * 86400));
+    $r->assert(count($listDay31['backups']) === 0, 'Pasados 31 días desde ambos backups, la purga automática debe eliminarlos');
+
+    // Recrear b1 en tiempo actual para probar rollback y bloqueo de path traversal
+    $bReal = ConfigBackupService::createBackup($sandbox, ['source' => 'local_pre_deploy']);
+    $bRealId = (string)$bReal['backup']['id'];
+    $loadedBad = ConfigBackupService::loadBackupValues('../../.env', $sandbox);
+    $r->assert(empty($loadedBad['success']), 'Debe rechazar backupId con path traversal');
+
+    // Cambiar estado actual a v3
+    EnvConfigService::saveProfile('production', [
+      'APP_NAME'     => 'Clikhub V3',
+      'FORCE_DOMAIN' => 'v3.clikhub.app',
+      'SEED'         => $seed,
+      'DEPLOY_TOKEN' => $token,
+      'DB_PASSWORD'  => 'ClaveSecreta_V3!',
+    ], $sandbox);
+    ConfigCompilerService::compile($sandbox);
+
+    // Rollback local al backup bRealId (que tenía v2)
+    $rb = ConfigBackupService::restoreBackup($bRealId, false, $sandbox);
+    $r->assert(!empty($rb['success']), 'restoreBackup debe restaurar el perfil y recompilar el Vault');
+    $restoredProfile = EnvConfigService::readProfile('production', $sandbox);
+    $r->assertSame('v2.clikhub.app', $restoredProfile['FORCE_DOMAIN'], 'FORCE_DOMAIN debe volver al valor del backup restaurado');
+    $r->assertSame('ClaveSecreta_V2!', $restoredProfile['DB_PASSWORD'], 'DB_PASSWORD debe descifrarse y restaurarse del backup');
+
+    // Rotación de master key debe invalidar compatibilidad del backup cifrado con la clave anterior
+    ConfigCompilerService::compile($sandbox, null, true);
+    $incompatible = ConfigBackupService::loadBackupValues($bRealId, $sandbox);
+    $r->assert(empty($incompatible['success']) && str_contains((string)$incompatible['message'], 'rotada'), 'Backup cifrado con otra clave maestra debe reportar incompatibilidad');
+
+    // Eliminación manual de backup
+    $delRes = ConfigBackupService::deleteBackup($bRealId, $sandbox);
+    $r->assert(!empty($delRes['success']), 'deleteBackup debe eliminar el backup seleccionado');
+    $r->assert($b2Id !== '' && !is_dir($sandbox . '/backups/config/' . $bRealId), 'La carpeta del backup eliminado no debe existir');
+  } finally {
+    frameSuiteRmDir($sandbox);
+  }
+});
+
+$runner->test('Scaffolding proyectos nuevos - InitAppStructure, ConfigSchema Mail, JsRegistry, Workflow y FrameCli', function (ModularSuiteRunner $r): void {
+  if (!class_exists('InitAppStructure', false)) {
+    require_once ROOT_PATH . '/Base/ScriptComposer/InitAppStructure.php';
+  }
+  if (!class_exists('FrameCli', false)) {
+    require_once ROOT_PATH . '/Base/ScriptComposer/FrameCli.php';
+  }
+
+  $sandbox = str_replace('\\', '/', sys_get_temp_dir() . '/frame_new_proj_sync_' . bin2hex(random_bytes(5)));
+  @mkdir($sandbox, 0755, true);
+
+  try {
+    file_put_contents($sandbox . '/composer.json', json_encode([
+      'name'    => 'demo/proyecto-nuevo',
+      'scripts' => [],
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+    $init = new \InitAppStructure($sandbox);
+    ob_start();
+    $ok = $init->create();
+    ob_end_clean();
+    $r->assert($ok === true, 'InitAppStructure::create() debe completar en proyecto derivado limpio');
+
+    // 1. Directorios nuevos y tests/bootstrap.php
+    foreach ([
+      'App/Console',
+      'App/Database/Migrations',
+      'App/Database/Seeders',
+      'App/Requests',
+      'tests/Unit',
+      'tests/Feature',
+    ] as $relDir) {
+      $r->assert(is_dir($sandbox . '/' . $relDir), "Debe crearse {$relDir}");
+    }
+    $r->assert(is_file($sandbox . '/tests/bootstrap.php'), 'Debe crearse tests/bootstrap.php');
+
+    // 2. jsConfig.json incluye http.js y confirmDialog.js en priority
+    $jsCfg = json_decode((string)file_get_contents($sandbox . '/jsConfig.json'), true);
+    $r->assert(in_array('http.js', $jsCfg['priority'] ?? [], true), 'jsConfig.json nuevo debe incluir http.js en priority');
+    $r->assert(in_array('confirmDialog.js', $jsCfg['priority'] ?? [], true), 'jsConfig.json nuevo debe incluir confirmDialog.js en priority');
+
+    // Migración de jsConfig.json existente respetando exclude
+    file_put_contents($sandbox . '/jsConfig.json', json_encode([
+      'priority'  => ['aaSvgStore.js', 'querie.js', 'lang.js'],
+      'exclude'   => ['confirmDialog.js'],
+      'functions' => ['defer' => new \stdClass(), 'async' => new \stdClass()],
+    ], JSON_PRETTY_PRINT));
+    ob_start();
+    (new \InitAppStructure($sandbox))->create();
+    ob_end_clean();
+    $jsCfgMigrated = json_decode((string)file_get_contents($sandbox . '/jsConfig.json'), true);
+    $r->assert(in_array('http.js', $jsCfgMigrated['priority'] ?? [], true), 'Migración debe añadir http.js si no está excluido');
+    $r->assert(!in_array('confirmDialog.js', $jsCfgMigrated['priority'] ?? [], true), 'Migración debe respetar exclude para confirmDialog.js');
+
+    // 3. .htaccess nuevo y migrado bloquea backups y App/{Database,Console,Requests}
+    $htaccessNew = (string)file_get_contents($sandbox . '/.htaccess');
+    $r->assert(
+      str_contains($htaccessNew, '|backups|') && str_contains($htaccessNew, 'Database|Console|Requests'),
+      '.htaccess nuevo debe bloquear backups/ y App/{Database,Console,Requests}'
+    );
+
+    file_put_contents($sandbox . '/.htaccess', "DirectoryIndex index.php\n\nRewriteEngine On\n\nRewriteRule ^(Cache|Logs|Database|\\.git|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews))(/|\$) - [F,L,NC]\n");
+    ob_start();
+    (new \InitAppStructure($sandbox))->create();
+    ob_end_clean();
+    $htaccessMigrated = (string)file_get_contents($sandbox . '/.htaccess');
+    $r->assert(
+      str_contains($htaccessMigrated, '|backups|') && str_contains($htaccessMigrated, 'Database|Console|Requests'),
+      'InitAppStructure debe migrar regla interna de .htaccess hacia la versión endurecida'
+    );
+
+    // 4. composer.json sincronizado con todos los scripts nuevos
+    $compData = json_decode((string)file_get_contents($sandbox . '/composer.json'), true);
+    foreach ([
+      'config:build', 'security:audit', 'serve', 'watch', 'routes:list',
+      'cache:clear', 'test', 'migrate', 'migrate:rollback', 'migrate:status',
+      'db:seed', 'queue:work', 'schedule:run', 'make:migration', 'make:seeder',
+    ] as $scriptKey) {
+      $r->assert(isset($compData['scripts'][$scriptKey]), "composer.json debe incluir el script '{$scriptKey}'");
+    }
+
+    // 5. .env y .env.example con variables de correo nuevas + ConfigSchema/Vault
+    $envRaw = (string)file_get_contents($sandbox . '/.env');
+    $envExRaw = (string)file_get_contents($sandbox . '/.env.example');
+    foreach (['MAIL_DRIVER', 'SMTP_ENCRYPTION', 'SMTP_TIMEOUT', 'SMTP_FROM', 'SMTP_FROM_NAME'] as $mailVar) {
+      $r->assert(str_contains($envRaw, $mailVar), ".env debe incluir {$mailVar}");
+      $r->assert(str_contains($envExRaw, $mailVar), ".env.example debe incluir {$mailVar}");
+    }
+
+    $valMail = ConfigSchema::validate([
+      'MAIL_DRIVER'     => 'log',
+      'SMTP_ENCRYPTION' => '',
+      'SMTP_TIMEOUT'    => '25',
+      'SMTP_FROM'       => 'noreply@demo.test',
+      'SMTP_FROM_NAME'  => 'DemoApp',
+    ], 'production');
+    $r->assert(empty($valMail['errors']), 'ConfigSchema debe validar campos de correo sin errores');
+    $r->assertSame('auto', $valMail['values']['SMTP_ENCRYPTION'] ?? '', 'SMTP_ENCRYPTION vacío debe normalizarse a auto');
+
+    $compileRes = ConfigCompilerService::compile($sandbox, [
+      'MAIL_DRIVER'     => 'log',
+      'SMTP_ENCRYPTION' => 'tls',
+      'SMTP_TIMEOUT'    => 30,
+      'SMTP_FROM'       => 'mailer@demo.test',
+      'SMTP_FROM_NAME'  => 'Demo Mailer',
+    ]);
+    $r->assert(!empty($compileRes['success']), 'ConfigCompilerService::compile debe compilar perfil con claves de correo');
+    $compiledArr = require $sandbox . '/App/Config/compiled.config.php';
+    $r->assertSame('log', $compiledArr['env']['MAIL_DRIVER'] ?? null, 'compiled.config.php debe conservar MAIL_DRIVER');
+    $r->assertSame('tls', $compiledArr['env']['SMTP_ENCRYPTION'] ?? null, 'compiled.config.php debe conservar SMTP_ENCRYPTION');
+    $r->assertSame(30, $compiledArr['env']['SMTP_TIMEOUT'] ?? null, 'compiled.config.php debe conservar SMTP_TIMEOUT');
+    $r->assertSame('mailer@demo.test', $compiledArr['env']['SMTP_FROM'] ?? null, 'compiled.config.php debe conservar SMTP_FROM');
+    $r->assertSame('Demo Mailer', $compiledArr['env']['SMTP_FROM_NAME'] ?? null, 'compiled.config.php debe conservar SMTP_FROM_NAME');
+
+    // 6. JsRegistryService::detectUsage() detecta nuevos componentes UI y core
+    @mkdir($sandbox . '/App/Views/Demo', 0755, true);
+    file_put_contents($sandbox . '/App/Views/Demo/demo.php', <<<'HTML'
+<div class="fme-datatable" data-datatable></div>
+<div class="fme-combobox" data-combobox></div>
+<aside class="fme-drawer" data-drawer></aside>
+<div class="fme-command-palette" data-command-palette></div>
+<script>confirmDialog({}); httpRequest('/api/test');</script>
+HTML
+    );
+    $usage = JsRegistryService::detectUsage($sandbox);
+    foreach (['http', 'confirmDialog', 'dataTable', 'combobox', 'drawer', 'commandPalette'] as $modKey) {
+      $r->assert(!empty($usage['components'][$modKey]['used']), "JsRegistryService debe detectar uso de {$modKey}");
+    }
+
+    // 7. WorkflowReadinessService detecta cambios en vendor/eber/framework/Resources/Css
+    @mkdir($sandbox . '/vendor/eber/framework/Resources/Css', 0755, true);
+    @mkdir($sandbox . '/App/Public/Min/Css', 0755, true);
+    @mkdir($sandbox . '/App/Public/Min/Js', 0755, true);
+    file_put_contents($sandbox . '/App/Public/Min/Css/css.min.css', 'body{}');
+    file_put_contents($sandbox . '/App/Public/Min/Js/js.min.js', '');
+    file_put_contents($sandbox . '/Cache/assets-manifest.php', "<?php return [];\n");
+    $oldTs = time() - 3600;
+    @touch($sandbox . '/App/Public/Css/_configTheme.css', $oldTs);
+    @touch($sandbox . '/App/Public/Min/Css/css.min.css', $oldTs);
+    @touch($sandbox . '/App/Public/Min/Js/js.min.js', $oldTs);
+    @touch($sandbox . '/Cache/assets-manifest.php', $oldTs);
+    file_put_contents($sandbox . '/vendor/eber/framework/Resources/Css/styles.css', '/* updated */');
+    @touch($sandbox . '/vendor/eber/framework/Resources/Css/styles.css', time() + 60);
+
+    $wf = WorkflowReadinessService::getStatus($sandbox);
+    $r->assertSame('warning', $wf['stages'][1]['checks'][1]['status'] ?? '', 'WorkflowReadinessService debe marcar min_css como warning cuando cambia vendor/eber/framework/Resources/Css');
+
+    // 8. FrameCli::execute(['frame', 'test', '--path=...']) en proyecto sin pruebas retorna 0 sin correr tests del framework
+    $cli = new \FrameCli($sandbox);
+    ob_start();
+    $testExit = $cli->execute(['frame', 'test', '--path=' . $sandbox]);
+    $testOut = (string)ob_get_clean();
+    $r->assertSame(0, $testExit, 'frame test en proyecto derivado sin pruebas debe retornar 0');
+    $r->assert(str_contains($testOut, 'aún no tiene archivos de prueba'), 'frame test debe mostrar aviso informativo en proyecto sin tests');
+    $r->assert(!str_contains($testOut, 'tests/run_tests.php'), 'frame test en proyecto derivado no debe ejecutar la suite interna del framework');
+
+    // 9. FrameCli::loadProjectBootstrap() carga App/Config/config.php en proyecto derivado (vía schedule:run en subproceso aislado)
+    file_put_contents($sandbox . '/App/Config/config.php', "<?php\ndefine('PROJECT_CUSTOM_BOOT_MARKER', 'loaded_from_app_config');\nrequire_once " . var_export(ROOT_PATH . '/config.php', true) . ";\n");
+    file_put_contents($sandbox . '/App/Console/schedule.php', <<<'PHP'
+<?php
+if (!defined('PROJECT_CUSTOM_BOOT_MARKER') || PROJECT_CUSTOM_BOOT_MARKER !== 'loaded_from_app_config') {
+  throw new \RuntimeException('App/Config/config.php no fue cargado');
+}
+return static function (\Base\Console\Scheduler $scheduler): void {
+  $scheduler->call(static fn() => 'ok', 'boot-check')->everyMinute();
+};
+PHP
+    );
+    $proc = proc_open(
+      [PHP_BINARY, ROOT_PATH . '/Base/ScriptComposer/FrameCli.php', 'schedule:run', '--path=' . $sandbox],
+      [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+      $pipes,
+      $sandbox
+    );
+    $r->assert(is_resource($proc), 'Debe poder ejecutarse FrameCli schedule:run en subproceso');
+    if (is_resource($proc)) {
+      fclose($pipes[0]);
+      $schedOut = (string)stream_get_contents($pipes[1]);
+      $schedErr = (string)stream_get_contents($pipes[2]);
+      fclose($pipes[1]);
+      fclose($pipes[2]);
+      $schedCode = proc_close($proc);
+      $r->assertSame(0, $schedCode, 'schedule:run debe retornar 0 cargando App/Config/config.php: ' . $schedOut . $schedErr);
+      $r->assert(str_contains($schedOut, 'boot-check'), 'schedule:run debe ejecutar la tarea tras cargar App/Config/config.php');
+    }
+  } finally {
+    frameSuiteRmDir($sandbox);
+  }
 });
 
 exit($runner->finish() ? 0 : 1);

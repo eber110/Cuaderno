@@ -3794,6 +3794,66 @@ $runner->runTest('LogViewerService y acciones extendidas de deploy.php (Logs en 
       'DeployStudioService::runDeploy() debe completar el despliegue desde Studio: ' . ($deployStudioRes['message'] ?? '') . ' | ' . ($deployStudioRes['output'] ?? '')
     );
 
+    // 4. Lectura en vivo config_pull + backup pre-deploy + exclusión absoluta de backups/ en ZIP y extractor
+    \Base\Studio\Services\EnvConfigService::saveProfile('production', [
+      'APP_NAME'     => 'DemoPullApp',
+      'FORCE_DOMAIN' => 'www.demo-pull.test',
+      'SEED'         => $testSeed,
+      'DEPLOY_TOKEN' => $testToken,
+      'DB_PASSWORD'  => 'SecretPullPass!123',
+    ], $tmpProj);
+    $compPull = \Base\Studio\Services\ConfigCompilerService::compile($tmpProj);
+    $runner->assert(!empty($compPull['success']), 'ConfigCompilerService debe compilar Vault antes de probar config_pull');
+
+    // Enviar Vault inicial al servidor remoto ($tmpProj ya sirve como remoto vía php -S en el mismo root,
+    // pero probemos config_pull HTTP explícito y cambio a v2 con backup previo)
+    $pullRes1 = \Base\Studio\Services\RemoteBridgeService::sendAction('config_pull', [], $tmpProj, 5);
+    $runner->assert(
+      !empty($pullRes1['success'])
+        && ($pullRes1['source'] ?? '') === 'vault'
+        && ($pullRes1['values']['FORCE_DOMAIN'] ?? '') === 'www.demo-pull.test'
+        && ($pullRes1['values']['DB_PASSWORD'] ?? '') === 'SecretPullPass!123'
+        && !isset($pullRes1['key']),
+      'Acción remota config_pull debe devolver configuración activa del servidor sin exponer clave maestra: ' . json_encode($pullRes1)
+    );
+
+    // Cambiar perfil local a v2 y ejecutar DeployStudioService::runDeploy(true) -> crea backup pre-deploy y excluye backups/ del ZIP
+    \Base\Studio\Services\EnvConfigService::saveProfile('production', [
+      'APP_NAME'     => 'DemoPullAppV2',
+      'FORCE_DOMAIN' => 'www.demo-v2.test',
+      'SEED'         => $testSeed,
+      'DEPLOY_TOKEN' => $testToken,
+      'DB_PASSWORD'  => 'SecretPullPass!456',
+    ], $tmpProj);
+    $deployCfgRes = \Base\Studio\Services\DeployStudioService::runDeploy(true, false, $tmpProj);
+    $runner->assert(
+      !empty($deployCfgRes['success']) && !empty($deployCfgRes['backup']['created']),
+      'DeployStudioService::runDeploy(true) debe crear backup local previo antes de subir --config: ' . ($deployCfgRes['message'] ?? '')
+    );
+    $runner->assert(
+      in_array('FORCE_DOMAIN', (array)($deployCfgRes['backup']['backup']['changed_keys'] ?? []), true),
+      'Backup pre-deploy debe registrar FORCE_DOMAIN en changed_keys'
+    );
+
+    // Verificar que createUpdateZip excluye backups/
+    $checkZipPath = sys_get_temp_dir() . '/frame_chk_backups_' . uniqid() . '.zip';
+    $pkgCheck = new \DeployPackage($tmpProj);
+    $pkgCheck->createUpdateZip($checkZipPath, false, true, false, true);
+    $za = new \ZipArchive();
+    $hasBackupsInZip = false;
+    if ($za->open($checkZipPath) === true) {
+      for ($zi = 0; $zi < $za->numFiles; $zi++) {
+        $zName = (string)$za->getNameIndex($zi);
+        if (str_starts_with($zName, 'backups/')) {
+          $hasBackupsInZip = true;
+          break;
+        }
+      }
+      $za->close();
+    }
+    @unlink($checkZipPath);
+    $runner->assert(!$hasBackupsInZip, 'DeployPackage::createUpdateZip() nunca debe incluir backups/ en el paquete');
+
     // FrameworkGuard en DeployStudioService sobre repositorio eber/framework
     $fwSyncBlock = \Base\Studio\Services\DeployStudioService::syncReceiver(true, ROOT_PATH);
     $fwDeployBlock = \Base\Studio\Services\DeployStudioService::runDeploy(false, false, ROOT_PATH);
@@ -3840,6 +3900,11 @@ PHP);
     'GET /_frame/studio/deploy-status',
     'POST /_frame/studio/deploy-sync-receiver',
     'POST /_frame/studio/deploy-run',
+    'POST /_frame/studio/config-pull-remote',
+    'GET /_frame/studio/config-backups',
+    'POST /_frame/studio/config-backups/load',
+    'POST /_frame/studio/config-backups/rollback',
+    'POST /_frame/studio/config-backups/delete',
   ];
 
   foreach ($expectedRoutes as $exp) {
@@ -3854,6 +3919,8 @@ PHP);
     ROOT_PATH . '/Base/Studio/Views/partials/stage_logs.php',
     ROOT_PATH . '/Base/Studio/Views/partials/tab_sessions.php',
     ROOT_PATH . '/Base/Studio/Views/partials/stage_sessions.php',
+    ROOT_PATH . '/Base/Studio/Views/partials/tab_workflow.php',
+    ROOT_PATH . '/Base/Studio/Views/partials/stage_workflow.php',
   ];
   foreach ($partials as $p) {
     $runner->assert(is_file($p), 'Debe existir parcial ' . basename($p));
@@ -3863,20 +3930,188 @@ PHP);
   $tabLogs = (string)file_get_contents(ROOT_PATH . '/Base/Studio/Views/partials/tab_logs.php');
   $tabSess = (string)file_get_contents(ROOT_PATH . '/Base/Studio/Views/partials/tab_sessions.php');
   $tabCfg = (string)file_get_contents(ROOT_PATH . '/Base/Studio/Views/partials/tab_config.php');
+  $stageCfg = (string)file_get_contents(ROOT_PATH . '/Base/Studio/Views/partials/stage_config.php');
+  $stageWf = (string)file_get_contents(ROOT_PATH . '/Base/Studio/Views/partials/stage_workflow.php');
   $stageSess = (string)file_get_contents(ROOT_PATH . '/Base/Studio/Views/partials/stage_sessions.php');
 
   $runner->assert(
     str_contains($studioView, 'data-tab-id="logs"')
       && str_contains($studioView, 'data-tab-id="sessions"')
+      && str_contains($studioView, 'data-tab-id="workflow"')
+      && str_contains($studioView, 'btnTopWorkflowAlert')
+      && str_contains($studioView, 'setStudioEnvMode')
+      && str_contains($studioView, 'STUDIO_ENV_STORAGE_KEY')
       && str_contains($studioView, 'btnStageLogs')
       && str_contains($studioView, 'btnStageSessions')
       && str_contains($studioView, 'pauseLogsPolling')
+      && str_contains($studioView, 'modalConfirmExtras')
       && str_contains($stageSess, 'Borrar sesión')
       && str_contains($tabLogs, 'studioTriggerSyncReceiver') && str_contains($tabLogs, 'studioTriggerDeploy')
       && str_contains($tabSess, 'studioTriggerSyncReceiver') && str_contains($tabSess, 'studioTriggerDeploy')
-      && str_contains($tabCfg, 'studioTriggerSyncReceiver') && str_contains($tabCfg, 'studioTriggerDeploy'),
-    'themeStudio.php y parciales deben integrar Logs, Sesiones (Borrar sesión) y botones de Sync/Deploy'
+      && str_contains($tabCfg, 'studioTriggerSyncReceiver') && str_contains($tabCfg, 'studioTriggerDeploy')
+      && str_contains($stageCfg, 'pullRemoteProductionConfig') && str_contains($stageCfg, 'confirmRollbackBackup')
+      && str_contains($stageWf, 'setGlobalPipelineBusy') && str_contains($stageWf, 'wfDeployIncludeConfig')
+      && str_contains($stageWf, 'updateTopbarWorkflowAlert') && str_contains($stageWf, 'wfConsoleBody'),
+    'themeStudio.php y parciales deben integrar Logs, Sesiones, Pipeline/Consola, Sync/Deploy, config_pull, backups y bloqueo global de pipeline'
   );
+});
+
+// =========================================================================
+// SUITE: Frame Studio - Panel de Seguridad, Páginas de Error y SEO Global/Controlador
+// =========================================================================
+$runner->runTest('Frame Studio - SecurityPolicy, SeoModule Global/Controlador y Paneles UI', function () use ($runner, $runSecSubprocess) {
+  $tmpDir = rtrim(str_replace('\\', '/', sys_get_temp_dir()), '/') . '/frame_sec_seo_' . bin2hex(random_bytes(4));
+  @mkdir($tmpDir . '/App/Safety', 0755, true);
+  @mkdir($tmpDir . '/App/Config', 0755, true);
+
+  try {
+    // 1. SecurityPolicy: guardado, lectura, rutas bloqueadas, whitelist y error_pages
+    \Base\Module\Security\SecurityPolicy::resetCache();
+    $savedPol = \Base\Module\Security\SecurityPolicy::save([
+      'auto_block_enabled'   => true,
+      'intrusion_threshold'  => 3,
+      'anti_scraper_enabled' => true,
+      'anti_scraper_rpm'     => 45,
+      'blocked_routes'       => ['/secreto', '/beta*'],
+      'whitelist_ips'        => ['10.0.0.5', 'invalid-ip'],
+      'error_pages'          => [
+        '404' => [
+          'title'       => 'No encontrado custom',
+          'message'     => 'Recurso no disponible',
+          'button_text' => 'Inicio',
+          'button_url'  => '/',
+        ],
+      ],
+    ], $tmpDir);
+
+    $runner->assert($savedPol['intrusion_threshold'] === 3, 'SecurityPolicy debe persistir umbral personalizado');
+    $runner->assert($savedPol['whitelist_ips'] === ['10.0.0.5'], 'SecurityPolicy debe filtrar IPs inválidas de whitelist');
+    $runner->assert(\Base\Module\Security\SecurityPolicy::isRouteBlocked('/secreto', $tmpDir) === true, 'isRouteBlocked debe detectar coincidencia exacta');
+    $runner->assert(\Base\Module\Security\SecurityPolicy::isRouteBlocked('/beta/panel', $tmpDir) === true, 'isRouteBlocked debe detectar prefijo comodín');
+    $runner->assert(\Base\Module\Security\SecurityPolicy::isRouteBlocked('/_frame/studio', $tmpDir) === false, 'isRouteBlocked nunca debe bloquear /_frame/');
+    $runner->assert(\Base\Module\Security\SecurityPolicy::isIpWhitelisted('10.0.0.5', $tmpDir) === true, 'isIpWhitelisted debe detectar IP autorizada');
+    $err404 = \Base\Module\Security\SecurityPolicy::getErrorPage(404, $tmpDir);
+    $runner->assert(is_array($err404) && ($err404['title'] ?? '') === 'No encontrado custom', 'getErrorPage(404) debe retornar textos configurados');
+
+    // 2. SeoModule: configuración global en seo.json + override desde Control::seo()
+    \Base\Module\SeoModule::resetRequestState();
+    $savedSeo = \Base\Module\SeoModule::saveGlobalConfig([
+      'site_name'      => 'Mi Marca Global',
+      'site_url'       => 'https://mimarca.test',
+      'title_template' => '{title} | {site_name}',
+      'description'    => 'Descripción global del sitio',
+      'keywords'       => 'php, framework, seo',
+      'author'         => 'Equipo Global',
+      'robots'         => [
+        'user_agent'      => '*',
+        'allow'           => ['/'],
+        'disallow'        => ['/admin', '/privado'],
+        'include_sitemap' => true,
+      ],
+      'sitemap'        => [
+        'exclude_routes'     => ['/admin*'],
+        'default_changefreq' => 'weekly',
+        'default_priority'   => '0.8',
+      ],
+    ], $tmpDir);
+
+    $runner->assert(($savedSeo['site_name'] ?? '') === 'Mi Marca Global', 'SeoModule debe guardar site_name en seo.json');
+    $robotsTxt = \Base\Module\SeoModule::buildRobotsTxt(null, $tmpDir);
+    $runner->assert(str_contains($robotsTxt, 'Disallow: /privado') && str_contains($robotsTxt, 'Sitemap: https://mimarca.test/sitemap.xml'), 'buildRobotsTxt debe reflejar disallow y sitemap');
+
+    $xml = \Base\Module\SeoModule::buildSitemapXml(null, null, null, [
+      ['method' => 'GET', 'uri' => '/'],
+      ['method' => 'GET', 'uri' => '/blog'],
+      ['method' => 'GET', 'uri' => '/admin/users'],
+    ], $tmpDir);
+    $runner->assert(str_contains($xml, 'https://mimarca.test/blog') && !str_contains($xml, '/admin/users'), 'buildSitemapXml debe incluir rutas GET válidas y excluir /admin*');
+
+    // Subproceso aislado para probar cascada Control::seo() > seo.json global
+    $rootLit = var_export(ROOT_PATH, true);
+    $tmpLit = var_export($tmpDir, true);
+    $seoRes = $runSecSubprocess(<<<PHP
+\$_ENV = ['APP_ENV' => 'testing'];
+\$_SERVER = ['APP_ENV' => 'testing', 'HTTP_HOST' => 'mimarca.test', 'REQUEST_URI' => '/blog/articulo'];
+define('ROOT_PATH', {$rootLit});
+require_once ROOT_PATH . '/vendor/autoload.php';
+require_once ROOT_PATH . '/config.php';
+\\Base\\Module\\SeoModule::resetRequestState();
+\\Base\\Module\\SeoModule::loadGlobalConfig({$tmpLit}, true);
+\$ctrl = new class extends \\Base\\Control\\Control {};
+\$ctrl->seo(['title' => 'Artículo Dinámico', 'keywords' => 'dinamico, articulo']);
+ob_start();
+\$ctrl->confView();
+\$headHtml = (string)ob_get_clean();
+echo json_encode([
+  'head' => \$headHtml,
+  'title' => \\Base\\Module\\SeoModule::title(),
+  'author' => \\Base\\Module\\SeoModule::metaAuthor(),
+  'keywords' => \\Base\\Module\\SeoModule::metaKeywords(),
+  'canonical' => \\Base\\Module\\SeoModule::canonicalUrl('/blog/articulo'),
+]);
+PHP);
+    $seoOut = json_decode(trim($seoRes['output']), true);
+    $runner->assert(is_array($seoOut), 'Subproceso SEO debe retornar JSON válido: ' . $seoRes['output']);
+    $runner->assert(str_contains((string)$seoOut['title'], 'Artículo Dinámico | Mi Marca Global'), 'Control::seo() debe combinar título dinámico con plantilla global');
+    $runner->assert(str_contains((string)$seoOut['keywords'], 'dinamico, articulo'), 'Control::seo() debe sobrescribir keywords');
+    $runner->assert(str_contains((string)$seoOut['author'], 'Equipo Global'), 'Control::seo() debe heredar author global si no se sobrescribe');
+    $runner->assert(($seoOut['canonical'] ?? '') === 'https://mimarca.test/blog/articulo', 'canonicalUrl debe usar site_url global');
+    $runner->assert(str_contains((string)$seoOut['head'], 'Descripción global del sitio'), 'confView() debe heredar descripción global cuando el controlador no la sobrescribe');
+
+    // 3. Rutas en StudioKernel y vistas/acciones remotas
+    $routesRes = $runSecSubprocess(<<<PHP
+\$_ENV = ['APP_ENV' => 'development'];
+\$_SERVER['APP_ENV'] = 'development';
+define('ROOT_PATH', {$rootLit});
+require_once ROOT_PATH . '/vendor/autoload.php';
+require_once ROOT_PATH . '/config.php';
+\\Base\\Studio\\StudioKernel::registerRoutes();
+\$reg = [];
+foreach (\\Core\\Route::getRoutes() as \$r) {
+  \$reg[] = (\$r['method'] ?? '') . ' ' . (\$r['uri'] ?? '');
+}
+echo json_encode(\$reg);
+PHP);
+    $regRoutes = json_decode(trim($routesRes['output']), true);
+    $runner->assert(is_array($regRoutes), 'Subproceso StudioKernel debe listar rutas');
+    foreach ([
+      'GET /_frame/studio/security-state',
+      'POST /_frame/studio/security-block-ip',
+      'POST /_frame/studio/security-unblock-ip',
+      'POST /_frame/studio/security-clear-intrusions',
+      'POST /_frame/studio/security-scan-routes',
+      'POST /_frame/studio/security-save-policy',
+      'GET /_frame/studio/seo-state',
+      'POST /_frame/studio/seo-save',
+      'POST /_frame/studio/seo-preview',
+    ] as $expRoute) {
+      $runner->assert(in_array($expRoute, $regRoutes, true), "StudioKernel debe registrar {$expRoute}");
+    }
+
+    foreach (['tab_security.php', 'stage_security.php', 'tab_seo.php', 'stage_seo.php'] as $pf) {
+      $runner->assert(is_file(ROOT_PATH . '/Base/Studio/Views/partials/' . $pf), "Debe existir parcial {$pf}");
+    }
+
+    $studioView = (string)file_get_contents(ROOT_PATH . '/Base/Studio/Views/themeStudio.php');
+    $deployPkg = (string)file_get_contents(ROOT_PATH . '/Base/ScriptComposer/DeployPackage.php');
+    $runner->assert(
+      str_contains($studioView, 'data-tab-id="security"')
+        && str_contains($studioView, 'data-tab-id="seo"')
+        && str_contains($studioView, 'setSecurityTarget')
+        && str_contains($studioView, 'setSeoTarget')
+        && str_contains($deployPkg, "case 'security_state':")
+        && str_contains($deployPkg, "case 'security_save_policy':")
+        && str_contains($deployPkg, "case 'seo_state':")
+        && str_contains($deployPkg, "case 'seo_save':"),
+      'themeStudio.php y DeployPackage.php deben integrar los paneles y acciones remotas de Seguridad y SEO'
+    );
+  } finally {
+    \Base\Module\Security\SecurityPolicy::resetCache();
+    \Base\Module\SeoModule::resetRequestState();
+    if (is_dir($tmpDir)) {
+      frameTestRmDir($tmpDir);
+    }
+  }
 });
 
 // Limpiar /App y carpetas de proyecto en el repositorio del framework

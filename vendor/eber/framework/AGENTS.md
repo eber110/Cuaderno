@@ -97,10 +97,12 @@ Suite visual de desarrollo montada bajo `/_frame/studio` (y `/_frame/theme-studi
 |---|---|---|
 | `ThemeStudioController` | `/_frame/studio`, `/_frame/theme-studio/*` | Diseño visual de `theme.json` → `_configTheme.css`, fuentes (`FontCatalogService`), iconos SVG, gráficos (`GraphicsModule`) e inputs/formularios (`FormUiModule` + JIT) |
 | `JsModulesController` | `/_frame/studio/js-catalog`, `js-detect`, `js-save` | Catálogo de módulos JS y librerías, autodetección en vistas y persistencia de `jsConfig.json` (`JsRegistryService`) |
-| `ConfigController` | `/_frame/studio/config-state`, `config-save`, `config-test-db`, `config-compile` | Gestión visual de `.env` (local/production), generación de llaves, prueba PDO y compilación del Vault (`ConfigSchema`, `EnvConfigService`, `ConfigCompilerService`) |
+| `ConfigController` | `/_frame/studio/config-state`, `config-save`, `config-test-db`, `config-compile`, `config-backups*` | Gestión visual de `.env` (local/production), generación de llaves, prueba PDO, compilación del Vault (`ConfigSchema`, `EnvConfigService`, `ConfigCompilerService`) y backups 30 días con rollback (`ConfigBackupService`) |
+| `SecurityController` | `/_frame/studio/security-state`, `security-block-ip`, `security-save-policy`, `security-scan-routes` | Bloqueo de IPs/rutas, registro de intrusiones, anti-scraping y páginas de error personalizadas (`SecurityPolicy`, `SecurityStudioService`) |
+| `SeoController` | `/_frame/studio/seo-state`, `seo-save`, `seo-preview` | Configuración SEO global (`App/Config/seo.json`), `/robots.txt` y `/sitemap.xml` automáticos y auditoría de controladores (`SeoModule`, `SeoStudioService`) |
 | `LogsController` | `/_frame/studio/logs-list`, `logs-tail`, `logs-clear`, `logs-extra-paths` | Visor incremental de logs en `/Logs` y rutas extra de servidor (`LogViewerService`) |
 | `SessionsController` | `/_frame/studio/sessions-search`, `sessions-user`, `sessions-revoke`, `sessions-delete` | Consulta de usuarios/sesiones y revocación o eliminación de tokens (`SessionConsultantService`) |
-| `DeployController` | `/_frame/studio/deploy-status`, `deploy-sync-receiver`, `deploy-run` | Estado de receptor remoto, sincronización de `deploy.php` y disparo de `frame deploy` (`DeployStudioService`, `RemoteBridgeService`) |
+| `DeployController` | `/_frame/studio/deploy-status`, `deploy-sync-receiver`, `deploy-run`, `api/workflow/status`, `api/actions/*` | Workflow guiado (`WorkflowReadinessService`), acciones 1-click, estado de receptor remoto, sincronización de `deploy.php` y disparo de `frame deploy` (`DeployStudioService`, `RemoteBridgeService`) |
 
 ---
 
@@ -159,6 +161,13 @@ frame new [nombre] [directorio]      # Crea un nuevo proyecto derivado (composer
 frame init                           # Inicializa o repara la estructura /App (composer init-app)
 frame link                           # Vincula o actualiza la ruta del framework en composer.json (composer link)
 
+# Desarrollo y Pruebas
+frame serve [--port=8000]            # Inicia el servidor local de desarrollo PHP (composer serve)
+frame watch [--interval=1]           # Observa cambios en vistas/assets y recompila con MinJsCss (composer watch)
+frame routes:list [--json]           # Lista las rutas registradas en App/Route/ (composer routes:list)
+frame cache:clear                    # Limpia Cache/Views/*, routes.php, assets-manifest.php y OPcache (composer cache:clear)
+frame test [--filter=patron]         # Ejecuta suites de pruebas Unit/Feature y run_tests.php (composer test)
+
 # Despliegue y Empaquetado
 frame package                                     # Genera ZIP inicial ligero con Vault AEAD (composer package)
 frame deploy [--all] [--config] [--rotate-key]    # Despliega código (y opcionalmente Vault) vía HTTP (composer deploy)
@@ -185,9 +194,15 @@ frame image:convert                  # Conversor interactivo de imágenes (compo
 frame font:install                   # Instalador interactivo de fuentes woff2/ttf/otf (composer install-font)
 frame font:reset                     # Gestor/reset de fuentes instaladas (composer reset-font)
 
-# Base de Datos
+# Base de Datos, Colas y Tareas
 frame db:mysql                       # Inicializa tablas BD MySQL (composer create-table-mysql)
 frame db:pgsql                       # Inicializa tablas BD PostgreSQL (composer create-table-pgsql)
+frame migrate                        # Ejecuta migraciones pendientes en App/Database/Migrations/ (composer migrate)
+frame migrate:rollback [--steps=1]   # Revierte el último lote de migraciones (composer migrate:rollback)
+frame migrate:status                 # Muestra estado de migraciones ejecutadas y pendientes (composer migrate:status)
+frame db:seed [SeederClass]          # Ejecuta seeders en App/Database/Seeders/ (composer db:seed)
+frame queue:work [--queue=default]   # Procesa trabajos pendientes en _jobs (composer queue:work)
+frame schedule:run                   # Ejecuta tareas vencidas en App/Console/schedule.php (composer schedule:run)
 
 # Seguridad y Servicios
 frame routes:scan                    # Escanea y cachea mapa de seguridad de rutas (composer scan-routes)
@@ -196,10 +211,12 @@ frame geoip:update                   # Descarga GeoLite2 actualizado (composer u
 frame key:rotate [--seed] [--token] [--master-key]  # Rota SEED, DEPLOY_TOKEN y/o clave maestra del Vault (composer key:rotate)
 
 # Generadores de código (make):
-frame make:controller <Nombre>       # Crea controlador en App/Controllers/ (composer make:controller)
+frame make:controller <Nombre> [--resource|--api] # Crea controlador en App/Controllers/ (composer make:controller)
 frame make:model <Nombre>            # Crea modelo en App/Models/ (soporta subcarpetas, ej. Admin/User) (composer make:model)
 frame make:component <Carpeta/Nombre> # Crea componente en App/Components/<Carpeta>/<Nombre>Component.php (composer make:component)
 frame make:middleware <Nombre>       # Crea middleware en App/Middleware/ implementando MiddlewareInterface (composer make:middleware)
+frame make:migration <nombre>        # Crea migración en App/Database/Migrations/ (composer make:migration)
+frame make:seeder <Nombre>           # Crea seeder en App/Database/Seeders/ (composer make:seeder)
 
 # Internacionalización (i18n):
 frame lang:make <locale> [--auto]    # Crea idioma nuevo desde el base; --auto traduce con Gemini (composer lang:make)

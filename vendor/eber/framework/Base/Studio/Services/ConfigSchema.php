@@ -145,10 +145,15 @@ class ConfigSchema
       ['key' => 'APP_LOCALES', 'section' => 'i18n', 'label' => 'Idiomas Disponibles', 'help' => 'Códigos separados por coma (ej: es,en).', 'type' => 'string', 'default' => 'es,en', 'storage' => 'compiled', 'target' => 'env'],
 
       // --- Correo SMTP ---
+      ['key' => 'MAIL_DRIVER', 'section' => 'smtp', 'label' => 'Driver de Correo', 'help' => 'smtp: envío real PHPMailer, log: guarda en Logs/mail/, array: memoria para tests.', 'type' => 'enum', 'options' => ['smtp', 'log', 'array'], 'default' => 'smtp', 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'SMTP_HOST', 'section' => 'smtp', 'label' => 'Servidor SMTP', 'help' => 'Host SMTP de correo saliente.', 'type' => 'string', 'default' => '', 'storage' => 'vault', 'target' => 'env'],
       ['key' => 'SMTP_PORT', 'section' => 'smtp', 'label' => 'Puerto SMTP', 'help' => 'Común: 587 (STARTTLS) o 465 (SMTPS).', 'type' => 'string', 'default' => '587', 'storage' => 'vault', 'target' => 'env'],
+      ['key' => 'SMTP_ENCRYPTION', 'section' => 'smtp', 'label' => 'Cifrado SMTP', 'help' => 'auto: ssl en 465 / tls en 587; valores explícitos: tls, ssl, none.', 'type' => 'enum', 'options' => ['auto', 'tls', 'ssl', 'none'], 'default' => 'auto', 'storage' => 'compiled', 'target' => 'env'],
+      ['key' => 'SMTP_TIMEOUT', 'section' => 'smtp', 'label' => 'Timeout SMTP (s)', 'help' => 'Tiempo máximo de espera en segundos (mínimo 5).', 'type' => 'int', 'min' => 5, 'max' => 120, 'default' => 15, 'storage' => 'compiled', 'target' => 'env'],
       ['key' => 'SMTP_USER', 'section' => 'smtp', 'label' => 'Usuario SMTP', 'help' => 'Cuenta o usuario remitente SMTP.', 'type' => 'secret', 'default' => '', 'storage' => 'vault', 'target' => 'env'],
       ['key' => 'SMTP_PASS', 'section' => 'smtp', 'label' => 'Contraseña SMTP', 'help' => 'Contraseña o App Password SMTP.', 'type' => 'secret', 'default' => '', 'storage' => 'vault', 'target' => 'env'],
+      ['key' => 'SMTP_FROM', 'section' => 'smtp', 'label' => 'Correo Remitente (From)', 'help' => 'Si se deja vacío usa SMTP_USER.', 'type' => 'string', 'default' => '', 'storage' => 'compiled', 'target' => 'env'],
+      ['key' => 'SMTP_FROM_NAME', 'section' => 'smtp', 'label' => 'Nombre Remitente (From)', 'help' => 'Si se deja vacío usa APP_NAME.', 'type' => 'string', 'default' => '', 'storage' => 'compiled', 'target' => 'env'],
 
       // --- Imágenes y Compresión ---
       ['key' => 'DIR_UPLOAD_MEDIA', 'section' => 'images', 'label' => 'Carpeta de Medios (Subida y Vista)', 'help' => 'Carpeta única compartida por DIR_UPLOAD_MEDIA (subida) y DIR_SHOW_MEDIA (mostrar en vistas). Vacío usa /Uploads/.', 'type' => 'string', 'default' => '', 'storage' => 'compiled', 'target' => 'env'],
@@ -254,6 +259,9 @@ class ConfigSchema
       } elseif ($type === 'enum') {
         $str = strtolower(trim((string)$val));
         $options = $spec['options'] ?? [];
+        if ($str === '' && in_array('auto', $options, true)) {
+          $str = 'auto';
+        }
         if (!in_array($str, $options, true)) {
           $errors[$upper] = 'Valor no permitido. Opciones: ' . implode(', ', $options);
         } else {

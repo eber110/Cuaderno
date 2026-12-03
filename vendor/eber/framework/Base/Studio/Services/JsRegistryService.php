@@ -16,6 +16,8 @@ class JsRegistryService
     'querie.js',
     'lang.js',
     'uiFormUtils.js',
+    'http.js',
+    'confirmDialog.js',
   ];
 
   private const FILE_TO_MODULE_ALIASES = [
@@ -78,6 +80,12 @@ class JsRegistryService
     'contact' => ['contact-form', 'contactForm'],
     'savePost' => ['save-post', 'savePost'],
     'adjustSizeHeight' => ['adjustSizeHeight', 'adjust-height'],
+    'http' => ['httpRequest', 'httpClient'],
+    'confirmDialog' => ['confirmDialog', 'fme-confirm'],
+    'dataTable' => ['fme-datatable', 'data-datatable', 'dataTable'],
+    'combobox' => ['fme-combobox', 'data-combobox', 'combobox'],
+    'drawer' => ['fme-drawer', 'data-drawer', 'data-drawer-open', 'drawer'],
+    'commandPalette' => ['fme-command-palette', 'data-command-palette', 'data-command-open', 'commandPalette'],
   ];
 
   private const LIBRARY_HINTS = [

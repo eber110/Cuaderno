@@ -66,6 +66,8 @@
         "migrate:rollback": "php Base/ScriptComposer/FrameCli.php migrate:rollback",
         "migrate:status": "php Base/ScriptComposer/FrameCli.php migrate:status",
         "db:seed": "php Base/ScriptComposer/FrameCli.php db:seed",
+        "queue:work": "php Base/ScriptComposer/FrameCli.php queue:work",
+        "schedule:run": "php Base/ScriptComposer/FrameCli.php schedule:run",
         "make:controller": "php Base/ScriptComposer/MakeCli.php controller",
         "make:model": "php Base/ScriptComposer/MakeCli.php model",
         "make:component": "php Base/ScriptComposer/MakeCli.php component",

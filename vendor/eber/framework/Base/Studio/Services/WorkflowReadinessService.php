@@ -165,13 +165,15 @@ class WorkflowReadinessService
       $themeJsonMtime,
       $themeCssMtime,
       self::latestFileMtime($root . "/App/Public/Css", ["css"]),
-      self::latestFileMtime($root . "/Resources/Css", ["css"])
+      self::latestFileMtime($root . "/Resources/Css", ["css"]),
+      self::latestFileMtime($root . "/vendor/eber/framework/Resources/Css", ["css"])
     );
     $jsConfigPath = $root . "/jsConfig.json";
     $latestJsSrcMtime = max(
       is_file($jsConfigPath) ? (int)@filemtime($jsConfigPath) : 0,
       self::latestFileMtime($root . "/App/Public/Js", ["js"]),
-      self::latestFileMtime($root . "/Resources/Js", ["js"])
+      self::latestFileMtime($root . "/Resources/Js", ["js"]),
+      self::latestFileMtime($root . "/vendor/eber/framework/Resources/Js", ["js"])
     );
 
     // Etapa 3: Vault (compiledPath ya resuelto arriba)

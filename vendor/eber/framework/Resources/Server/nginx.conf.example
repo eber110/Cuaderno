@@ -29,7 +29,7 @@ server {
     }
 
     # Bloquear acceso directo HTTP a código fuente, almacenamiento interno y configuración
-    location ~* ^/(Cache|Logs|Database|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews))(/|$) {
+    location ~* ^/(Cache|Logs|Database|dist|backups|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews|DatabaseComponent|Components|Database|Console|Requests))(/|$) {
         deny all;
         return 403;
     }

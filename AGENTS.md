@@ -32,6 +32,9 @@ tu-proyecto/
 ├── App/                       # ⬅ TODO TU CÓDIGO VIVE AQUÍ
 │   ├── Controllers/           # Lógica de negocio (HomeControllers.php, …)
 │   ├── Models/                # Procesamiento y suministro de datos (UserModels.php, …)
+│   ├── Requests/              # FormRequests declarativos (Base\Http\FormRequest)
+│   ├── Database/              # Migrations/ y Seeders/ (Migrator / Seeder)
+│   ├── Console/               # schedule.php (tareas programadas del Scheduler)
 │   ├── Views/                 # Vista = carpeta por módulo + orquestador + subcarpetas de partes
 │   │   └── Home/
 │   │       ├── home.php       # Orquestador/base de la vista (estructura container y _part)
@@ -49,16 +52,18 @@ tu-proyecto/
 │   ├── Lang/                  # Diccionarios de traducción por idioma (es/, en/…)
 │   ├── errorViews/            # Vistas de error (HandlerError.php)
 │   ├── Providers/             # Service Providers del proyecto
-│   ├── Config/                # config.php, CookieConfiguration, TokenConfiguration…
+│   ├── Config/                # config.php, seo.json, CookieConfiguration, TokenConfiguration…
+│   ├── Safety/                # security_policy.json, routes_security.json, blocked_ips.json…
 │   ├── Public/                # Css/, Js/ (proyecto), Min/ (generado), Img/, Uploads/
 │   └── Rsc/                   # Fonts/, Helper/, Ico/, Library/ (recursos del proyecto y framework)
 │
 ├── Bootstrap/App.php          # Ciclo de vida de providers (no tocar)
 ├── Database/                  # Bases de datos locales (analytics.sqlite, GeoLite2-City.mmdb, gitignored)
-├── backups/                   # Respaldos remotos descargados con frame remote:db-pull (gitignored)
+├── backups/                   # Respaldos remotos (db-pull) y backups locales de configuración (gitignored)
 ├── Cache/                     # Caché (gitignored)
 ├── Logs/                      # Logs de ejecución (gitignored)
 ├── Uploads/                   # Subidas (gitignored)
+├── tests/                     # Pruebas Unit/ y Feature/ (bootstrap.php + Base\Testing\TestCase)
 └── vendor/eber/framework/     # ⚠ EL FRAMEWORK: Core/, Base/, Resources/ — NO EDITAR
 ```
 
@@ -374,7 +379,7 @@ Route::middleware([AuthMiddleware::class])->group(function () {
 
 ### Frame Studio (`/_frame/studio`)
 
-Panel visual de desarrollo integrado en el framework (accesible solo en entorno local/dev desde `127.0.0.1` / `::1` vía `/_frame/studio` o `frame theme:studio`; deshabilitado y excluido automáticamente en producción). Incluye módulos visuales para: **Theme & UI Studio** (colores, fuentes, iconos, gráficos e inputs), **JS Modules** (catálogo, autodetección en vistas y `jsConfig.json`), **Config & Vault** (`.env` local/producción, llaves, test PDO y compilación), **Logs** en vivo, **Sesiones/Tokens** y **Deploy**.
+Panel visual de desarrollo integrado en el framework (accesible solo en entorno local/dev desde `127.0.0.1` / `::1` vía `/_frame/studio` o `frame theme:studio`; deshabilitado y excluido automáticamente en producción). Incluye módulos visuales para: **Workflow Guiado** (verificación de prerrequisitos y acciones 1-click), **Theme & UI Studio** (colores, fuentes, iconos, gráficos e inputs), **JS Modules** (catálogo, autodetección en vistas y `jsConfig.json`), **Config & Vault** (`.env` local/producción, llaves, test PDO, compilación AEAD y backups locales de configuración por 30 días con rollback), **Seguridad** (`SecurityPolicy`, bloqueo de IPs/rutas, anti-scraping y páginas de error HTTP personalizadas), **SEO** (`App/Config/seo.json`, herencia en controladores con `$this->seo()`, `/robots.txt` y `/sitemap.xml` automáticos), **Logs** en vivo, **Sesiones/Tokens** y **Deploy**.
 
 ---
 
@@ -383,7 +388,11 @@ Panel visual de desarrollo integrado en el framework (accesible solo en entorno 
 Los comandos se pueden ejecutar directamente desde cualquier terminal de PowerShell o CMD usando `frame <comando>`, o a través de scripts de Composer:
 
 ```bash
-# Optimización y Assets
+# Desarrollo, Rutas y Optimización
+frame serve [--port=8000]            # Inicia el servidor local de desarrollo PHP (composer serve)
+frame watch [--interval=1]           # Observa cambios en vistas/assets y recompila con MinJsCss (composer watch)
+frame routes:list [--json]           # Lista las rutas registradas en App/Route/ (composer routes:list)
+frame cache:clear                    # Limpia Cache/Views/*, routes.php, assets-manifest.php y OPcache (composer cache:clear)
 frame theme:build [--force]          # Compila theme.json a _configTheme.css (composer theme:build)
 frame theme:studio [--port=8000]     # Muestra URL de acceso a Frame Studio /_frame/studio (composer theme:studio)
 frame min                            # JIT + minificación CSS/JS → App/Public/Min + jit-compiled.css (composer min-script)
@@ -428,10 +437,12 @@ frame geoip:update                   # Descargar GeoLite2 actualizado (composer 
 frame key:rotate [--seed] [--token] [--master-key]  # Rotar claves SEED, DEPLOY_TOKEN y/o clave maestra del Vault (composer key:rotate)
 
 # Generadores CLI rápidos (make):
-frame make:controller <Nombre>       # Crea controlador en App/Controllers/ (composer make:controller)
+frame make:controller <Nombre> [--resource|--api] # Crea controlador en App/Controllers/ (composer make:controller)
 frame make:model <Nombre>            # Crea modelo en App/Models/ (soporta subcarpetas, ej. Admin/User) (composer make:model)
 frame make:component <Carpeta/Nombre> # Crea componente en App/Components/<Carpeta>/<Nombre>Component.php (composer make:component)
 frame make:middleware <Nombre>       # Crea middleware en App/Middleware/ implementando MiddlewareInterface (composer make:middleware)
+frame make:migration <nombre>        # Crea migración en App/Database/Migrations/ (composer make:migration)
+frame make:seeder <Nombre>           # Crea seeder en App/Database/Seeders/ (composer make:seeder)
 
 # Internacionalización (i18n):
 frame lang:make <locale> [--auto]    # Crea idioma nuevo desde el base; --auto traduce con Gemini (composer lang:make)

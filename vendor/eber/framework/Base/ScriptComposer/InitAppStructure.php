@@ -28,12 +28,17 @@ class InitAppStructure
     'App',
     'App/Components',
     'App/Config',
+    'App/Console',
     'App/Controllers',
+    'App/Database',
+    'App/Database/Migrations',
+    'App/Database/Seeders',
     'App/DatabaseComponent',
     'App/Middleware',
     'App/Middleware/MiddlewareInterface',
     'App/Models',
     'App/Providers',
+    'App/Requests',
     'App/Public',
     'App/Public/Css',
     'App/Public/Img',
@@ -79,6 +84,9 @@ class InitAppStructure
     'Logs/UserLog',
     'Logs/VisitLog',
     'Uploads',
+    'tests',
+    'tests/Unit',
+    'tests/Feature',
   ];
 
   private bool $isFrameworkRepo = false;
@@ -201,6 +209,7 @@ class InitAppStructure
     $this->createGitignore();
     $this->copyAgentsFile();
     $this->createDeployReceiver();
+    $this->createTestBootstrap();
 
     echo "\n📊 Resumen:\n";
     echo "   Directorios creados: {$created}\n";
@@ -782,8 +791,10 @@ class InitAppStructure
           $changes[] = "agregado 'lang.js' a priority";
         }
 
-        // Asegurar que uiFormUtils.js esté en priority después de lang.js
-        if (!in_array('uiFormUtils.js', $priority, true)) {
+        $excludeList = isset($decoded['exclude']) && is_array($decoded['exclude']) ? $decoded['exclude'] : [];
+
+        // Asegurar que uiFormUtils.js, http.js y confirmDialog.js estén en priority si no fueron excluidos
+        if (!in_array('uiFormUtils.js', $priority, true) && !in_array('uiFormUtils.js', $excludeList, true)) {
           $langIdx = array_search('lang.js', $priority, true);
           if ($langIdx !== false) {
             array_splice($priority, $langIdx + 1, 0, ['uiFormUtils.js']);
@@ -794,8 +805,15 @@ class InitAppStructure
           $changes[] = "agregado 'uiFormUtils.js' a priority";
         }
 
+        foreach (['http.js', 'confirmDialog.js'] as $coreJsFile) {
+          if (!in_array($coreJsFile, $priority, true) && !in_array($coreJsFile, $excludeList, true)) {
+            $priority[] = $coreJsFile;
+            $updated = true;
+            $changes[] = "agregado '{$coreJsFile}' a priority";
+          }
+        }
+
         // Registrar nuevos componentes de formulario en defer si formComponents está activo y no fueron excluidos
-        $excludeList = isset($decoded['exclude']) && is_array($decoded['exclude']) ? $decoded['exclude'] : [];
         if (isset($decoded['functions']['defer']) && is_array($decoded['functions']['defer']) && array_key_exists('formComponents', $decoded['functions']['defer'])) {
           $newFormComponents = [
             'datePicker',
@@ -842,7 +860,7 @@ class InitAppStructure
     }
 
     $content = json_encode([
-      'priority' => ['aaSvgStore.js', 'querie.js', 'lang.js', 'uiFormUtils.js'],
+      'priority' => ['aaSvgStore.js', 'querie.js', 'lang.js', 'uiFormUtils.js', 'http.js', 'confirmDialog.js'],
       'exclude' => [],
       'functions' => [
         'defer' => new \stdClass(),
@@ -884,18 +902,32 @@ class InitAppStructure
 
     $standardScripts = [
       'init-app'           => '@php vendor/eber/framework/Base/ScriptComposer/InitAppStructure.php',
+      'frame'              => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php',
+      'serve'              => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php serve',
+      'watch'              => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php watch',
+      'routes:list'        => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php routes:list',
+      'cache:clear'        => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php cache:clear',
+      'test'               => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php test',
       'package'            => '@php vendor/eber/framework/Base/ScriptComposer/DeployPackage.php package',
       'deploy'             => '@php vendor/eber/framework/Base/ScriptComposer/DeployPackage.php deploy',
+      'config:build'       => '@php vendor/eber/framework/Base/ScriptComposer/BuildConfig.php',
       'link'               => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php link',
       'theme:build'        => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php theme:build',
       'theme:studio'       => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php theme:studio',
       'min-script'         => '@php vendor/eber/framework/Base/ScriptComposer/MinJsCss.php',
       'create-table-mysql' => '@php vendor/eber/framework/Base/ScriptComposer/ConfigInitBdMySql.php',
       'create-table-pgsql' => '@php vendor/eber/framework/Base/ScriptComposer/ConfigInitBdPostgreSql.php',
+      'migrate'            => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate',
+      'migrate:rollback'   => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate:rollback',
+      'migrate:status'     => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate:status',
+      'db:seed'            => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php db:seed',
+      'queue:work'         => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php queue:work',
+      'schedule:run'       => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php schedule:run',
       'install-font'       => '@php vendor/eber/framework/Base/ScriptComposer/InstallFont.php',
       'reset-font'         => '@php vendor/eber/framework/Base/ScriptComposer/ResetFont.php',
       'update-geoip'       => '@php vendor/eber/framework/Base/ScriptComposer/UpdateGeoIp.php',
       'scan-routes'        => '@php vendor/eber/framework/Base/ScriptComposer/ScanRoutes.php',
+      'security:audit'     => '@php vendor/eber/framework/Base/ScriptComposer/SecurityAudit.php',
       'convert-image'      => '@php vendor/eber/framework/Base/ScriptComposer/ConvertImage.php',
       'key:rotate'         => '@php vendor/eber/framework/Base/ScriptComposer/RotateKeys.php',
       'remote:health'      => '@php vendor/eber/framework/Base/ScriptComposer/RemoteCli.php health',
@@ -911,6 +943,8 @@ class InitAppStructure
       'make:model'         => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php model',
       'make:component'     => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php component',
       'make:middleware'    => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php middleware',
+      'make:migration'     => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php migration',
+      'make:seeder'        => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php seeder',
       'lang:make'          => '@php vendor/eber/framework/Base/ScriptComposer/LangCli.php make',
       'lang:check'         => '@php vendor/eber/framework/Base/ScriptComposer/LangCli.php check',
       'lang:scan'          => '@php vendor/eber/framework/Base/ScriptComposer/LangCli.php scan',
@@ -1031,9 +1065,9 @@ HTACCESS;
         }
       }
 
-      // 4. Asegurar bloqueo HTTP directo sobre App/*, Core/, Base/, Resources/ y Bootstrap/
-      if (!str_contains($updated, 'App/(Config|Controllers')) {
-        $internalRule = 'RewriteRule ^(Cache|Logs|Database|\.git|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews))(/|$) - [F,L,NC]';
+      // 4. Asegurar bloqueo HTTP directo sobre App/*, Core/, Base/, Resources/, Bootstrap/, dist/ y backups/
+      if (!str_contains($updated, 'App/(Config|Controllers') || !str_contains($updated, 'Database|Console|Requests') || !str_contains($updated, '|backups|')) {
+        $internalRule = 'RewriteRule ^(Cache|Logs|Database|dist|backups|\.git|vendor|Bootstrap|Base|Core|Resources|App/(Config|Controllers|Models|Views|Middleware|Providers|Segment|Lang|Route|Safety|errorViews|DatabaseComponent|Components|Database|Console|Requests))(/|$) - [F,L,NC]';
         if (preg_match('/^RewriteRule\s+\^\(Cache\|[^\r\n]+$/m', $updated)) {
           $updated = (string)preg_replace('/^RewriteRule\s+\^\(Cache\|[^\r\n]+$/m', $internalRule, $updated, 1);
           $changed = true;
@@ -1449,6 +1483,137 @@ GITIGNORE;
       if (file_put_contents($deployFile, $template)) {
         echo "✅ Creado: deploy.php (receptor de despliegue con token configurado)\n";
       }
+    }
+  }
+
+  /**
+   * Crea tests/bootstrap.php en proyectos derivados si aún no existe,
+   * permitiendo ejecutar suites Unit/Feature con 'frame test' y Base\Testing\TestCase.
+   */
+  private function createTestBootstrap(): void
+  {
+    if ($this->isFrameworkRepo) {
+      return;
+    }
+
+    $bootstrapFile = $this->basePath . '/tests/bootstrap.php';
+    if (file_exists($bootstrapFile)) {
+      echo "⏭️  Saltado: tests/bootstrap.php (ya existe)\n";
+      return;
+    }
+
+    if (!is_dir(dirname($bootstrapFile))) {
+      @mkdir(dirname($bootstrapFile), 0755, true);
+    }
+
+    $content = <<<'PHP'
+<?php
+
+/**
+ * Bootstrap de pruebas para proyecto derivado (Unit / Feature).
+ * Compatible con 'frame test' y Base\Testing\TestCase.
+ */
+
+if (!defined('ROOT_PATH')) {
+  define('ROOT_PATH', str_replace('\\', '/', dirname(__DIR__)));
+}
+
+$_ENV['APP_ENV'] = 'testing';
+$_SERVER['APP_ENV'] = 'testing';
+putenv('APP_ENV=testing');
+
+if (!defined('ENVIRONMENT')) {
+  define('ENVIRONMENT', 'testing');
+}
+if (!defined('APP_ENV')) {
+  define('APP_ENV', 'testing');
+}
+
+require_once ROOT_PATH . '/vendor/autoload.php';
+
+if (is_file(ROOT_PATH . '/App/Config/config.php')) {
+  require_once ROOT_PATH . '/App/Config/config.php';
+} elseif (is_file(ROOT_PATH . '/vendor/eber/framework/config.php')) {
+  require_once ROOT_PATH . '/vendor/eber/framework/config.php';
+}
+
+if (!class_exists('ModularSuiteRunner', false)) {
+  /**
+   * Ejecutor ligero de casos de prueba modulares compatible con FrameCli::handleTest().
+   */
+  class ModularSuiteRunner
+  {
+    private string $suiteName;
+    private int $passed = 0;
+    private int $failed = 0;
+    private int $skipped = 0;
+    private string $filter = '';
+
+    public function __construct(string $suiteName)
+    {
+      $this->suiteName = $suiteName;
+      $envFilter = getenv('FRAME_TEST_FILTER');
+      if (is_string($envFilter) && trim($envFilter) !== '') {
+        $this->filter = trim($envFilter);
+      } else {
+        global $argv;
+        foreach (($argv ?? []) as $arg) {
+          if (str_starts_with((string)$arg, '--filter=')) {
+            $this->filter = trim(substr((string)$arg, 9));
+            break;
+          }
+        }
+      }
+    }
+
+    public function test(string $name, callable $callback): void
+    {
+      if ($this->filter !== '' && stripos($this->suiteName . ' ' . $name, $this->filter) === false) {
+        $this->skipped++;
+        return;
+      }
+
+      echo "  🧪 {$name}... ";
+      try {
+        $callback($this);
+        echo "\033[32m[OK]\033[0m\n";
+        $this->passed++;
+      } catch (\Throwable $e) {
+        echo "\033[31m[FALLÓ]\033[0m\n";
+        echo "     ⚠️  " . $e->getMessage() . " ({$e->getFile()}:{$e->getLine()})\n";
+        $this->failed++;
+      }
+    }
+
+    public function assert(bool $condition, string $message = 'La aserción falló'): void
+    {
+      if (!$condition) {
+        throw new \RuntimeException($message);
+      }
+    }
+
+    public function assertSame(mixed $expected, mixed $actual, string $message = ''): void
+    {
+      if ($expected !== $actual) {
+        $prefix = $message !== '' ? ($message . ': ') : '';
+        throw new \RuntimeException(
+          $prefix . 'se esperaba ' . var_export($expected, true) . ', se obtuvo ' . var_export($actual, true)
+        );
+      }
+    }
+
+    public function finish(): bool
+    {
+      echo "📊 [{$this->suiteName}] Exitosas: {$this->passed} | Fallidas: {$this->failed}"
+        . ($this->skipped > 0 ? " | Omitidas: {$this->skipped}" : '') . "\n";
+      return $this->failed === 0;
+    }
+  }
+}
+PHP;
+
+    if (@file_put_contents($bootstrapFile, $content) !== false) {
+      echo "✅ Creado: tests/bootstrap.php (listo para suites Unit/Feature con frame test)\n";
     }
   }
 

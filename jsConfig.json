@@ -6,7 +6,9 @@
         "menuMemory.js",
         "LivePreviewManager.js",
         "lang.js",
-        "uiFormUtils.js"
+        "uiFormUtils.js",
+        "http.js",
+        "confirmDialog.js"
     ],
     "exclude": [],
     "functions": {

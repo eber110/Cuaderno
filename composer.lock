@@ -84,7 +84,7 @@
             "dist": {
                 "type": "path",
                 "url": "C:/Users/eber/Proyectos/frame",
-                "reference": "085f3b9233eef55affe81f967bbbe4a4f89360f8"
+                "reference": "946250135b1a3983ed488e1be18bc8aa365743dc"
             },
             "require": {
                 "geoip2/geoip2": "*",
@@ -219,6 +219,12 @@
                 ],
                 "db:seed": [
                     "php Base/ScriptComposer/FrameCli.php db:seed"
+                ],
+                "queue:work": [
+                    "php Base/ScriptComposer/FrameCli.php queue:work"
+                ],
+                "schedule:run": [
+                    "php Base/ScriptComposer/FrameCli.php schedule:run"
                 ],
                 "make:controller": [
                     "php Base/ScriptComposer/MakeCli.php controller"

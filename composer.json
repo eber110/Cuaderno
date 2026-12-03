@@ -55,6 +55,22 @@
         "remote:cache-clear": "@php vendor/eber/framework/Base/ScriptComposer/RemoteCli.php cache-clear",
         "remote:logs": "@php vendor/eber/framework/Base/ScriptComposer/RemoteCli.php logs",
         "remote:logs-clear": "@php vendor/eber/framework/Base/ScriptComposer/RemoteCli.php logs-clear",
-        "remote:sync-receiver": "@php vendor/eber/framework/Base/ScriptComposer/RemoteCli.php sync-receiver"
+        "remote:sync-receiver": "@php vendor/eber/framework/Base/ScriptComposer/RemoteCli.php sync-receiver",
+        "frame": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php",
+        "serve": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php serve",
+        "watch": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php watch",
+        "routes:list": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php routes:list",
+        "cache:clear": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php cache:clear",
+        "test": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php test",
+        "config:build": "@php vendor/eber/framework/Base/ScriptComposer/BuildConfig.php",
+        "migrate": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate",
+        "migrate:rollback": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate:rollback",
+        "migrate:status": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate:status",
+        "db:seed": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php db:seed",
+        "queue:work": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php queue:work",
+        "schedule:run": "@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php schedule:run",
+        "security:audit": "@php vendor/eber/framework/Base/ScriptComposer/SecurityAudit.php",
+        "make:migration": "@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php migration",
+        "make:seeder": "@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php seeder"
     }
 }

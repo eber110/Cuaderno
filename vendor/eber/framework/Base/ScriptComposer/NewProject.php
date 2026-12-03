@@ -171,17 +171,33 @@ class NewProject
       'scripts' => [
         'post-install-cmd' => '@php vendor/eber/framework/Base/ScriptComposer/InitAppStructure.php',
         'post-update-cmd' => '@php vendor/eber/framework/Base/ScriptComposer/InitAppStructure.php',
+        'init-app' => '@php vendor/eber/framework/Base/ScriptComposer/InitAppStructure.php',
         'link' => '@php vendor/eber/framework/Base/ScriptComposer/LinkProject.php',
         'frame' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php',
+        'serve' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php serve',
+        'watch' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php watch',
+        'routes:list' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php routes:list',
+        'cache:clear' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php cache:clear',
+        'test' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php test',
         'package' => '@php vendor/eber/framework/Base/ScriptComposer/DeployPackage.php package',
         'deploy' => '@php vendor/eber/framework/Base/ScriptComposer/DeployPackage.php deploy',
+        'config:build' => '@php vendor/eber/framework/Base/ScriptComposer/BuildConfig.php',
+        'theme:build' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php theme:build',
+        'theme:studio' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php theme:studio',
         'min-script' => '@php vendor/eber/framework/Base/ScriptComposer/MinJsCss.php',
         'create-table-mysql' => '@php vendor/eber/framework/Base/ScriptComposer/ConfigInitBdMySql.php',
         'create-table-pgsql' => '@php vendor/eber/framework/Base/ScriptComposer/ConfigInitBdPostgreSql.php',
+        'migrate' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate',
+        'migrate:rollback' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate:rollback',
+        'migrate:status' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php migrate:status',
+        'db:seed' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php db:seed',
+        'queue:work' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php queue:work',
+        'schedule:run' => '@php vendor/eber/framework/Base/ScriptComposer/FrameCli.php schedule:run',
         'install-font' => '@php vendor/eber/framework/Base/ScriptComposer/InstallFont.php',
         'reset-font' => '@php vendor/eber/framework/Base/ScriptComposer/ResetFont.php',
         'update-geoip' => '@php vendor/eber/framework/Base/ScriptComposer/UpdateGeoIp.php',
         'scan-routes' => '@php vendor/eber/framework/Base/ScriptComposer/ScanRoutes.php',
+        'security:audit' => '@php vendor/eber/framework/Base/ScriptComposer/SecurityAudit.php',
         'key:rotate' => '@php vendor/eber/framework/Base/ScriptComposer/RotateKeys.php',
         'remote:health' => '@php vendor/eber/framework/Base/ScriptComposer/RemoteCli.php health',
         'remote:geoip' => '@php vendor/eber/framework/Base/ScriptComposer/RemoteCli.php geoip',
@@ -197,8 +213,13 @@ class NewProject
         'make:model' => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php model',
         'make:component' => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php component',
         'make:middleware' => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php middleware',
-        'db-maintenance' => '@php App/Console/DatabaseMaintenanceScript.php',
-        'setup-db' => '@php -r "require \'vendor/autoload.php\'; require \'App/Config/config.php\'; print_r(\\App\\DatabaseComponent\\SQLiteSetup::setupTables());"'
+        'make:migration' => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php migration',
+        'make:seeder' => '@php vendor/eber/framework/Base/ScriptComposer/MakeCli.php seeder',
+        'lang:make' => '@php vendor/eber/framework/Base/ScriptComposer/LangCli.php make',
+        'lang:check' => '@php vendor/eber/framework/Base/ScriptComposer/LangCli.php check',
+        'lang:scan' => '@php vendor/eber/framework/Base/ScriptComposer/LangCli.php scan',
+        'lang:export' => '@php vendor/eber/framework/Base/ScriptComposer/LangCli.php export',
+        'lang:import' => '@php vendor/eber/framework/Base/ScriptComposer/LangCli.php import'
       ]
     ];
 
@@ -241,13 +262,15 @@ class NewProject
     echo "   1. Accede al directorio de tu proyecto:\n";
     echo "      cd \"{$realTarget}\"\n\n";
     echo "   2. Configura tu entorno en el archivo .env (base de datos, URL, etc.)\n\n";
-    echo "   3. Inicia el servidor de desarrollo local:\n";
-    echo "      php -S localhost:8000\n\n";
-    echo "   4. Generadores disponibles en tu nuevo proyecto:\n";
-    echo "      composer make:controller MiControlador\n";
-    echo "      composer make:model MiModelo\n";
-    echo "      composer make:component MiComponente\n";
-    echo "      composer min-script\n\n";
+    echo "   3. Inicia el servidor de desarrollo local o Frame Studio:\n";
+    echo "      frame serve\n";
+    echo "      frame theme:studio\n\n";
+    echo "   4. Generadores, migraciones y pruebas disponibles en tu nuevo proyecto:\n";
+    echo "      frame make:controller MiControlador [--resource|--api]\n";
+    echo "      frame make:model MiModelo\n";
+    echo "      frame make:migration create_items_table && frame migrate\n";
+    echo "      frame min\n";
+    echo "      frame test\n\n";
     echo "🚀 ¡A programar!\n";
   }
 }
