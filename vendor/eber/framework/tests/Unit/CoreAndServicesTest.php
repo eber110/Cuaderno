@@ -478,10 +478,11 @@ $runner->test('Scaffolding proyectos nuevos - InitAppStructure, ConfigSchema Mai
     }
     $r->assert(is_file($sandbox . '/tests/bootstrap.php'), 'Debe crearse tests/bootstrap.php');
 
-    // 2. jsConfig.json incluye http.js y confirmDialog.js en priority
+    // 2. jsConfig.json incluye http.js, confirmDialog.js y notification.js en priority
     $jsCfg = json_decode((string)file_get_contents($sandbox . '/jsConfig.json'), true);
     $r->assert(in_array('http.js', $jsCfg['priority'] ?? [], true), 'jsConfig.json nuevo debe incluir http.js en priority');
     $r->assert(in_array('confirmDialog.js', $jsCfg['priority'] ?? [], true), 'jsConfig.json nuevo debe incluir confirmDialog.js en priority');
+    $r->assert(in_array('notification.js', $jsCfg['priority'] ?? [], true), 'jsConfig.json nuevo debe incluir notification.js en priority');
 
     // Migración de jsConfig.json existente respetando exclude
     file_put_contents($sandbox . '/jsConfig.json', json_encode([
@@ -494,6 +495,7 @@ $runner->test('Scaffolding proyectos nuevos - InitAppStructure, ConfigSchema Mai
     ob_end_clean();
     $jsCfgMigrated = json_decode((string)file_get_contents($sandbox . '/jsConfig.json'), true);
     $r->assert(in_array('http.js', $jsCfgMigrated['priority'] ?? [], true), 'Migración debe añadir http.js si no está excluido');
+    $r->assert(in_array('notification.js', $jsCfgMigrated['priority'] ?? [], true), 'Migración debe añadir notification.js si no está excluido');
     $r->assert(!in_array('confirmDialog.js', $jsCfgMigrated['priority'] ?? [], true), 'Migración debe respetar exclude para confirmDialog.js');
 
     // 3. .htaccess nuevo y migrado bloquea backups y App/{Database,Console,Requests}

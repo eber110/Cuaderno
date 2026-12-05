@@ -769,7 +769,12 @@ body.floating-scroll-dragging * {
   z-index: var(--notification-z, 900000000);
 }
 
+:where(#containerNotification) {
+  color: var(--notif-contrast-color, inherit);
+}
+
 :where(#closeNotification) {
+  color: inherit;
   background: none;
   border: none;
   padding: 0;

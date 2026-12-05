@@ -793,7 +793,7 @@ class InitAppStructure
 
         $excludeList = isset($decoded['exclude']) && is_array($decoded['exclude']) ? $decoded['exclude'] : [];
 
-        // Asegurar que uiFormUtils.js, http.js y confirmDialog.js estén en priority si no fueron excluidos
+        // Asegurar que uiFormUtils.js, http.js, confirmDialog.js y notification.js estén en priority si no fueron excluidos
         if (!in_array('uiFormUtils.js', $priority, true) && !in_array('uiFormUtils.js', $excludeList, true)) {
           $langIdx = array_search('lang.js', $priority, true);
           if ($langIdx !== false) {
@@ -805,7 +805,7 @@ class InitAppStructure
           $changes[] = "agregado 'uiFormUtils.js' a priority";
         }
 
-        foreach (['http.js', 'confirmDialog.js'] as $coreJsFile) {
+        foreach (['http.js', 'confirmDialog.js', 'notification.js'] as $coreJsFile) {
           if (!in_array($coreJsFile, $priority, true) && !in_array($coreJsFile, $excludeList, true)) {
             $priority[] = $coreJsFile;
             $updated = true;
@@ -860,7 +860,7 @@ class InitAppStructure
     }
 
     $content = json_encode([
-      'priority' => ['aaSvgStore.js', 'querie.js', 'lang.js', 'uiFormUtils.js', 'http.js', 'confirmDialog.js'],
+      'priority' => ['aaSvgStore.js', 'querie.js', 'lang.js', 'uiFormUtils.js', 'http.js', 'confirmDialog.js', 'notification.js'],
       'exclude' => [],
       'functions' => [
         'defer' => new \stdClass(),

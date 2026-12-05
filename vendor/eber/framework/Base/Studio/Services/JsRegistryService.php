@@ -18,6 +18,7 @@ class JsRegistryService
     'uiFormUtils.js',
     'http.js',
     'confirmDialog.js',
+    'notification.js',
   ];
 
   private const FILE_TO_MODULE_ALIASES = [

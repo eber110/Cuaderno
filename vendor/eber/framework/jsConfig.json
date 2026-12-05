@@ -5,7 +5,8 @@
     "lang.js",
     "uiFormUtils.js",
     "http.js",
-    "confirmDialog.js"
+    "confirmDialog.js",
+    "notification.js"
   ],
   "exclude": [],
   "functions": {
