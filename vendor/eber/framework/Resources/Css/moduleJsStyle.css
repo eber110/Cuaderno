@@ -589,3 +589,79 @@ body.floating-scroll-dragging * {
   opacity: 0.7;
   pointer-events: none;
 }
+
+/* ==========================================================================
+   📊 DATA TABLE - Tabla interactiva (.fme-datatable / [data-datatable])
+   ========================================================================== */
+:where(.fme-datatable-toolbar) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+:where(.fme-datatable-search) {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  background: var(--body, #ffffff);
+  color: inherit;
+  max-width: 280px;
+  width: 100%;
+}
+
+:where(.fme-datatable, [data-datatable]) :where(th[data-sort], th[data-sortable]) {
+  cursor: pointer;
+  user-select: none;
+}
+
+:where(.fme-datatable, [data-datatable]) :where(tbody tr.hidden),
+:where(.fme-datatable-empty.hidden) {
+  display: none;
+}
+
+:where(.fme-datatable-empty) :where(td),
+:where(.fme-datatable-empty-cell) {
+  text-align: center;
+  padding: 20px;
+  opacity: 0.75;
+}
+
+:where(.fme-datatable-pagination) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  font-size: 0.875rem;
+}
+
+:where(.fme-datatable-nav) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:where(.fme-datatable-prev),
+:where(.fme-datatable-next) {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+:where(.fme-datatable-prev:disabled),
+:where(.fme-datatable-next:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:where(.fme-datatable-page) {
+  padding: 0 6px;
+  font-weight: 600;
+}
