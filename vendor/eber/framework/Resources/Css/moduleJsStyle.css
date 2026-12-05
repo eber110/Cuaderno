@@ -665,3 +665,30 @@ body.floating-scroll-dragging * {
   padding: 0 6px;
   font-weight: 600;
 }
+
+/* ==========================================================================
+   💬 TOOLTIP - Popups informativos (.tooltip-popup)
+   ========================================================================== */
+:where(.tooltip-popup) {
+  position: fixed;
+  z-index: 999999;
+  pointer-events: none;
+  background: rgba(0, 0, 0, 0.85);
+  color: #ffffff;
+  max-width: 250px;
+  padding: 10px;
+  border-radius: 5px;
+  font-size: 14px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+:where(.tooltip-popup.is-visible) {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.tooltip-popup) {
+    transition: none;
+  }
+}
