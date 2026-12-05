@@ -761,3 +761,23 @@ body.floating-scroll-dragging * {
     transform: none;
   }
 }
+
+/* ==========================================================================
+   📣 NOTIFICATION - Notificaciones por parámetros URL (#divNotification)
+   ========================================================================== */
+:where(#divNotification) {
+  z-index: var(--notification-z, 900000000);
+}
+
+:where(#closeNotification) {
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+:where(#closeNotification) :where(svg, .svg-style) {
+  width: 1em;
+  height: 1em;
+  display: block;
+  pointer-events: none;
+}
