@@ -1,4 +1,20 @@
-document.addEventListener("DOMContentLoaded", () => {
+/**
+ * Módulo de Registro de Usuarios en 3 pasos.
+ *
+ * Controla la navegación animada entre pasos (usuario, correo y contraseña),
+ * validaciones del lado del cliente, verificación AJAX (disponibilidad y rate limiting)
+ * y envío final del formulario.
+ *
+ * @function register
+ * @description Inicializa el flujo interactivo de registro en 3 pasos.
+ * @returns {void}
+ */
+export function register() {
+  const stepsWrapper = document.getElementById("register-steps-wrapper");
+  if (!stepsWrapper || stepsWrapper.dataset.registerInitialized === "true") {
+    return;
+  }
+  stepsWrapper.dataset.registerInitialized = "true";
   // Contenedores de pasos
   const stepUsernameContainer = document.getElementById("step-username-container");
   const stepEmailContainer = document.getElementById("step-email-container");
@@ -286,7 +302,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // Transición fluida con GSAP
-    const stepsWrapper = document.getElementById("register-steps-wrapper");
     const initialHeight = stepsWrapper ? stepsWrapper.offsetHeight : 0;
 
     // Matar tweens activos previos
@@ -641,4 +656,4 @@ document.addEventListener("DOMContentLoaded", () => {
       // Se deja que el envío del formulario ocurra de forma nativa a /registrar
     });
   }
-});
+}

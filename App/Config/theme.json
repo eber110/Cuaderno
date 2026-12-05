@@ -205,8 +205,8 @@
                 "auto": false,
                 "body": "#E6EAFA",
                 "text": {
-                    "primary": "#0B101E",
-                    "secondary": "#EAFAE6",
+                    "primary": "#EAFAE6",
+                    "secondary": "#0B101E",
                     "inactive": "#BDBDBD"
                 },
                 "colors": [

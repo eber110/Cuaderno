@@ -94,6 +94,16 @@ html[data-theme="light"] .no-drak-light {
   display: none !important;
 }
 
+:where(html[data-theme="dark"]) :where(.dm-icon-light),
+:where(html:not([data-theme="dark"])) :where(.dm-icon-dark) {
+  display: none;
+}
+
+.dm-icon-light.hidden,
+.dm-icon-dark.hidden {
+  display: none;
+}
+
 /* ==========================================================================
    📱 RESPONSIVE VISIBILITY - Evitar FOUC antes del procesado por JS
    ========================================================================== */

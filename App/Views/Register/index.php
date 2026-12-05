@@ -51,4 +51,3 @@
     ?>
   </footer>
 </main>
-<script src="/App/Public/Js/register.js" defer></script>

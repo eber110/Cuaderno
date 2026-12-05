@@ -9,6 +9,7 @@
  * @param {string} [config.storageKey='fme-theme'] - Clave utilizada en `localStorage`
  * @param {string} [config.toggleSelector='.dark-mode-toggle'] - Selector CSS de los botones para alternar tema
  * @param {boolean} [config.autoDetect=true] - Detecta automáticamente `prefers-color-scheme: dark` si no hay preferencia guardada
+ * @param {string} [config.forceTheme] - Fuerza un tema específico (`"dark"` o `"light"`) ignorando `localStorage`
  *
  * @example
  * // HTML - Botón selector de modo oscuro/claro
@@ -22,180 +23,199 @@
  * @css .dm-icon-dark - Icono visible en modo oscuro
  * @attribute data-theme - Atributo aplicado en `<html>` (`"dark"` cuando está activo)
  *
- * @returns {void}
+ * @returns {{ toggle: Function, setTheme: Function, getTheme: Function, destroy: Function }}
  */
 
-export function initDarkMode(config = {}) {
+const _dmDark = 'dark';
+const _dmLight = 'light';
+let _dmActiveController = null;
 
-  // Configuración por defecto
-  const defaults = {
+function _dmStorageGet(key) {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function _dmStorageSet(key, value) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, value);
+    }
+  } catch (_) {
+    // Ignorar errores de almacenamiento (modo privado, iframe restringido, cuota)
+  }
+}
+
+export function initDarkMode(config = {}) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return {
+      toggle: () => {},
+      setTheme: () => {},
+      getTheme: () => _dmLight,
+      destroy: () => {}
+    };
+  }
+
+  // Evitar fugas de listeners al re-invocar initDarkMode()
+  if (_dmActiveController && typeof _dmActiveController.destroy === 'function') {
+    _dmActiveController.destroy();
+  }
+
+  const options = {
     storageKey: 'fme-theme',
     toggleSelector: '.dark-mode-toggle',
     autoDetect: true,
+    ...config
   };
 
-  const options = { ...defaults, ...config };
+  const mediaQuery = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)')
+    : null;
 
-  const DARK = 'dark';
-  const LIGHT = 'light';
+  let destroyed = false;
 
   // Obtiene el tema guardado o detecta preferencia del sistema
   const getSavedTheme = () => {
-
-    // Si se fuerza un tema en la configuración de JS, usarlo sin importar lo guardado
     if (options.forceTheme) return options.forceTheme;
 
-    const saved = localStorage.getItem(options.storageKey);
-
+    const saved = _dmStorageGet(options.storageKey);
     if (saved) return saved;
 
-    // Si no hay guardado, mirar el DEFAULT_THEME inyectado por el backend
     const defaultTheme = window.fmeDefaultTheme || 'system';
+    if (defaultTheme === _dmDark) return _dmDark;
+    if (defaultTheme === _dmLight) return _dmLight;
 
-    if (defaultTheme === 'dark') {
-      return DARK;
-    } else if (defaultTheme === 'light') {
-      return LIGHT;
-    } else {
-      // system / default: detectar la preferencia del navegador/sistema
-      if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-        return DARK;
-      }
-      return LIGHT;
+    if (options.autoDetect !== false && mediaQuery && mediaQuery.matches) {
+      return _dmDark;
     }
-
+    return _dmLight;
   };
 
   // Aplica el tema al <html>
   const applyTheme = (theme) => {
-
     const html = document.documentElement;
-
-    if (theme === DARK) {
-      html.setAttribute('data-theme', DARK);
+    if (theme === _dmDark) {
+      html.setAttribute('data-theme', _dmDark);
     } else {
       html.removeAttribute('data-theme');
     }
-
   };
 
-  // Alterna el tema y lo guarda
-  const toggleTheme = () => {
-
-    const current = document.documentElement.getAttribute('data-theme');
-    const next = current === DARK ? LIGHT : DARK;
-
-    applyTheme(next);
-    localStorage.setItem(options.storageKey, next);
-
-    // Actualiza el icono de todos los botones toggle
-    updateToggleIcons(next);
-
-  };
-
-  // Actualiza el icono de los botones toggle según el tema activo
+  // Sincroniza clase .hidden en botones toggle (sin style.display inline bloqueante)
   const updateToggleIcons = (theme) => {
-
-    const currentTheme = theme || (document.documentElement.getAttribute('data-theme') === DARK ? DARK : LIGHT);
-    const buttons = document.querySelectorAll(options.toggleSelector);
+    const isDark = (theme || (document.documentElement.getAttribute('data-theme') === _dmDark ? _dmDark : _dmLight)) === _dmDark;
+    let buttons;
+    try {
+      buttons = document.querySelectorAll(options.toggleSelector);
+    } catch (_) {
+      return;
+    }
 
     buttons.forEach(btn => {
-
       const iconLight = btn.querySelector('.dm-icon-light');
       const iconDark = btn.querySelector('.dm-icon-dark');
 
-      if (iconLight) iconLight.style.display = currentTheme === DARK ? 'none' : 'inline-block';
-      if (iconDark) iconDark.style.display = currentTheme === DARK ? 'inline-block' : 'none';
-
+      if (iconLight) iconLight.classList.toggle('hidden', isDark);
+      if (iconDark) iconDark.classList.toggle('hidden', !isDark);
     });
-
   };
 
-  // Conecta los botones toggle mediante delegación global para soportar elementos estáticos y dinámicos (responsive/AJAX)
-  const bindToggleButtons = () => {
-
-    if (document._hasDarkModeDelegate) return;
-    document._hasDarkModeDelegate = true;
-
-    // Delegación global para 'click': intercepta clicks en cualquier elemento actual o futuro
-    document.addEventListener('click', (e) => {
-      const btn = e.target.closest(options.toggleSelector);
-      if (!btn) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-      toggleTheme();
-    });
-
-    // Detener propagación de touchstart en móviles para evitar que contenedores padres cierren menús o capturen el toque
-    document.addEventListener('touchstart', (e) => {
-      const btn = e.target.closest(options.toggleSelector);
-      if (!btn) return;
-      e.stopPropagation();
-    }, { passive: true });
-
+  const setTheme = (theme) => {
+    applyTheme(theme);
+    _dmStorageSet(options.storageKey, theme);
+    updateToggleIcons(theme);
   };
+
+  const toggleTheme = () => {
+    const current = document.documentElement.getAttribute('data-theme');
+    const next = current === _dmDark ? _dmLight : _dmDark;
+    setTheme(next);
+  };
+
+  const onClick = (e) => {
+    const btn = e.target?.closest?.(options.toggleSelector);
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggleTheme();
+  };
+
+  const onTouchStart = (e) => {
+    const btn = e.target?.closest?.(options.toggleSelector);
+    if (!btn) return;
+    e.stopPropagation();
+  };
+
+  const onDomReady = () => updateToggleIcons();
+
+  const onMediaChange = (e) => {
+    if (!_dmStorageGet(options.storageKey)) {
+      const systemTheme = e.matches ? _dmDark : _dmLight;
+      applyTheme(systemTheme);
+      updateToggleIcons(systemTheme);
+    }
+  };
+
+  const listenMedia = options.autoDetect !== false
+    && (window.fmeDefaultTheme || 'system') === 'system'
+    && Boolean(mediaQuery);
 
   // Inicialización
-  const init = () => {
+  const initialTheme = getSavedTheme();
+  applyTheme(initialTheme);
+  updateToggleIcons(initialTheme);
 
-    // Aplicar tema guardado antes de que el usuario interactúe
-    const theme = getSavedTheme();
-    applyTheme(theme);
+  document.addEventListener('click', onClick);
+  document.addEventListener('touchstart', onTouchStart, { passive: true });
+  document.addEventListener('contentUpdated', onDomReady);
+  document.addEventListener('remoteContentUpdated', onDomReady);
+  document._hasDarkModeDelegate = true;
 
-    bindToggleButtons();
-    updateToggleIcons(theme);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', onDomReady, { once: true });
+  }
 
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', () => {
-        updateToggleIcons(theme);
-      });
+  if (listenMedia) {
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', onMediaChange);
+    } else if (typeof mediaQuery.addListener === 'function') {
+      mediaQuery.addListener(onMediaChange);
     }
+  }
 
-    // Observador de mutaciones para actualizar iconos si elementos toggle son agregados dinámicamente o restaurados por responsive
-    if (typeof MutationObserver !== 'undefined') {
-      const domObserver = new MutationObserver(() => {
-        const current = document.documentElement.getAttribute('data-theme') === DARK ? DARK : LIGHT;
-        updateToggleIcons(current);
-      });
+  const destroy = () => {
+    if (destroyed) return;
+    destroyed = true;
+    document.removeEventListener('click', onClick);
+    document.removeEventListener('touchstart', onTouchStart);
+    document.removeEventListener('contentUpdated', onDomReady);
+    document.removeEventListener('remoteContentUpdated', onDomReady);
+    document.removeEventListener('DOMContentLoaded', onDomReady);
+    delete document._hasDarkModeDelegate;
 
-      const rootEl = document.body || document.documentElement;
-      domObserver.observe(rootEl, {
-        childList: true,
-        subtree: true
-      });
+    if (listenMedia) {
+      if (typeof mediaQuery.removeEventListener === 'function') {
+        mediaQuery.removeEventListener('change', onMediaChange);
+      } else if (typeof mediaQuery.removeListener === 'function') {
+        mediaQuery.removeListener(onMediaChange);
+      }
     }
-
-    // Escucha cambios en la preferencia del sistema (solo si no hay preferencia guardada)
-    if ((options.autoDetect || (window.fmeDefaultTheme || 'system') === 'system') && window.matchMedia) {
-
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-
-        if (!localStorage.getItem(options.storageKey)) {
-          const systemTheme = e.matches ? DARK : LIGHT;
-          applyTheme(systemTheme);
-          updateToggleIcons(systemTheme);
-        }
-
-      });
-
+    if (_dmActiveController === controller) {
+      _dmActiveController = null;
     }
-
   };
 
-  init();
-
-  // API pública
-  return {
+  const controller = {
     toggle: toggleTheme,
-    setTheme: (theme) => {
-      applyTheme(theme);
-      localStorage.setItem(options.storageKey, theme);
-      updateToggleIcons(theme);
-    },
-    getTheme: () => document.documentElement.getAttribute('data-theme') || LIGHT,
+    setTheme,
+    getTheme: () => document.documentElement.getAttribute('data-theme') || _dmLight,
+    destroy
   };
 
+  _dmActiveController = controller;
+  return controller;
 }
 
 export const darkMode = initDarkMode;
