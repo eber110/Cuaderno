@@ -786,3 +786,43 @@ body.floating-scroll-dragging * {
   display: block;
   pointer-events: none;
 }
+
+/* ==========================================================================
+   🪟 MODAL - Ventanas modales con overlay (.modal-overlay / .modal-content-area)
+   ========================================================================== */
+:where(.modal-overlay) {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--modal-padding, 0);
+  box-sizing: border-box;
+  background-color: var(--modal-overlay-bg, rgba(14, 33, 60, 0.2));
+  backdrop-filter: var(--modal-overlay-blur, blur(5px));
+  z-index: var(--modal-z, 99999);
+}
+
+:where(.modal-overlay.darken) {
+  background-color: var(--modal-overlay-darken-bg, rgba(0, 0, 0, 0.5));
+  backdrop-filter: none;
+}
+
+:where(.modal-content-area) {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  margin: auto 0;
+  pointer-events: none;
+}
+
+:where(.modal-content-area) > * {
+  pointer-events: auto;
+}

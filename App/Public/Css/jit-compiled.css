@@ -474,7 +474,6 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
 .x80 { font-size: 80px; }
 .ar-square { aspect-ratio: 1/1 !important; object-fit: cover; }
 .before { z-index: 1000000; }
-.before-form { z-index: 1000200; }
 .block { display: block !important; }
 .contain { object-fit: contain !important; }
 .cover { object-fit: cover !important; height: 100%; width: 100%; }
