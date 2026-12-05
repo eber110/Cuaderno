@@ -2147,5 +2147,23 @@
         "uri": "/_frame/studio/js-save",
         "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
         "context": []
+    },
+    {
+        "timestamp": "2026-12-04 23:15:59",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/logs-tail",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/logs-tail",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
+    },
+    {
+        "timestamp": "2026-12-04 23:16:41",
+        "reason": "Fallo de verificación CSRF en POST /_frame/studio/js-save",
+        "ip": "::1",
+        "method": "POST",
+        "uri": "/_frame/studio/js-save",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+        "context": []
     }
 ]

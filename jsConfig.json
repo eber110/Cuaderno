@@ -67,7 +67,9 @@
             "textLimiter": [],
             "timePicker": [],
             "tooltip": [],
-            "toUp": [],
+            "toUp": [
+                "back5"
+            ],
             "verticalMenu": []
         },
         "async": {}
