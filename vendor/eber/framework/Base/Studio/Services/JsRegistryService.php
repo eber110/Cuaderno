@@ -79,7 +79,7 @@ class JsRegistryService
     'portfolioAnimation' => ['portfolioAnimation', 'portfolio-anim'],
     'contact' => ['contact-form', 'contactForm'],
     'savePost' => ['save-post', 'savePost'],
-    'adjustSizeHeight' => ['adjustSizeHeight', 'adjust-height'],
+    'adjustSizeHeight' => ['size-height', 'data-size-subtract', 'adjustSizeHeight', 'adjust-height'],
     'http' => ['httpRequest', 'httpClient'],
     'confirmDialog' => ['confirmDialog', 'fme-confirm'],
     'dataTable' => ['fme-datatable', 'data-datatable', 'dataTable'],

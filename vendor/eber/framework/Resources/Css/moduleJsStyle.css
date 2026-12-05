@@ -263,3 +263,11 @@ body.floating-scroll-dragging * {
     transition: none;
   }
 }
+
+/* ==========================================================================
+   📐 ADJUST SIZE HEIGHT - Altura dinámica respecto al viewport
+   ========================================================================== */
+:where(.size-height) {
+  height: var(--fme-size-height, 100vh);
+  height: var(--fme-size-height, 100dvh);
+}

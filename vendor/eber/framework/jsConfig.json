@@ -63,7 +63,8 @@
       "dataTable": [],
       "combobox": [],
       "drawer": [],
-      "commandPalette": []
+      "commandPalette": [],
+      "adjustSizeHeight": []
     },
     "async": {}
   }
