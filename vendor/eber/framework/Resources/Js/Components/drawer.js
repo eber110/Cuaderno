@@ -3,7 +3,7 @@
  * trampa de foco por teclado, soporte Escape y posiciones configurables.
  *
  * @function drawer
- * @description Controla paneles `.fme-drawer` / `[data-drawer]` abiertos mediante `[data-drawer-open="id"]`.
+ * @description Controla paneles `.fme-drawer` / `[data-drawer]` abiertos mediante `[data-drawer-open="id"]` con estilos base en `:where(.fme-drawer, [data-drawer])`.
  *
  * @example
  * // HTML - Botón disparador y panel drawer derecho
@@ -13,139 +13,293 @@
  *   <p>Contenido del drawer</p>
  * </aside>
  *
- * @css .fme-drawer - Contenedor del panel lateral (`role="dialog"`)
- * @css .fme-drawer-backdrop - Overlay de fondo (generado)
+ * @css .fme-drawer - Contenedor del panel lateral (`role="dialog"`, estado activo `.is-open`)
+ * @css .fme-drawer-backdrop - Overlay de fondo (generado, estado activo `.is-open`)
  * @attribute data-drawer - Marca un elemento como panel drawer
- * @attribute data-drawer-open - ID del drawer a abrir al hacer clic
+ * @attribute data-drawer-open - ID o selector CSS del drawer a abrir al hacer clic
  * @attribute data-drawer-close - Cierra el drawer al hacer clic
  * @attribute data-position - Posición: `"right"` (default), `"left"`, `"top"`, `"bottom"`
  *
- * @returns {void}
+ * @returns {{ open: Function, close: Function, prepare: Function, destroy: Function }|null}
  */
+
+const _drwPanelCloseFallbackMs = 260;
+const _drwBackdropCloseFallbackMs = 220;
+let _drwActiveController = null;
+
+function _drwPrefersReducedMotion() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function _drwGetFocusable(container) {
+  return Array.from(container.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter((el) => el.offsetParent !== null && !el.hasAttribute('hidden') && !el.classList?.contains('hidden'));
+}
+
 export function drawer() {
-  if (typeof document === 'undefined') return;
-  if (window.__fmeDrawerBound) return;
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return null;
+  }
+
+  if (window.__fmeDrawerBound) {
+    if (_drwActiveController) {
+      _drwActiveController.prepare();
+    }
+    return _drwActiveController;
+  }
   window.__fmeDrawerBound = true;
 
   let activeDrawer = null;
   let activeBackdrop = null;
   let previousFocus = null;
   let previousOverflow = '';
+  let hasScrollLock = false;
+  let openRaf1 = null;
+  let openRaf2 = null;
+  let destroyed = false;
 
-  function getPanelStyles(position, isOpen) {
-    const base = [
-      'position:fixed',
-      'z-index:99998',
-      'background:var(--body, #ffffff)',
-      'color:var(--text-primary, #111827)',
-      'box-shadow:0 20px 50px rgba(0,0,0,0.28)',
-      'overflow-y:auto',
-      'padding:20px',
-      'transition:transform 0.25s ease, opacity 0.2s ease'
-    ];
+  const panelCloseTimers = new WeakMap();
+  const panelCloseListeners = new WeakMap();
+  const backdropTimers = new WeakMap();
+  const backdropListeners = new WeakMap();
 
-    if (position === 'left') {
-      base.push('top:0', 'bottom:0', 'left:0', 'width:min(380px, 92vw)', `transform:${isOpen ? 'translateX(0)' : 'translateX(-100%)'}`);
-    } else if (position === 'top') {
-      base.push('top:0', 'left:0', 'right:0', 'max-height:85vh', `transform:${isOpen ? 'translateY(0)' : 'translateY(-100%)'}`);
-    } else if (position === 'bottom') {
-      base.push('bottom:0', 'left:0', 'right:0', 'max-height:85vh', `transform:${isOpen ? 'translateY(0)' : 'translateY(100%)'}`);
-    } else {
-      base.push('top:0', 'bottom:0', 'right:0', 'width:min(380px, 92vw)', `transform:${isOpen ? 'translateX(0)' : 'translateX(100%)'}`);
+  function cancelOpenRafs() {
+    if (typeof cancelAnimationFrame === 'function') {
+      if (openRaf1 !== null) cancelAnimationFrame(openRaf1);
+      if (openRaf2 !== null) cancelAnimationFrame(openRaf2);
     }
-
-    return base.join(';');
+    openRaf1 = null;
+    openRaf2 = null;
   }
 
-  function getFocusable(container) {
-    return Array.from(container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
-      .filter((el) => el.offsetParent !== null);
+  function cancelPanelClose(panel) {
+    const timer = panelCloseTimers.get(panel);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      panelCloseTimers.delete(panel);
+    }
+    const listener = panelCloseListeners.get(panel);
+    if (listener) {
+      panel.removeEventListener('transitionend', listener);
+      panelCloseListeners.delete(panel);
+    }
+  }
+
+  function removeBackdrop(backdrop, immediate = false) {
+    if (!backdrop) return;
+
+    const existingTimer = backdropTimers.get(backdrop);
+    if (existingTimer !== undefined) {
+      clearTimeout(existingTimer);
+      backdropTimers.delete(backdrop);
+    }
+    const existingListener = backdropListeners.get(backdrop);
+    if (existingListener) {
+      backdrop.removeEventListener('transitionend', existingListener);
+      backdropListeners.delete(backdrop);
+    }
+
+    backdrop.classList.remove('is-open');
+
+    const finalizeBackdrop = () => {
+      const t = backdropTimers.get(backdrop);
+      if (t !== undefined) {
+        clearTimeout(t);
+        backdropTimers.delete(backdrop);
+      }
+      const l = backdropListeners.get(backdrop);
+      if (l) {
+        backdrop.removeEventListener('transitionend', l);
+        backdropListeners.delete(backdrop);
+      }
+      if (backdrop.parentNode) {
+        backdrop.remove();
+      }
+    };
+
+    if (immediate || _drwPrefersReducedMotion()) {
+      finalizeBackdrop();
+      return;
+    }
+
+    const onEnd = (e) => {
+      if (e.target !== backdrop || e.propertyName !== 'opacity') return;
+      finalizeBackdrop();
+    };
+    backdropListeners.set(backdrop, onEnd);
+    backdrop.addEventListener('transitionend', onEnd);
+    backdropTimers.set(backdrop, setTimeout(finalizeBackdrop, _drwBackdropCloseFallbackMs));
+  }
+
+  function acquireScrollLock() {
+    if (!document.body || hasScrollLock) return;
+    previousOverflow = document.body.style.overflow || '';
+    document.body.style.overflow = 'hidden';
+    hasScrollLock = true;
+  }
+
+  function releaseScrollLock() {
+    if (!document.body || !hasScrollLock) return;
+    hasScrollLock = false;
+    if (previousOverflow) {
+      document.body.style.overflow = previousOverflow;
+    } else {
+      document.body.style.removeProperty('overflow');
+    }
+    previousOverflow = '';
+  }
+
+  function preparePanel(el) {
+    if (!el || el.dataset.drawerInitialized === 'true') return;
+    el.dataset.drawerInitialized = 'true';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    if (activeDrawer !== el) {
+      el.setAttribute('aria-hidden', 'true');
+    }
+    if (!el.hasAttribute('tabindex')) {
+      el.tabIndex = -1;
+    }
   }
 
   function prepareDrawers() {
-    document.querySelectorAll('.fme-drawer, [data-drawer]').forEach((el) => {
-      if (el.dataset.drawerInitialized === 'true') return;
-      el.dataset.drawerInitialized = 'true';
-      const pos = (el.getAttribute('data-position') || 'right').toLowerCase();
-      el.setAttribute('role', 'dialog');
-      el.setAttribute('aria-modal', 'true');
-      el.setAttribute('aria-hidden', 'true');
-      el.tabIndex = -1;
-      el.style.cssText = (el.style.cssText ? el.style.cssText + ';' : '') + getPanelStyles(pos, false);
-    });
+    document.querySelectorAll('.fme-drawer, [data-drawer]').forEach(preparePanel);
   }
 
-  function closeDrawer() {
+  function closeDrawer(opts = {}) {
     if (!activeDrawer) return;
+
+    const { restoreFocus = true, preserveScrollLock = false, immediate = false } = opts;
     const panel = activeDrawer;
     const backdrop = activeBackdrop;
-    const pos = (panel.getAttribute('data-position') || 'right').toLowerCase();
+
+    cancelOpenRafs();
+    cancelPanelClose(panel);
 
     activeDrawer = null;
     activeBackdrop = null;
 
-    panel.style.cssText = getPanelStyles(pos, false);
     panel.setAttribute('aria-hidden', 'true');
     panel.classList.remove('is-open');
 
     if (backdrop) {
-      backdrop.style.opacity = '0';
-      setTimeout(() => backdrop.remove(), 220);
+      backdrop.removeEventListener('click', onBackdropClick);
+      removeBackdrop(backdrop, immediate);
     }
 
-    setTimeout(() => {
+    const finalizePanelHide = () => {
+      cancelPanelClose(panel);
       if (activeDrawer !== panel) {
         panel.classList.add('hidden');
       }
-    }, 240);
+    };
 
-    document.body.style.overflow = previousOverflow;
-    if (previousFocus && typeof previousFocus.focus === 'function' && document.contains(previousFocus)) {
-      previousFocus.focus();
+    if (immediate || _drwPrefersReducedMotion()) {
+      finalizePanelHide();
+    } else {
+      const onEnd = (e) => {
+        if (e.target !== panel || e.propertyName !== 'transform') return;
+        finalizePanelHide();
+      };
+      panelCloseListeners.set(panel, onEnd);
+      panel.addEventListener('transitionend', onEnd);
+      panelCloseTimers.set(panel, setTimeout(finalizePanelHide, _drwPanelCloseFallbackMs));
     }
-    previousFocus = null;
+
+    if (!preserveScrollLock) {
+      releaseScrollLock();
+    }
+
+    if (restoreFocus) {
+      const targetFocus = previousFocus;
+      previousFocus = null;
+      if (targetFocus && typeof targetFocus.focus === 'function' && (typeof document.contains !== 'function' || document.contains(targetFocus))) {
+        targetFocus.focus();
+      }
+    }
+  }
+
+  function onBackdropClick() {
+    closeDrawer();
   }
 
   function openDrawer(panel) {
-    if (!panel) return;
-    if (activeDrawer && activeDrawer !== panel) {
-      closeDrawer();
+    if (destroyed || !panel || !document.body) return;
+
+    // Evitar recrear backdrop huérfano si el mismo drawer ya está activo
+    if (activeDrawer === panel) {
+      return;
     }
 
-    prepareDrawers();
-    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    previousOverflow = document.body.style.overflow;
+    const switchingDrawer = Boolean(activeDrawer && activeDrawer !== panel);
+    if (switchingDrawer) {
+      closeDrawer({ restoreFocus: false, preserveScrollLock: true, immediate: true });
+    }
 
-    const pos = (panel.getAttribute('data-position') || 'right').toLowerCase();
+    preparePanel(panel);
+    cancelPanelClose(panel);
+
+    if (!switchingDrawer) {
+      const activeEl = document.activeElement;
+      previousFocus = (activeEl && typeof activeEl.focus === 'function' && activeEl !== document.body)
+        ? activeEl
+        : null;
+    }
+
     const backdrop = document.createElement('div');
     backdrop.className = 'fme-drawer-backdrop';
-    backdrop.style.cssText = 'position:fixed;inset:0;z-index:99997;background:rgba(0,0,0,0.48);backdrop-filter:blur(2px);opacity:0;transition:opacity 0.2s ease;';
-    backdrop.addEventListener('click', closeDrawer);
+    backdrop.addEventListener('click', onBackdropClick);
     document.body.appendChild(backdrop);
 
     panel.classList.remove('hidden');
-    panel.classList.add('is-open');
     panel.setAttribute('aria-hidden', 'false');
-    panel.style.cssText = getPanelStyles(pos, false);
 
     activeDrawer = panel;
     activeBackdrop = backdrop;
-    document.body.style.overflow = 'hidden';
+    acquireScrollLock();
 
-    requestAnimationFrame(() => {
-      backdrop.style.opacity = '1';
-      panel.style.cssText = getPanelStyles(pos, true);
-      const focusable = getFocusable(panel);
+    const activate = () => {
+      if (destroyed || activeDrawer !== panel) return;
+      backdrop.classList.add('is-open');
+      panel.classList.add('is-open');
+      const focusable = _drwGetFocusable(panel);
       (focusable[0] || panel).focus();
-    });
+    };
+
+    if (_drwPrefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
+      activate();
+    } else {
+      cancelOpenRafs();
+      openRaf1 = requestAnimationFrame(() => {
+        openRaf1 = null;
+        if (destroyed || activeDrawer !== panel) return;
+        openRaf2 = requestAnimationFrame(() => {
+          openRaf2 = null;
+          activate();
+        });
+      });
+    }
   }
 
-  document.addEventListener('click', (e) => {
-    const openTrigger = e.target.closest('[data-drawer-open]');
+  const onDocumentClick = (e) => {
+    const target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+
+    const openTrigger = target.closest('[data-drawer-open]');
     if (openTrigger) {
       const targetId = openTrigger.getAttribute('data-drawer-open');
       if (targetId) {
-        const panel = document.getElementById(targetId) || document.querySelector(targetId);
+        let panel = document.getElementById(targetId);
+        if (!panel) {
+          try {
+            panel = document.querySelector(targetId);
+          } catch (_) {
+            panel = null;
+          }
+        }
         if (panel) {
           e.preventDefault();
           openDrawer(panel);
@@ -154,14 +308,14 @@ export function drawer() {
       return;
     }
 
-    const closeTrigger = e.target.closest('[data-drawer-close]');
+    const closeTrigger = target.closest('[data-drawer-close]');
     if (closeTrigger && activeDrawer && activeDrawer.contains(closeTrigger)) {
       e.preventDefault();
       closeDrawer();
     }
-  });
+  };
 
-  document.addEventListener('keydown', (e) => {
+  const onDocumentKeyDown = (e) => {
     if (!activeDrawer) return;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -169,7 +323,7 @@ export function drawer() {
       return;
     }
     if (e.key === 'Tab') {
-      const focusable = getFocusable(activeDrawer);
+      const focusable = _drwGetFocusable(activeDrawer);
       if (focusable.length === 0) {
         e.preventDefault();
         activeDrawer.focus();
@@ -185,8 +339,39 @@ export function drawer() {
         first.focus();
       }
     }
-  });
+  };
+
+  document.addEventListener('click', onDocumentClick);
+  document.addEventListener('keydown', onDocumentKeyDown);
+  document.addEventListener('contentUpdated', prepareDrawers);
+  document.addEventListener('remoteContentUpdated', prepareDrawers);
+  document.addEventListener('previewUpdated', prepareDrawers);
 
   prepareDrawers();
-  document.addEventListener('contentUpdated', prepareDrawers);
+
+  const destroy = () => {
+    if (destroyed) return;
+    destroyed = true;
+    closeDrawer({ restoreFocus: false, immediate: true });
+    cancelOpenRafs();
+    document.removeEventListener('click', onDocumentClick);
+    document.removeEventListener('keydown', onDocumentKeyDown);
+    document.removeEventListener('contentUpdated', prepareDrawers);
+    document.removeEventListener('remoteContentUpdated', prepareDrawers);
+    document.removeEventListener('previewUpdated', prepareDrawers);
+    delete window.__fmeDrawerBound;
+    if (_drwActiveController === controller) {
+      _drwActiveController = null;
+    }
+  };
+
+  const controller = {
+    open: openDrawer,
+    close: () => closeDrawer(),
+    prepare: prepareDrawers,
+    destroy
+  };
+
+  _drwActiveController = controller;
+  return controller;
 }
