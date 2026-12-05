@@ -22,6 +22,7 @@ return [
   'command_placeholder' => 'Escribe un comando o búsqueda...',
   'command_search'    => 'Buscar comando',
   'no_commands'       => 'Sin comandos coincidentes.',
+  'close_notification' => 'Cerrar notificación',
   'close'             => 'Cerrar',
   'clear'             => 'Limpiar',
   'today'             => 'Hoy',

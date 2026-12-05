@@ -109,6 +109,10 @@ class MinifyModule
             $allowedFiles[] = 'initDarkMode.js';
         } elseif ($mod === 'initResponsiveVisibility' && !in_array('querie.js', $allowedFiles)) {
             $allowedFiles[] = 'querie.js';
+        } elseif ($mod === 'toastTrigger' && !in_array('toast.js', $allowedFiles)) {
+            $allowedFiles[] = 'toast.js';
+        } elseif ($mod === 'toast' && !in_array('toastTrigger.js', $allowedFiles)) {
+            $allowedFiles[] = 'toastTrigger.js';
         }
     }
 

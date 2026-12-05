@@ -705,6 +705,20 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
   .flex-column-sml.center-end { justify-content: center; align-items: flex-end; }
   .flex-row-sml.center-end { align-items: center; justify-content: flex-end; }
 }
+.flex-column.center-left { justify-content: center; align-items: flex-start; }
+.flex-row.center-left { align-items: center; justify-content: flex-start; }
+@media screen and (min-width: 993px) {
+  .flex-column-desk.center-left { justify-content: center; align-items: flex-start; }
+  .flex-row-desk.center-left { align-items: center; justify-content: flex-start; }
+}
+@media screen and (min-width: 577px) and (max-width: 992px) {
+  .flex-column-mid.center-left { justify-content: center; align-items: flex-start; }
+  .flex-row-mid.center-left { align-items: center; justify-content: flex-start; }
+}
+@media screen and (max-width: 576px) {
+  .flex-column-sml.center-left { justify-content: center; align-items: flex-start; }
+  .flex-row-sml.center-left { align-items: center; justify-content: flex-start; }
+}
 .flex-column.center-start { justify-content: center; align-items: flex-start; }
 .flex-row.center-start { align-items: center; justify-content: flex-start; }
 @media screen and (min-width: 993px) {

@@ -692,3 +692,72 @@ body.floating-scroll-dragging * {
     transition: none;
   }
 }
+
+/* ==========================================================================
+   🔔 TOAST - Notificaciones flotantes (#toast-container / .toast)
+   ========================================================================== */
+:where(#toast-container) {
+  position: fixed;
+  bottom: var(--toast-bottom, 20px);
+  right: var(--toast-right, 20px);
+  z-index: var(--toast-z, 999999);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(380px, calc(100vw - 32px));
+}
+
+:where(.toast) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 15px;
+  border-radius: 10px;
+  opacity: 0;
+  transform: translateX(100%);
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+:where(.toast.is-visible) {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+:where(.toast-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:where(.toast-message) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+:where(.toast-close) {
+  background: none;
+  border: none;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:where(.toast-icon) :where(svg, .svg-style),
+:where(.toast-close) :where(svg, .svg-style) {
+  width: 1em;
+  height: 1em;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.toast) {
+    transition: none;
+    transform: none;
+  }
+}

@@ -22,6 +22,7 @@ return [
   'command_placeholder' => 'Type a command or search...',
   'command_search'    => 'Search command',
   'no_commands'       => 'No matching commands.',
+  'close_notification' => 'Close notification',
   'close'             => 'Close',
   'clear'             => 'Clear',
   'today'             => 'Today',
