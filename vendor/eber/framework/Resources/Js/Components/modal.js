@@ -60,6 +60,7 @@ const _modalSourceToOverlay = new WeakMap();
 const _modalTrackedOverlays = new Set();
 
 let _modalPrevBodyOverflow = null;
+let _modalPrevHtmlOverflow = null;
 let _modalScrollLocked = false;
 let _modalReducedMotionMql = null;
 let _modalDomObserver = null;
@@ -88,6 +89,11 @@ function _modalLockBodyScroll() {
   if (typeof document === 'undefined' || !document.body || _modalScrollLocked) {
     return;
   }
+  const htmlEl = document.documentElement;
+  if (htmlEl && htmlEl.style) {
+    _modalPrevHtmlOverflow = htmlEl.style.overflow;
+    htmlEl.style.overflow = 'hidden';
+  }
   _modalPrevBodyOverflow = document.body.style.overflow;
   document.body.style.overflow = 'hidden';
   _modalScrollLocked = true;
@@ -100,7 +106,12 @@ function _modalUnlockBodyScrollIfIdle() {
   if (document.querySelector('.modal-overlay')) {
     return;
   }
+  const htmlEl = document.documentElement;
+  if (htmlEl && htmlEl.style) {
+    htmlEl.style.overflow = _modalPrevHtmlOverflow !== null ? _modalPrevHtmlOverflow : '';
+  }
   document.body.style.overflow = _modalPrevBodyOverflow !== null ? _modalPrevBodyOverflow : '';
+  _modalPrevHtmlOverflow = null;
   _modalPrevBodyOverflow = null;
   _modalScrollLocked = false;
 }
@@ -177,10 +188,28 @@ function _modalFinalizeCleanup(overlay, removeNode = true) {
   }
 }
 
+function _modalPrepareOpeningAnimation(overlay, content) {
+  const gsapLib = _modalGetGsap();
+  if (!gsapLib || _modalPrefersReducedMotion()) return false;
+
+  overlay.dataset.animating = 'true';
+  if (typeof gsapLib.set === 'function') {
+    gsapLib.set(overlay, { opacity: 0 });
+    if (content) {
+      gsapLib.set(content, { opacity: 0, scale: 0.9, y: 20 });
+    }
+  }
+  return true;
+}
+
 function _modalAnimateOpen(overlay, content) {
   const gsapLib = _modalGetGsap();
-  if (!gsapLib || _modalPrefersReducedMotion()) return;
+  if (!gsapLib || _modalPrefersReducedMotion()) {
+    delete overlay.dataset.animating;
+    return;
+  }
 
+  overlay.dataset.animating = 'true';
   if (typeof gsapLib.killTweensOf === 'function') {
     gsapLib.killTweensOf([overlay, content]);
   }
@@ -188,7 +217,16 @@ function _modalAnimateOpen(overlay, content) {
   gsapLib.fromTo(
     overlay,
     { opacity: 0 },
-    { opacity: 1, duration: _modalAnimConfig.duration, ease: _modalAnimConfig.ease }
+    {
+      opacity: 1,
+      duration: _modalAnimConfig.duration,
+      ease: _modalAnimConfig.ease,
+      onComplete: () => {
+        if (!content) {
+          delete overlay.dataset.animating;
+        }
+      }
+    }
   );
 
   if (content) {
@@ -201,7 +239,11 @@ function _modalAnimateOpen(overlay, content) {
         y: 0,
         duration: _modalAnimConfig.duration,
         ease: 'back.out(1.2)',
-        delay: 0.05
+        delay: 0.05,
+        clearProps: 'transform,opacity',
+        onComplete: () => {
+          delete overlay.dataset.animating;
+        }
       }
     );
   }
@@ -216,6 +258,7 @@ function _modalCloseOverlay(overlay) {
   const useAnimation = Boolean(gsapLib) && !_modalPrefersReducedMotion() && overlay.dataset.animated === 'true';
 
   if (useAnimation && content) {
+    overlay.dataset.animating = 'true';
     if (typeof gsapLib.killTweensOf === 'function') {
       gsapLib.killTweensOf([overlay, content]);
     }
@@ -439,6 +482,10 @@ export function modal() {
       });
       _modalSourceToOverlay.set(originalModalContentSource, background);
       _modalTrackedOverlays.add(background);
+
+      if (useAnimation) {
+        _modalPrepareOpeningAnimation(background, modalContentContainer);
+      }
 
       _modalStartRemovalObserver();
       _modalLockBodyScroll();
