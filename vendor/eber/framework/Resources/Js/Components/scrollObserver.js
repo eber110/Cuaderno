@@ -22,14 +22,52 @@
  * @css .dl-100 .. .dl-1000 - Retardo de activación en milisegundos (ej. `.dl-200`)
  * @attribute data-ob-threshold - Umbral numérico personalizado entre `0` y `1` (opcional)
  * @attribute data-ob-delay - Retardo personalizado en milisegundos (opcional)
+ * @attribute data-animate-delay - Retardo personalizado en segundos (opcional)
+ * @attribute data-animate-duration - Duración personalizada en segundos (opcional)
  *
  * @returns {void}
  */
 
+const OB_CLASS_REGEX = /(?:^|\s)ob-(?:desk-|mid-|sml-)?(\d+)(?:\s|$)/;
+const DL_CLASS_REGEX = /(?:^|\s)dl-(?:desk-|mid-|sml-)?(\d+)(ms|s)?(?:\s|$)/;
+const DUR_CLASS_REGEX = /(?:^|\s)(?:dur|duration)-(?:desk-|mid-|sml-)?(\d+)(ms|s)?(?:\s|$)/;
+
+const CLASS_TO_EFFECT_MAP = Object.freeze({
+  'fade-in': 'fadeIn',
+  'fade-out': 'fadeOut',
+  'slide-in-left': 'slideInLeft',
+  'slide-in-right': 'slideInRight',
+  'slide-in-top': 'slideInTop',
+  'slide-in-bottom': 'slideInBottom',
+  'slide-out-left': 'slideOutLeft',
+  'slide-out-right': 'slideOutRight',
+  'slide-out-top': 'slideOutTop',
+  'slide-out-bottom': 'slideOutBottom',
+  'zoom-in': 'zoomIn',
+  'zoom-out': 'zoomOut',
+  'scale-in': 'scaleIn',
+  'scale-out': 'scaleOut',
+  'bounce-in': 'bounceIn',
+  'bounce-out': 'bounceOut',
+  'spin': 'spin',
+  'pulse': 'pulse',
+  'pulse-once': 'pulseOnce'
+});
+
+const EFFECT_AND_TEXT_CLASSES = new Set([
+  ...Object.keys(CLASS_TO_EFFECT_MAP),
+  'text-animation'
+]);
+
+const SHARED_POOLS = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const OBSERVED_ELEMENT_META = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+let fineThresholdsCache = null;
+let scrollObserverBooted = false;
+
 /**
- * Obtiene el mapa de observadores activos (función hoisted para evitar TDZ en bundling)
- * 
- * @returns {Map<HTMLElement, IntersectionObserver>}
+ * Obtiene el mapa de observadores activos (para compatibilidad con API pública).
+ *
+ * @returns {Map<Element, IntersectionObserver>}
  */
 function getActiveObservers() {
   if (typeof window !== 'undefined') {
@@ -42,18 +80,21 @@ function getActiveObservers() {
 }
 
 /**
- * Obtiene la lista de umbrales finos (0.00 a 1.00 de 2% en 2%)
- * 
+ * Obtiene la lista de umbrales finos (0.00 a 1.00 de 2% en 2%) cacheada.
+ *
  * @returns {Array<number>}
  */
 function getFineThresholds() {
+  if (fineThresholdsCache) return fineThresholdsCache;
   if (typeof window !== 'undefined' && window._fineThresholds) {
-    return window._fineThresholds;
+    fineThresholdsCache = window._fineThresholds;
+    return fineThresholdsCache;
   }
   const thresholds = [];
   for (let i = 0; i <= 100; i += 2) {
     thresholds.push(i / 100);
   }
+  fineThresholdsCache = thresholds;
   if (typeof window !== 'undefined') {
     window._fineThresholds = thresholds;
   }
@@ -61,83 +102,92 @@ function getFineThresholds() {
 }
 
 /**
- * Mapeo de clases CSS a efectos para compatibilidad con animaciones del framework
- * (Declarado como función hoisted para evitar cualquier ReferenceError en empaquetado minificado)
- * 
- * @returns {Object<string, string>}
+ * Lee de forma segura el atributo class de elementos HTML y SVG.
+ *
+ * @param {Element} el
+ * @returns {string}
  */
-function getClassToEffectMap() {
-  return {
-    'fade-in': 'fadeIn',
-    'fade-out': 'fadeOut',
-    'slide-in-left': 'slideInLeft',
-    'slide-in-right': 'slideInRight',
-    'slide-in-top': 'slideInTop',
-    'slide-in-bottom': 'slideInBottom',
-    'slide-out-left': 'slideOutLeft',
-    'slide-out-right': 'slideOutRight',
-    'slide-out-top': 'slideOutTop',
-    'slide-out-bottom': 'slideOutBottom',
-    'zoom-in': 'zoomIn',
-    'zoom-out': 'zoomOut',
-    'scale-in': 'scaleIn',
-    'scale-out': 'scaleOut',
-    'bounce-in': 'bounceIn',
-    'bounce-out': 'bounceOut',
-    'spin': 'spin',
-    'pulse': 'pulse',
-    'pulse-once': 'pulseOnce'
-  };
+function getElementClassAttr(el) {
+  if (!el || typeof el.getAttribute !== 'function') return '';
+  return el.getAttribute('class') || '';
+}
+
+/**
+ * Calcula el ratio de intersección efectivo respecto al viewport/elemento.
+ *
+ * @param {IntersectionObserverEntry} entry
+ * @returns {number}
+ */
+function computeScrollRatio(entry) {
+  const rect = entry.boundingClientRect;
+  const vh = (typeof window !== 'undefined' && window.innerHeight) || document.documentElement.clientHeight || 0;
+  const enteredDistance = vh - rect.top;
+  const scrollRatio = rect.height > 0 ? (enteredDistance / rect.height) : 0;
+  return Math.min(1, Math.max(entry.intersectionRatio || 0, scrollRatio));
 }
 
 /**
  * Extrae el umbral numérico (0.0 a 1.0) desde las clases ob-N o atributos del elemento.
- * 
- * @param {HTMLElement} el Elemento DOM a inspeccionar.
+ *
+ * @param {Element} el Elemento DOM a inspeccionar.
  * @returns {number} Umbral entre 0.0 y 1.0 (por defecto 0.15).
  */
 export function extractThreshold(el) {
-  if (!el || !el.className) return 0.15;
-  const match = el.className.match(/(?:^|\s)ob-(\d+)(?:\s|$)/);
+  if (!el) return 0.15;
+  const classAttr = getElementClassAttr(el);
+  const match = classAttr.match(OB_CLASS_REGEX);
   if (match) {
     const pct = parseInt(match[1], 10);
     return Math.min(1, Math.max(0, pct / 100));
   }
-  if (el.dataset && el.dataset.obThreshold) {
-    return parseFloat(el.dataset.obThreshold);
+  if (el.dataset && el.dataset.obThreshold !== undefined && el.dataset.obThreshold !== '') {
+    const val = parseFloat(el.dataset.obThreshold);
+    if (!Number.isNaN(val)) return Math.min(1, Math.max(0, val));
   }
   return 0.15;
 }
 
 /**
- * Extrae el retardo en segundos desde las clases dl-N (ej: dl-200 -> 0.2s).
- * 
- * @param {HTMLElement} el Elemento DOM a inspeccionar.
+ * Extrae el retardo en segundos desde las clases dl-N (ej: dl-200 -> 0.2s) o atributos data-animate-delay / data-ob-delay.
+ *
+ * @param {Element} el Elemento DOM a inspeccionar.
  * @returns {number|null} Retardo en segundos o null si no existe.
  */
 export function extractDelay(el) {
-  if (!el || !el.className) return null;
-  const match = el.className.match(/(?:^|\s)dl-(\d+)(ms|s)?(?:\s|$)/);
+  if (!el) return null;
+  const classAttr = getElementClassAttr(el);
+  const match = classAttr.match(DL_CLASS_REGEX);
   if (match) {
     const num = parseFloat(match[1]);
     const unit = match[2] || 'ms';
     return unit === 's' ? num : num / 1000;
   }
-  if (el.dataset && el.dataset.animateDelay) {
-    return parseFloat(el.dataset.animateDelay);
+  if (el.dataset) {
+    if (el.dataset.animateDelay !== undefined && el.dataset.animateDelay !== '') {
+      const val = parseFloat(el.dataset.animateDelay);
+      if (!Number.isNaN(val)) return val;
+    }
+    if (el.dataset.obDelay !== undefined && el.dataset.obDelay !== '') {
+      const raw = String(el.dataset.obDelay).trim();
+      const val = parseFloat(raw);
+      if (!Number.isNaN(val)) {
+        return raw.endsWith('s') && !raw.endsWith('ms') ? val : val / 1000;
+      }
+    }
   }
   return null;
 }
 
 /**
- * Extrae la duración en segundos desde las clases dur-N (ej: dur-400 -> 0.4s).
- * 
- * @param {HTMLElement} el Elemento DOM a inspeccionar.
+ * Extrae la duración en segundos desde las clases dur-N (ej: dur-400 -> 0.4s) o atributos del elemento.
+ *
+ * @param {Element} el Elemento DOM a inspeccionar.
  * @returns {number|null} Duración en segundos o null si no existe.
  */
 export function extractDuration(el) {
-  if (!el || !el.className) return null;
-  const match = el.className.match(/(?:^|\s)(?:dur|duration)-(\d+)(ms|s)?(?:\s|$)/);
+  if (!el) return null;
+  const classAttr = getElementClassAttr(el);
+  const match = classAttr.match(DUR_CLASS_REGEX);
   if (match) {
     const num = parseFloat(match[1]);
     const unit = match[2] || 'ms';
@@ -148,32 +198,32 @@ export function extractDuration(el) {
     if (el.classList.contains('animate-slow')) return 0.8;
     if (el.classList.contains('animate-fast')) return 0.25;
   }
-  if (el.dataset && el.dataset.animateDuration) {
-    return parseFloat(el.dataset.animateDuration);
+  if (el.dataset && el.dataset.animateDuration !== undefined && el.dataset.animateDuration !== '') {
+    const val = parseFloat(el.dataset.animateDuration);
+    if (!Number.isNaN(val)) return val;
   }
   return null;
 }
 
 /**
  * Detecta el nombre del efecto de animación configurado en las clases o atributos del elemento.
- * 
- * @param {HTMLElement} el
- * @returns {string}
+ *
+ * @param {Element} el
+ * @returns {string|null}
  */
 export function extractEffect(el) {
-  if (!el) return 'fadeIn';
-  if (el.dataset && el.dataset.animate) {
-    return el.dataset.animate;
+  if (!el) return null;
+  if (el.dataset && el.dataset.animate !== undefined) {
+    return el.dataset.animate || 'fadeIn';
   }
   if (el.classList) {
-    const effectMap = getClassToEffectMap();
-    for (const cls of Array.from(el.classList)) {
-      if (effectMap[cls]) {
-        return effectMap[cls];
+    for (const cls of el.classList) {
+      if (CLASS_TO_EFFECT_MAP[cls]) {
+        return CLASS_TO_EFFECT_MAP[cls];
       }
     }
   }
-  return el.className && el.className.match(/(?:^|\s)ob-\d+/) ? 'fadeIn' : 'fadeIn';
+  return OB_CLASS_REGEX.test(getElementClassAttr(el)) ? 'fadeIn' : null;
 }
 
 /**
@@ -181,25 +231,31 @@ export function extractEffect(el) {
  * - Si es .text-animation, activa el motor de textos (window.TextAnimator).
  * - Si tiene animaciones CSS/GSAP clásicas, llama a window.animate.
  * - Añade la clase .animated y marca data-ob-animated="true" para hacer visible el elemento.
- * 
- * @param {HTMLElement} el
+ *
+ * @param {Element} el
  * @param {Object} [options={}]
  */
 export function triggerElementAction(el, options = {}) {
   if (!el) return;
-  if (el.dataset.obAnimated === 'true' && !options.infinite) return;
-  el.dataset.obAnimated = 'true';
-  el.classList.add('animated');
+  if (el.dataset?.obAnimated === 'true' && !options.infinite) return;
+  if (el.dataset) {
+    el.dataset.obAnimated = 'true';
+  }
+  el.classList?.add('animated');
 
-  // Disparar evento personalizado en el elemento
-  el.dispatchEvent(new CustomEvent('inview', {
-    bubbles: true,
-    detail: { element: el, options }
-  }));
+  // Disparar evento personalizado una única vez por activación
+  if (!options._skipInviewDispatch) {
+    const detail = options._inviewDetail || { element: el, options };
+    el.dispatchEvent(new CustomEvent('inview', {
+      bubbles: true,
+      detail
+    }));
+  }
 
   // 1. Textos animados (.text-animation)
-  if (el.classList.contains('text-animation')) {
+  if (el.classList?.contains('text-animation')) {
     const runText = () => {
+      if (!el.isConnected) return;
       if (typeof window !== 'undefined' && window.TextAnimator?.playTextAnimation) {
         window.TextAnimator.playTextAnimation(el);
       }
@@ -214,38 +270,116 @@ export function triggerElementAction(el, options = {}) {
   }
 
   // 2. Animaciones clásicas CSS / GSAP del framework mediante window.animate
-  const effect = options.effect || extractEffect(el);
+  const detectedEffect = options.effect || extractEffect(el);
+  const effect = detectedEffect || (!options._skipDefaultEffect ? 'fadeIn' : null);
+
   if (effect && typeof window !== 'undefined' && typeof window.animate === 'function') {
-    window.animate(el, effect, {
-      delay: options.delay !== undefined ? options.delay : extractDelay(el),
-      duration: options.duration !== undefined ? options.duration : extractDuration(el),
-      infinite: options.infinite || el.classList.contains('animate-infinite') || el.dataset.animateInfinite === 'true'
-    });
+    const animOptions = {
+      infinite: Boolean(options.infinite || el.classList?.contains('animate-infinite') || el.dataset?.animateInfinite === 'true')
+    };
+    const delay = options.delay !== undefined ? options.delay : extractDelay(el);
+    const duration = options.duration !== undefined ? options.duration : extractDuration(el);
+    if (delay !== null && delay !== undefined) animOptions.delay = delay;
+    if (duration !== null && duration !== undefined) animOptions.duration = duration;
+
+    window.animate(el, effect, animOptions);
   }
 }
 
 /**
+ * Obtiene o crea un IntersectionObserver compartido por `(root, rootMargin)`.
+ *
+ * @param {Element|null} root
+ * @param {string} rootMargin
+ * @returns {{ observer: IntersectionObserver, entries: Map<Element, Function>, release: Function }}
+ */
+function getSharedPool(root, rootMargin) {
+  const rootKey = root || (typeof document !== 'undefined' ? document : null);
+  let marginMap = SHARED_POOLS?.get(rootKey);
+  if (!marginMap) {
+    marginMap = new Map();
+    SHARED_POOLS?.set(rootKey, marginMap);
+  }
+
+  const normalizedMargin = rootMargin || '0px';
+  let pool = marginMap.get(normalizedMargin);
+  if (pool) return pool;
+
+  const entriesMap = new Map();
+  const observer = new IntersectionObserver((ioEntries) => {
+    ioEntries.forEach(entry => {
+      const handler = entriesMap.get(entry.target);
+      if (handler) handler(entry);
+    });
+  }, {
+    root: root || null,
+    rootMargin: normalizedMargin,
+    threshold: getFineThresholds()
+  });
+
+  pool = {
+    observer,
+    entries: entriesMap,
+    release(target) {
+      observer.unobserve(target);
+      entriesMap.delete(target);
+      if (entriesMap.size === 0) {
+        observer.disconnect();
+        marginMap.delete(normalizedMargin);
+      }
+    }
+  };
+
+  marginMap.set(normalizedMargin, pool);
+  return pool;
+}
+
+/**
+ * Registra un elemento en un pool compartido y guarda su meta para limpieza sin fugas.
+ *
+ * @param {Element} el
+ * @param {Element|null} root
+ * @param {string} rootMargin
+ * @param {Function} handler
+ * @returns {IntersectionObserver}
+ */
+function registerInSharedPool(el, root, rootMargin, handler) {
+  const prevMeta = OBSERVED_ELEMENT_META?.get(el);
+  if (prevMeta) {
+    prevMeta.pool.release(el);
+  }
+  const pool = getSharedPool(root, rootMargin);
+  pool.entries.set(el, handler);
+  OBSERVED_ELEMENT_META?.set(el, { pool });
+  pool.observer.observe(el);
+  return pool.observer;
+}
+
+/**
  * Observa cualquier elemento o lista de elementos del DOM con IntersectionObserver universal.
- * 
- * @param {string|HTMLElement|NodeList|Array} target Selector CSS o elemento(s) a observar.
+ *
+ * @param {string|Element|NodeList|Array} target Selector CSS o elemento(s) a observar.
  * @param {Function} [onEnter=null] Callback ejecutado cuando el elemento entra al umbral (recibe: el, entry).
  * @param {Object} [options={}] Opciones de configuración.
  * @param {number|Array} [options.threshold] Umbral específico (ej: 0.25). Si se omite, se extrae de ob-* o 0.15.
  * @param {string} [options.rootMargin="0px"] Margen del viewport.
- * @param {HTMLElement|null} [options.root=null] Elemento raíz contenedor (null = viewport).
+ * @param {Element|null} [options.root=null] Elemento raíz contenedor (null = viewport).
  * @param {boolean} [options.once=true] Si true, deja de observar tras el primer disparo.
  * @param {Function} [options.onLeave=null] Callback ejecutado cuando el elemento sale del viewport.
- * @returns {Map<HTMLElement, IntersectionObserver>} Mapa de observadores activos.
+ * @returns {Map<Element, IntersectionObserver>} Mapa de observadores activos.
  */
 export function observe(target, onEnter = null, options = {}) {
   const elements = resolveElements(target);
   const activeObservers = getActiveObservers();
   if (elements.length === 0) return activeObservers;
 
+  const hasCallback = typeof onEnter === 'function';
+  const actionOptions = hasCallback ? { ...options, _skipDefaultEffect: true } : options;
+
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) {
     elements.forEach(el => {
-      if (typeof onEnter === 'function') onEnter(el, null);
-      triggerElementAction(el, options);
+      if (hasCallback) onEnter(el, null);
+      triggerElementAction(el, actionOptions);
     });
     return activeObservers;
   }
@@ -253,52 +387,57 @@ export function observe(target, onEnter = null, options = {}) {
   const once = options.once !== false && !options.infinite;
   const rootMargin = options.rootMargin || '0px';
   const root = options.root || null;
-  const fineThresholds = getFineThresholds();
 
   elements.forEach(el => {
-    const threshold = options.threshold !== undefined 
-      ? options.threshold 
+    // Evitar fugas si el mismo elemento ya estaba observado
+    if (activeObservers.has(el) || OBSERVED_ELEMENT_META?.has(el)) {
+      unobserve(el);
+    }
+
+    const threshold = options.threshold !== undefined
+      ? options.threshold
       : extractThreshold(el);
+    const requiredRatio = typeof threshold === 'number' ? threshold : (threshold[0] ?? 0.15);
+    let entered = false;
 
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting && entry.intersectionRatio <= 0) return;
-
-        const rect = entry.boundingClientRect;
-        const vh = window.innerHeight || document.documentElement.clientHeight;
-        const enteredDistance = vh - rect.top;
-        const scrollRatio = rect.height > 0 ? (enteredDistance / rect.height) : 0;
-        const currentRatio = Math.min(1, Math.max(entry.intersectionRatio || 0, scrollRatio));
-        const requiredRatio = typeof threshold === 'number' ? threshold : (threshold[0] ?? 0.15);
-
-        if (currentRatio >= requiredRatio) {
-          el.dispatchEvent(new CustomEvent('inview', {
-            bubbles: true,
-            detail: { entry, ratio: currentRatio }
-          }));
-
-          if (typeof onEnter === 'function') {
-            onEnter(el, entry);
+    const observer = registerInSharedPool(el, root, rootMargin, (entry) => {
+      if (!entry.isIntersecting && entry.intersectionRatio <= 0) {
+        if (entered) {
+          entered = false;
+          if (typeof options.onLeave === 'function') {
+            options.onLeave(el, entry);
           }
+        }
+        return;
+      }
 
-          triggerElementAction(el, options);
+      const currentRatio = computeScrollRatio(entry);
 
-          if (once) {
-            observer.unobserve(el);
-            activeObservers.delete(el);
-          }
-        } else if (!entry.isIntersecting && typeof options.onLeave === 'function') {
+      if (currentRatio >= requiredRatio) {
+        if (entered && !once) return;
+        entered = true;
+
+        if (hasCallback) {
+          onEnter(el, entry);
+        }
+
+        triggerElementAction(el, {
+          ...actionOptions,
+          _inviewDetail: { element: el, entry, ratio: currentRatio, options }
+        });
+
+        if (once) {
+          unobserve(el);
+        }
+      } else if (entered && !entry.isIntersecting) {
+        entered = false;
+        if (typeof options.onLeave === 'function') {
           options.onLeave(el, entry);
         }
-      });
-    }, {
-      root,
-      rootMargin,
-      threshold: fineThresholds
+      }
     });
 
     activeObservers.set(el, observer);
-    observer.observe(el);
   });
 
   return activeObservers;
@@ -306,122 +445,146 @@ export function observe(target, onEnter = null, options = {}) {
 
 /**
  * Deja de observar un elemento o selector específico.
- * 
- * @param {string|HTMLElement|NodeList|Array} target Selector o elemento a desvincular.
+ *
+ * @param {string|Element|NodeList|Array} target Selector o elemento a desvincular.
  */
 export function unobserve(target) {
   const elements = resolveElements(target);
   const activeObservers = getActiveObservers();
   elements.forEach(el => {
-    const obs = activeObservers.get(el);
-    if (obs) {
-      obs.unobserve(el);
-      activeObservers.delete(el);
+    const meta = OBSERVED_ELEMENT_META?.get(el);
+    if (meta) {
+      meta.pool.release(el);
+      OBSERVED_ELEMENT_META.delete(el);
+    } else {
+      const obs = activeObservers.get(el);
+      if (obs) obs.unobserve(el);
     }
+    activeObservers.delete(el);
   });
 }
 
 /**
- * Resuelve selectores, NodeLists, Arrays o elementos individuales en un array plano de HTMLElements.
- * 
+ * Resuelve selectores, NodeLists, Arrays o elementos individuales en un array plano de Elements.
+ *
  * @param {any} target
- * @returns {Array<HTMLElement>}
+ * @returns {Array<Element>}
  */
 function resolveElements(target) {
-  if (!target) return [];
+  if (!target || typeof document === 'undefined') return [];
   if (typeof target === 'string') {
-    return Array.from(document.querySelectorAll(target));
+    try {
+      return Array.from(document.querySelectorAll(target));
+    } catch (_) {
+      return [];
+    }
   }
-  if (target instanceof HTMLElement) {
+  if (typeof Element !== 'undefined' && target instanceof Element) {
     return [target];
   }
-  if (target instanceof NodeList || Array.isArray(target)) {
-    return Array.from(target).filter(item => item instanceof HTMLElement);
+  if (target && target.nodeType === 1) {
+    return [target];
+  }
+  if (typeof target[Symbol.iterator] === 'function') {
+    return Array.from(target).filter(item => item && item.nodeType === 1);
   }
   return [];
 }
 
 /**
+ * Verifica si un elemento pertenece al sistema ob-* o animación declarativa.
+ *
+ * @param {Element} el
+ * @returns {boolean}
+ */
+function isValidObservedTarget(el) {
+  if (!el) return false;
+  if (el.hasAttribute?.('data-observe') || el.hasAttribute?.('data-animate')) return true;
+  const classAttr = getElementClassAttr(el);
+  if (OB_CLASS_REGEX.test(classAttr)) return true;
+  if (el.classList) {
+    for (const cls of el.classList) {
+      if (EFFECT_AND_TEXT_CLASSES.has(cls)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Inicializa el escaneo y monitoreo automático reactivo para contenedores '.observer' y elementos 'ob-*'.
- * 
+ *
  * @function initScrollObserver
  */
 export function initScrollObserver() {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  scrollObserverBooted = true;
 
   if (!('IntersectionObserver' in window)) {
-    document.querySelectorAll('.observer [class*="ob-"], [class*="ob-"], [data-observe]').forEach(el => {
-      triggerElementAction(el);
+    document.querySelectorAll('.observer [class*="ob-"], .observer [data-animate], [class*="ob-"], [data-observe]').forEach(el => {
+      if (isValidObservedTarget(el)) {
+        triggerElementAction(el);
+      }
     });
     return;
   }
 
-  const fineThresholds = getFineThresholds();
+  // 1. Manejo de Contenedores .observer (compartiendo el pool root=null, rootMargin='0px')
+  const childSelector = [
+    '[class*="ob-"]',
+    '.text-animation',
+    '[data-animate]',
+    ...Object.keys(CLASS_TO_EFFECT_MAP).map(c => `.${c}`)
+  ].join(', ');
 
-  // 1. Manejo de Contenedores .observer (cada contenedor tiene su propia instancia aislada)
   const observerContainers = document.querySelectorAll('.observer');
 
   observerContainers.forEach(container => {
     if (container.dataset.obContainerBound === 'true') return;
     container.dataset.obContainerBound = 'true';
 
-    const childSelector = '[class*="ob-"], .slide-in-bottom, .slide-in-top, .slide-in-left, .slide-in-right, .slide-out-bottom, .slide-out-top, .slide-out-left, .slide-out-right, .fade-in, .fade-out, .zoom-in, .zoom-out, .scale-in, .scale-out, .bounce-in, .bounce-out, .spin, .pulse, .pulse-once, .text-animation, [data-animate]';
     const allDescendants = Array.from(container.querySelectorAll(childSelector));
-    const animChildren = allDescendants.filter(el => el.closest('.observer') === container);
+    const animChildren = allDescendants.filter(el => el.closest('.observer') === container && isValidObservedTarget(el));
 
     if (animChildren.length === 0) return;
 
-    const items = animChildren.map(el => {
-      return {
-        element: el,
-        threshold: extractThreshold(el),
-        delay: extractDelay(el),
-        duration: extractDuration(el),
-        effect: extractEffect(el),
-        infinite: el.classList.contains('animate-infinite') || el.dataset.animateInfinite === 'true',
-        animated: false
-      };
-    });
+    const items = animChildren.map(el => ({
+      element: el,
+      threshold: extractThreshold(el),
+      delay: extractDelay(el),
+      duration: extractDuration(el),
+      effect: extractEffect(el),
+      infinite: el.classList.contains('animate-infinite') || el.dataset.animateInfinite === 'true',
+      animated: false
+    }));
 
-    const containerObserver = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting && entry.intersectionRatio <= 0) return;
+    const hasInfinite = items.some(it => it.infinite);
 
-        const rect = entry.boundingClientRect;
-        const vh = window.innerHeight || document.documentElement.clientHeight;
-        const enteredDistance = vh - rect.top;
-        const scrollRatio = rect.height > 0 ? (enteredDistance / rect.height) : 0;
-        const currentRatio = Math.min(1, Math.max(entry.intersectionRatio || 0, scrollRatio));
+    registerInSharedPool(container, null, '0px', (entry) => {
+      if (!entry.isIntersecting && entry.intersectionRatio <= 0) return;
 
-        let allDone = true;
+      const currentRatio = computeScrollRatio(entry);
+      let allDone = true;
 
-        items.forEach(item => {
-          if (item.animated && !item.infinite) return;
+      items.forEach(item => {
+        if (item.animated && !item.infinite) return;
 
-          if (currentRatio >= item.threshold) {
-            item.animated = true;
-            triggerElementAction(item.element, {
-              delay: item.delay,
-              duration: item.duration,
-              infinite: item.infinite,
-              effect: item.effect
-            });
-          } else {
-            allDone = false;
-          }
-        });
-
-        if (allDone && !items.some(it => it.infinite)) {
-          containerObserver.unobserve(container);
+        if (currentRatio >= item.threshold) {
+          item.animated = true;
+          triggerElementAction(item.element, {
+            delay: item.delay,
+            duration: item.duration,
+            infinite: item.infinite,
+            effect: item.effect
+          });
+        } else {
+          allDone = false;
         }
       });
-    }, {
-      root: null,
-      threshold: fineThresholds,
-      rootMargin: '0px 0px 0px 0px'
-    });
 
-    containerObserver.observe(container);
+      if (allDone && !hasInfinite) {
+        unobserve(container);
+      }
+    });
   });
 
   // 2. Manejo de Elementos Autónomos (fuera de cualquier contenedor .observer)
@@ -429,6 +592,8 @@ export function initScrollObserver() {
   autonomousElements.forEach(el => {
     if (el.closest('.observer')) return;
     if (el.dataset.obElementBound === 'true') return;
+    if (!el.hasAttribute('data-observe') && !OB_CLASS_REGEX.test(getElementClassAttr(el))) return;
+
     el.dataset.obElementBound = 'true';
 
     const threshold = extractThreshold(el);
@@ -437,34 +602,23 @@ export function initScrollObserver() {
     const effect = extractEffect(el);
     const infinite = el.classList.contains('animate-infinite') || el.dataset.animateInfinite === 'true';
 
-    const singleObserver = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (!entry.isIntersecting && entry.intersectionRatio <= 0) return;
+    registerInSharedPool(el, null, '0px', (entry) => {
+      if (!entry.isIntersecting && entry.intersectionRatio <= 0) return;
 
-        const rect = entry.boundingClientRect;
-        const vh = window.innerHeight || document.documentElement.clientHeight;
-        const enteredDistance = vh - rect.top;
-        const scrollRatio = rect.height > 0 ? (enteredDistance / rect.height) : 0;
-        const currentRatio = Math.min(1, Math.max(entry.intersectionRatio || 0, scrollRatio));
+      const currentRatio = computeScrollRatio(entry);
 
-        if (currentRatio >= threshold) {
-          triggerElementAction(el, {
-            delay,
-            duration,
-            infinite,
-            effect
-          });
-          if (!infinite) {
-            singleObserver.unobserve(el);
-          }
+      if (currentRatio >= threshold) {
+        triggerElementAction(el, {
+          delay,
+          duration,
+          infinite,
+          effect
+        });
+        if (!infinite) {
+          unobserve(el);
         }
-      });
-    }, {
-      root: null,
-      threshold: fineThresholds
+      }
     });
-
-    singleObserver.observe(el);
   });
 }
 
@@ -476,7 +630,7 @@ export function scrollObserver() {
 }
 
 // Auto-inicialización y exposición global segura
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.ScrollObserver = {
     observe,
     unobserve,
@@ -492,9 +646,13 @@ if (typeof window !== 'undefined') {
   // Helper directo global
   window.observe = observe;
 
+  const bootIfNeeded = () => {
+    if (!scrollObserverBooted) initScrollObserver();
+  };
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => initScrollObserver());
+    document.addEventListener('DOMContentLoaded', bootIfNeeded, { once: true });
   } else {
-    setTimeout(() => initScrollObserver(), 0);
+    setTimeout(bootIfNeeded, 0);
   }
 }

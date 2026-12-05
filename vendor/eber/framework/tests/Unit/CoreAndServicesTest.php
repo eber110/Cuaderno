@@ -913,4 +913,123 @@ PHP);
   }
 });
 
+$runner->test('Base\\Module\\MinifyModule & LoadViewStyle - Empaquetado único de Charts y regresión Gsap', function (ModularSuiteRunner $r): void {
+  $sandbox = str_replace('\\', '/', sys_get_temp_dir() . '/frame_charts_bundle_' . bin2hex(random_bytes(5)));
+  $chartsDst = $sandbox . '/App/Rsc/Library/Charts';
+  $gsapDst = $sandbox . '/App/Rsc/Library/Gsap';
+  @mkdir($chartsDst, 0755, true);
+  @mkdir($gsapDst, 0755, true);
+
+  foreach (scandir(ROOT_PATH . '/Resources/Library/Charts') ?: [] as $f) {
+    if ($f !== '.' && $f !== '..' && is_file(ROOT_PATH . '/Resources/Library/Charts/' . $f)) {
+      @copy(ROOT_PATH . '/Resources/Library/Charts/' . $f, $chartsDst . '/' . $f);
+    }
+  }
+  foreach (scandir(ROOT_PATH . '/Resources/Library/Gsap') ?: [] as $f) {
+    if ($f !== '.' && $f !== '..' && is_file(ROOT_PATH . '/Resources/Library/Gsap/' . $f)) {
+      @copy(ROOT_PATH . '/Resources/Library/Gsap/' . $f, $gsapDst . '/' . $f);
+    }
+  }
+
+  $runLibraryCall = static function (string $envMode, string $libName) use ($sandbox): array {
+    $tmpScript = tempnam(sys_get_temp_dir(), 'frame_lib_sub_') . '.php';
+    $sandboxLit = var_export($sandbox, true);
+    $rootLit = var_export(ROOT_PATH, true);
+    $envLit = var_export($envMode, true);
+    $libLit = var_export($libName, true);
+    file_put_contents($tmpScript, <<<PHP
+<?php
+define('ROOT_PATH', {$sandboxLit});
+define('FRAMEWORK_PATH', {$rootLit} . '/');
+\$_ENV['APP_ENV'] = {$envLit};
+\$_SERVER['APP_ENV'] = {$envLit};
+require_once {$rootLit} . '/vendor/autoload.php';
+require_once {$rootLit} . '/config.php';
+\$lvs = new \\Core\\ConfigLoader\\LoadViewStyle();
+ob_start();
+\$lvs->library({$libLit});
+echo ob_get_clean();
+PHP);
+    $out = [];
+    $code = 1;
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($tmpScript) . ' 2>&1', $out, $code);
+    @unlink($tmpScript);
+    return ['code' => $code, 'output' => trim(implode("\n", $out))];
+  };
+
+  try {
+    // 1. Fallback sin bundle: emite charts.js?v=... con type="module" y charts.css?v=... sin fetchpriority="high"
+    $resFallback = $runLibraryCall('testing', 'Charts');
+    $r->assertSame(0, $resFallback['code'], 'Subproceso fallback Charts debe terminar con código 0: ' . $resFallback['output']);
+    $r->assert(
+      str_contains($resFallback['output'], '/App/Rsc/Library/Charts/charts.css?v=')
+      && str_contains($resFallback['output'], '/App/Rsc/Library/Charts/charts.js?v=')
+      && str_contains($resFallback['output'], 'type="module"')
+      && !str_contains($resFallback['output'], 'fetchpriority="high"')
+      && !str_contains($resFallback['output'], 'arcMeter.js'),
+      'Sin bundle empaquetado, library(Charts) debe emitir charts.js type="module" y charts.css sin fetchpriority="high"'
+    );
+
+    // 2. Empaquetado con MinifyModule::minifyChartsLibrary()
+    $bundleRes = \Base\Module\MinifyModule::minifyChartsLibrary($chartsDst, false);
+    $r->assert(!empty($bundleRes['jsPath']) && is_file($chartsDst . '/charts.min.js'), 'minifyChartsLibrary debe generar charts.min.js');
+    $r->assert(!empty($bundleRes['cssPath']) && is_file($chartsDst . '/charts.min.css'), 'minifyChartsLibrary debe generar charts.min.css');
+
+    $minJsContent = (string)file_get_contents($chartsDst . '/charts.min.js');
+    $minCssContent = (string)file_get_contents($chartsDst . '/charts.min.css');
+    $r->assert(
+      !preg_match('/^\s*import\s+[\s\S]*?from\s+/m', $minJsContent)
+      && !preg_match('/^\s*export\s+/m', $minJsContent)
+      && str_contains($minJsContent, 'window.initCharts'),
+      'charts.min.js debe ser IIFE autocontenido sin import/export y con window.initCharts'
+    );
+    $r->assert(str_contains($minCssContent, '.mono-chart-svg'), 'charts.min.css debe contener las reglas CSS de Charts');
+
+    $jsMtime = (int)@filemtime($chartsDst . '/charts.min.js');
+    $cssMtime = (int)@filemtime($chartsDst . '/charts.min.css');
+
+    // 3. Modo disco tras empaquetar: solo charts.min.css?v= y charts.min.js?v= defer
+    $resDisk = $runLibraryCall('testing', 'Charts');
+    $r->assertSame(0, $resDisk['code'], 'Subproceso disco Charts minificado debe terminar con código 0: ' . $resDisk['output']);
+    $r->assert(
+      str_contains($resDisk['output'], '/App/Rsc/Library/Charts/charts.min.css?v=' . $cssMtime . '"')
+      && str_contains($resDisk['output'], '/App/Rsc/Library/Charts/charts.min.js?v=' . $jsMtime . '" defer></script>')
+      && !str_contains($resDisk['output'], '/charts.css?v=')
+      && !str_contains($resDisk['output'], '/charts.js?v=')
+      && !str_contains($resDisk['output'], 'type="module"')
+      && !str_contains($resDisk['output'], 'fetchpriority="high"')
+      && !str_contains($resDisk['output'], 'arcMeter.js'),
+      'Tras empaquetar, library(Charts) en disco debe emitir únicamente charts.min.css?v= y charts.min.js?v= defer'
+    );
+
+    // 4. Modo producción con Cache/assets-manifest.php tras empaquetar
+    $resMan = \Core\ConfigLoader\LoadViewStyle::generateAssetsManifest($sandbox);
+    $r->assert(!empty($resMan['written']), 'generateAssetsManifest debe escribir Cache/assets-manifest.php');
+    $resProd = $runLibraryCall('production', 'Charts');
+    $r->assertSame(0, $resProd['code'], 'Subproceso producción Charts minificado debe terminar con código 0: ' . $resProd['output']);
+    $r->assert(
+      str_contains($resProd['output'], '/App/Rsc/Library/Charts/charts.min.css?v=' . $cssMtime . '"')
+      && str_contains($resProd['output'], '/App/Rsc/Library/Charts/charts.min.js?v=' . $jsMtime . '" defer></script>')
+      && !str_contains($resProd['output'], '/charts.css?v=')
+      && !str_contains($resProd['output'], '/charts.js?v=')
+      && !str_contains($resProd['output'], 'type="module"')
+      && !str_contains($resProd['output'], 'fetchpriority="high"')
+      && !str_contains($resProd['output'], 'arcMeter.js'),
+      'En producción con assets-manifest.php, library(Charts) debe emitir únicamente charts.min.css?v= y charts.min.js?v= defer'
+    );
+
+    // 5. Regresión de Gsap: sigue emitiendo gsap.min.js antes que ScrollTrigger.min.js
+    $resGsap = $runLibraryCall('production', 'Gsap');
+    $r->assertSame(0, $resGsap['code'], 'Subproceso Gsap debe terminar con código 0: ' . $resGsap['output']);
+    $posGsap = strpos($resGsap['output'], '/App/Rsc/Library/Gsap/gsap.min.js?v=');
+    $posScroll = strpos($resGsap['output'], '/App/Rsc/Library/Gsap/ScrollTrigger.min.js?v=');
+    $r->assert(
+      $posGsap !== false && $posScroll !== false && $posGsap < $posScroll,
+      'library(Gsap) debe seguir cargando gsap.min.js antes que ScrollTrigger.min.js'
+    );
+  } finally {
+    frameSuiteRmDir($sandbox);
+  }
+});
+
 exit($runner->finish() ? 0 : 1);

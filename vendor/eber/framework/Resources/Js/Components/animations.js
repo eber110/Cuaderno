@@ -15,12 +15,33 @@
  * window.animate(document.querySelector('.card'), 'slideInBottom', { duration: 0.6 });
  *
  * @css .fade-in / .slide-in-bottom / .zoom-in - Clases de animación de entrada
- * @css .hover-scale / .hover-lift - Animaciones interactivas al hacer hover
- * @attribute data-anim - Nombre personalizado del efecto de animación (opcional)
+ * @css .hover-scale / .hover-lift / .hover-press - Animaciones interactivas al hacer hover o clic
+ * @attribute data-animate - Nombre personalizado del efecto de animación (opcional, ej. `fadeIn`)
+ * @attribute data-animate-trigger - Modo de disparo: `scroll` (defecto) o `load` (opcional)
+ * @attribute data-animate-duration - Duración en segundos (opcional)
+ * @attribute data-animate-delay - Retardo en segundos (opcional)
+ * @attribute data-animate-ease - Función de easing GSAP/CSS (opcional)
+ * @attribute data-animate-infinite - Repetir indefinidamente si es `"true"` (opcional)
  * @requires gsap - GreenSock Animation Platform (opcional, usa fallback CSS si no está presente)
  *
  * @returns {void}
  */
+
+let gsapEffectsRegistered = false;
+let animationsBooted = false;
+let sharedDataAnimateObserver = null;
+const dataAnimateConfigMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+/**
+ * Indica si el usuario prefiere movimiento reducido en el sistema operativo.
+ *
+ * @returns {boolean}
+ */
+function prefersReducedMotion() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 /**
  * Funciones de verificación dinámica para GSAP y plugins
@@ -36,7 +57,7 @@ function hasScrollTrigger() {
 /**
  * Detecta el ángulo de rotación previo de un elemento por variables CSS o clases.
  *
- * @param {HTMLElement} el
+ * @param {Element} el
  * @returns {number}
  */
 function getElementRotation(el) {
@@ -46,7 +67,8 @@ function getElementRotation(el) {
     const parsed = parseFloat(cssVarRot);
     if (!isNaN(parsed)) return parsed;
   }
-  const rotMatch = el.className?.match(/(?:^|\s)text-rotate-(n)?(\d+)/);
+  const classAttr = typeof el.getAttribute === 'function' ? (el.getAttribute('class') || '') : '';
+  const rotMatch = classAttr.match(/(?:^|\s)text-rotate-(n)?(\d+)/);
   if (rotMatch) {
     return (rotMatch[1] === 'n' ? -1 : 1) * parseFloat(rotMatch[2]);
   }
@@ -82,36 +104,13 @@ const effectToClassMap = {
 };
 
 /**
- * Mapeo inverso de clases CSS (kebab-case) a nombres de efecto (camelCase)
- */
-const classToEffectMap = {
-  'fade-in': 'fadeIn',
-  'fade-out': 'fadeOut',
-  'slide-in-left': 'slideInLeft',
-  'slide-in-right': 'slideInRight',
-  'slide-in-top': 'slideInTop',
-  'slide-in-bottom': 'slideInBottom',
-  'slide-out-left': 'slideOutLeft',
-  'slide-out-right': 'slideOutRight',
-  'slide-out-top': 'slideOutTop',
-  'slide-out-bottom': 'slideOutBottom',
-  'zoom-in': 'zoomIn',
-  'zoom-out': 'zoomOut',
-  'scale-in': 'scaleIn',
-  'scale-out': 'scaleOut',
-  'bounce-in': 'bounceIn',
-  'bounce-out': 'bounceOut',
-  'spin': 'spin',
-  'pulse': 'pulse',
-  'pulse-once': 'pulseOnce'
-};
-
-/**
  * Registra efectos personalizados en GSAP para máxima compatibilidad
  */
 function registerGsapEffects() {
-  if (!hasGsap()) return;
+  if (!hasGsap() || gsapEffectsRegistered) return;
+  gsapEffectsRegistered = true;
 
+  const gsap = window.gsap;
   const defaultDuration = 0.4;
   const defaultEase = 'power2.out';
   const elasticEase = 'back.out(1.5)';
@@ -180,36 +179,25 @@ function registerGsapEffects() {
     defaults: { duration: defaultDuration, ease: inEase }
   });
 
-  // 4. Zoom / Scale
-  gsap.registerEffect({
-    name: 'zoomIn',
-    effect: (targets, config) => {
-      const rot = config.rotation !== undefined ? config.rotation : 0;
-      return gsap.fromTo(targets, { scale: 0.85, opacity: 0, rotation: rot }, { scale: 1, opacity: 1, rotation: rot, ...config });
-    },
-    defaults: { duration: defaultDuration, ease: defaultEase }
-  });
+  // 4. Zoom / Scale (alias unificados)
+  for (const name of ['zoomIn', 'scaleIn']) {
+    gsap.registerEffect({
+      name,
+      effect: (targets, config) => {
+        const rot = config.rotation !== undefined ? config.rotation : 0;
+        return gsap.fromTo(targets, { scale: 0.85, opacity: 0, rotation: rot }, { scale: 1, opacity: 1, rotation: rot, ...config });
+      },
+      defaults: { duration: defaultDuration, ease: defaultEase }
+    });
+  }
 
-  gsap.registerEffect({
-    name: 'zoomOut',
-    effect: (targets, config) => gsap.to(targets, { scale: 0.85, opacity: 0, ...config }),
-    defaults: { duration: defaultDuration, ease: inEase }
-  });
-
-  gsap.registerEffect({
-    name: 'scaleIn',
-    effect: (targets, config) => {
-      const rot = config.rotation !== undefined ? config.rotation : 0;
-      return gsap.fromTo(targets, { scale: 0.85, opacity: 0, rotation: rot }, { scale: 1, opacity: 1, rotation: rot, ...config });
-    },
-    defaults: { duration: defaultDuration, ease: defaultEase }
-  });
-
-  gsap.registerEffect({
-    name: 'scaleOut',
-    effect: (targets, config) => gsap.to(targets, { scale: 0.85, opacity: 0, ...config }),
-    defaults: { duration: defaultDuration, ease: inEase }
-  });
+  for (const name of ['zoomOut', 'scaleOut']) {
+    gsap.registerEffect({
+      name,
+      effect: (targets, config) => gsap.to(targets, { scale: 0.85, opacity: 0, ...config }),
+      defaults: { duration: defaultDuration, ease: inEase }
+    });
+  }
 
   // 5. Bounce
   gsap.registerEffect({
@@ -273,21 +261,29 @@ function registerGsapEffects() {
 
 /**
  * Helper global para animar elementos con soporte de fallback CSS.
- * Expueto como `window.animate(element, effect, options)`.
- * 
- * @param {HTMLElement|string} element - Elemento o selector a animar
+ * Expuesto como `window.animate(element, effect, options)`.
+ *
+ * @param {Element|string} element - Elemento o selector a animar
  * @param {string} effectName - Nombre de la animación (ej. 'fadeIn', 'slideInLeft')
  * @param {Object} [options={}] - Parámetros de configuración adicionales
  */
 export function animate(element, effectName, options = {}) {
+  if (typeof document === 'undefined') return;
   const el = typeof element === 'string' ? document.querySelector(element) : element;
-  if (!el) {
-    console.warn(`[animate] Elemento no encontrado:`, element);
+  if (!el) return;
+
+  // Respetar preferencia de movimiento reducido del sistema
+  if (prefersReducedMotion() && !options.ignoreReducedMotion) {
+    el.classList.add('animated');
+    if (typeof options.onComplete === 'function') {
+      options.onComplete();
+    }
     return;
   }
 
   // 1. ANIMACIÓN MEDIANTE GSAP (Si está disponible)
-  if (hasGsap() && typeof gsap !== 'undefined' && gsap.effects && gsap.effects[effectName]) {
+  if (hasGsap() && window.gsap.effects?.[effectName]) {
+    const gsap = window.gsap;
     const gsapOptions = { ...options };
 
     // Si infinite es true, convertir al estándar de GSAP (repeat: -1); siempre eliminar para evitar 'Invalid property infinite'
@@ -301,17 +297,12 @@ export function animate(element, effectName, options = {}) {
       gsapOptions.rotation = initialRot;
     }
 
-    // Si se especifica cleanup, lo hacemos al completar
+    // Limpiar propiedades temporales inline de GSAP al completar para devolver el control al CSS
     const originalComplete = gsapOptions.onComplete;
+    const clearList = gsapOptions.clearProps || 'scale,translate,opacity,rotation';
     gsapOptions.onComplete = () => {
-      // Limpiar propiedades temporales inline de GSAP para devolver el control al CSS
-      gsap.set(el, { clearProps: gsapOptions.clearProps || 'scale,translate,opacity,rotation' });
-      if (initialRot !== 0) {
-        el.style.setProperty('--text-rotate', `${initialRot}deg`);
-        el.style.rotate = `${initialRot}deg`;
-        el.style.removeProperty('transform');
-      }
-      if (originalComplete) originalComplete();
+      gsap.set(el, { clearProps: clearList });
+      if (typeof originalComplete === 'function') originalComplete();
     };
 
     el.classList.add('animated');
@@ -321,19 +312,19 @@ export function animate(element, effectName, options = {}) {
 
   // 2. FALLBACK MEDIANTE CSS TRANSITIONS/KEYFRAMES
   const cssClass = effectToClassMap[effectName] || effectName;
-  
+
   // Detener animaciones previas
   el.classList.remove('animated', ...Object.values(effectToClassMap));
-  
+
   // Forzar reflow para reiniciar la animación en el navegador
   void el.offsetWidth;
 
   // Aplicar configuraciones personalizadas mediante variables CSS locales
-  if (options.duration) {
+  if (options.duration !== undefined && options.duration !== null) {
     const ms = typeof options.duration === 'number' ? `${options.duration * 1000}ms` : options.duration;
     el.style.setProperty('--animate-duration', ms);
   }
-  if (options.delay) {
+  if (options.delay !== undefined && options.delay !== null) {
     const ms = typeof options.delay === 'number' ? `${options.delay * 1000}ms` : options.delay;
     el.style.setProperty('--animate-delay', ms);
   }
@@ -345,7 +336,6 @@ export function animate(element, effectName, options = {}) {
   const handleAnimationEnd = (e) => {
     if (e.target !== el) return;
     el.removeEventListener('animationend', handleAnimationEnd);
-    el.removeEventListener('webkitAnimationEnd', handleAnimationEnd);
 
     // Limpieza si se solicita
     if (options.clearProps) {
@@ -361,21 +351,23 @@ export function animate(element, effectName, options = {}) {
   };
 
   el.addEventListener('animationend', handleAnimationEnd);
-  el.addEventListener('webkitAnimationEnd', handleAnimationEnd);
 
   // Aplicar clases para disparar animación CSS
   el.classList.add('animated', cssClass);
 }
 
-// Exponer la función al contexto global
-window.animate = animate;
+// Exponer la función al contexto global de forma segura
+if (typeof window !== 'undefined') {
+  window.animate = animate;
+}
 
 /**
  * Vincula de forma inteligente las animaciones de interacción con el mouse (hover, active) usando GSAP
  * si está disponible, permitiendo una personalización transparente con variables CSS.
  */
 function handleGsapHoverIn(el) {
-  if (!el || typeof gsap === 'undefined') return;
+  if (!el || !hasGsap() || prefersReducedMotion()) return;
+  const gsap = window.gsap;
   const style = getComputedStyle(el);
   const durationIn = parseFloat(style.getPropertyValue('--hover-duration-in')) / 1000 || 0.25;
 
@@ -437,63 +429,69 @@ function handleGsapHoverIn(el) {
 }
 
 function handleGsapHoverOut(el) {
-  if (!el || typeof gsap === 'undefined') return;
+  if (!el || !hasGsap()) return;
+  const gsap = window.gsap;
   const style = getComputedStyle(el);
   const durationOut = parseFloat(style.getPropertyValue('--hover-duration-out')) / 1000 || 0.35;
 
-  if (el.classList.contains('hover-scale') || el.classList.contains('hover-shrink') || el.classList.contains('hover-tilt')) {
-    gsap.to(el, { scale: 1, rotation: 0, duration: durationOut, ease: 'power2.out', overwrite: 'auto' });
+  if (el.classList.contains('hover-scale') || el.classList.contains('hover-shrink')) {
+    gsap.to(el, { scale: 1, duration: durationOut, ease: 'power2.out', overwrite: 'auto', clearProps: 'scale' });
+  }
+
+  if (el.classList.contains('hover-tilt')) {
+    gsap.to(el, { scale: 1, rotation: 0, duration: durationOut, ease: 'power2.out', overwrite: 'auto', clearProps: 'scale,rotation' });
   }
 
   if (el.classList.contains('hover-scale-soft')) {
     const duration = parseFloat(style.getPropertyValue('--hover-duration-soft')) / 1000 || 0.35;
-    gsap.to(el, { 
-      scale: 1, 
-      boxShadow: '0px 0px 0px rgba(0,0,0,0)', 
-      duration: duration, 
-      ease: 'power2.out', 
+    gsap.to(el, {
+      scale: 1,
+      boxShadow: '0px 0px 0px rgba(0,0,0,0)',
+      duration: duration,
+      ease: 'power2.out',
       overwrite: 'auto',
       clearProps: 'boxShadow,scale'
     });
   }
 
   if (el.classList.contains('hover-lift')) {
-    gsap.to(el, { 
-      y: 0, 
-      boxShadow: '0px 0px 0px rgba(0,0,0,0)', 
-      duration: durationOut, 
-      ease: 'power2.out', 
+    gsap.to(el, {
+      y: 0,
+      boxShadow: '0px 0px 0px rgba(0,0,0,0)',
+      duration: durationOut,
+      ease: 'power2.out',
       overwrite: 'auto',
       clearProps: 'boxShadow,y'
     });
   }
 
   if (el.classList.contains('hover-lift-ns') || el.classList.contains('hover-lift-no-shadow')) {
-    gsap.to(el, { y: 0, duration: durationOut, ease: 'power2.out', overwrite: 'auto' });
+    gsap.to(el, { y: 0, duration: durationOut, ease: 'power2.out', overwrite: 'auto', clearProps: 'y' });
   }
 
   if (el.classList.contains('hover-slide-right')) {
-    gsap.to(el, { x: 0, duration: durationOut, ease: 'power2.out', overwrite: 'auto' });
+    gsap.to(el, { x: 0, duration: durationOut, ease: 'power2.out', overwrite: 'auto', clearProps: 'x' });
   }
 
   if (el.classList.contains('hover-spin')) {
-    gsap.to(el, { rotation: 0, duration: 0.6, ease: 'power2.out', overwrite: 'auto' });
+    gsap.to(el, { rotation: 0, duration: 0.6, ease: 'power2.out', overwrite: 'auto', clearProps: 'rotation' });
   }
 
   if (el.classList.contains('hover-glow')) {
-    gsap.to(el, { filter: 'drop-shadow(0px 0px 0px rgba(0,0,0,0))', duration: durationOut, ease: 'power2.out', overwrite: 'auto' });
+    gsap.to(el, { filter: 'drop-shadow(0px 0px 0px rgba(0,0,0,0))', duration: durationOut, ease: 'power2.out', overwrite: 'auto', clearProps: 'filter' });
   }
 
   if (el.classList.contains('hover-arrow')) {
     const arrow = el.querySelector('svg, i');
     if (arrow) {
-      gsap.to(arrow, { x: 0, duration: durationOut, ease: 'power2.out', overwrite: 'auto' });
+      gsap.to(arrow, { x: 0, duration: durationOut, ease: 'power2.out', overwrite: 'auto', clearProps: 'x' });
     }
   }
 }
 
 function handleGsapPressIn(el) {
-  if (!el || typeof gsap === 'undefined') return;
+  if (!el || !hasGsap() || prefersReducedMotion()) return;
+  const gsap = window.gsap;
   const style = getComputedStyle(el);
   const config = { scale: 0.97, y: 2, duration: 0.1, ease: 'power2.out', overwrite: 'auto' };
   if (el.classList.contains('hover-lift')) {
@@ -503,22 +501,54 @@ function handleGsapPressIn(el) {
 }
 
 function handleGsapPressOut(el) {
-  if (!el || typeof gsap === 'undefined') return;
+  if (!el || !hasGsap()) return;
+  const gsap = window.gsap;
   const style = getComputedStyle(el);
   const durationOut = parseFloat(style.getPropertyValue('--hover-duration-out')) / 1000 || 0.35;
-  const hasLift = el.classList.contains('hover-lift') || el.classList.contains('hover-lift-ns') || el.classList.contains('hover-lift-no-shadow');
-  const yVal = hasLift ? (style.getPropertyValue('--hover-y').trim() || '-6px') : 0;
-  const scaleVal = el.classList.contains('hover-scale') ? (parseFloat(style.getPropertyValue('--hover-scale')) || 1.05) : 1;
-  const shadowVal = el.classList.contains('hover-lift') ? (style.getPropertyValue('--hover-shadow').trim() || '0 10px 20px rgba(0, 0, 0, 0.15)') : 'none';
 
-  gsap.to(el, {
+  let isHovered = false;
+  if (el.isConnected && typeof el.matches === 'function') {
+    try { isHovered = el.matches(':hover'); } catch (_) { isHovered = false; }
+  }
+
+  const hasLiftBox = el.classList.contains('hover-lift');
+  const hasLiftNoShadow = el.classList.contains('hover-lift-ns') || el.classList.contains('hover-lift-no-shadow');
+  const hasLift = hasLiftBox || hasLiftNoShadow;
+
+  let scaleVal = 1;
+  if (isHovered) {
+    if (el.classList.contains('hover-scale')) {
+      scaleVal = parseFloat(style.getPropertyValue('--hover-scale')) || 1.05;
+    } else if (el.classList.contains('hover-scale-soft')) {
+      const scaleSoft = parseFloat(style.getPropertyValue('--hover-scale-soft'));
+      scaleVal = (!isNaN(scaleSoft) && scaleSoft > 1.005) ? scaleSoft : 1.02;
+    } else if (el.classList.contains('hover-shrink')) {
+      scaleVal = parseFloat(style.getPropertyValue('--hover-scale-shrink')) || 0.95;
+    }
+  }
+
+  const yVal = (isHovered && hasLift) ? (style.getPropertyValue('--hover-y').trim() || '-6px') : 0;
+
+  const tweenConfig = {
     scale: scaleVal,
     y: yVal,
-    boxShadow: shadowVal,
     duration: durationOut,
     ease: 'power2.out',
     overwrite: 'auto'
-  });
+  };
+
+  if (hasLiftBox) {
+    if (isHovered) {
+      tweenConfig.boxShadow = style.getPropertyValue('--hover-shadow').trim() || '0 10px 20px rgba(0, 0, 0, 0.15)';
+    } else {
+      tweenConfig.boxShadow = '0px 0px 0px rgba(0,0,0,0)';
+      tweenConfig.clearProps = 'scale,y,boxShadow';
+    }
+  } else if (!isHovered || (scaleVal === 1 && yVal === 0)) {
+    tweenConfig.clearProps = 'scale,y';
+  }
+
+  gsap.to(el, tweenConfig);
 }
 
 /**
@@ -528,7 +558,7 @@ function handleGsapPressOut(el) {
  * para elementos estáticos como dinámicos (cargados por fetch, innerHTML, pestañas o modales).
  */
 export function initGsapHoverAnimations() {
-  if (!hasGsap()) return;
+  if (!hasGsap() || typeof document === 'undefined') return;
 
   if (typeof window !== 'undefined' && !window.__gsapHoverDelegated) {
     window.__gsapHoverDelegated = true;
@@ -548,41 +578,70 @@ export function initGsapHoverAnimations() {
       '.hover-arrow'
     ];
     const selectorStr = hoverSelectors.join(', ');
+    let activePressedEl = null;
 
     document.addEventListener('mouseover', (e) => {
-      const el = e.target.closest(selectorStr);
+      const el = e.target?.closest?.(selectorStr);
       if (!el) return;
       if (e.relatedTarget && el.contains(e.relatedTarget)) return;
       handleGsapHoverIn(el);
     }, true);
 
     document.addEventListener('mouseout', (e) => {
-      const el = e.target.closest(selectorStr);
+      const el = e.target?.closest?.(selectorStr);
       if (!el) return;
       if (e.relatedTarget && el.contains(e.relatedTarget)) return;
       handleGsapHoverOut(el);
     }, true);
 
     document.addEventListener('mousedown', (e) => {
-      const el = e.target.closest('.hover-press');
+      const el = e.target?.closest?.('.hover-press');
       if (!el) return;
+      activePressedEl = el;
       handleGsapPressIn(el);
     }, true);
 
-    const releaseHandler = (e) => {
-      const el = e.target.closest('.hover-press');
-      if (!el) return;
+    const releasePressed = () => {
+      if (!activePressedEl) return;
+      const el = activePressedEl;
+      activePressedEl = null;
       handleGsapPressOut(el);
     };
 
-    document.addEventListener('mouseup', releaseHandler, true);
+    document.addEventListener('mouseup', releasePressed, true);
+    window.addEventListener('blur', releasePressed);
   }
+}
+
+/**
+ * Obtiene o crea el IntersectionObserver único compartido para el fallback de `[data-animate]`.
+ *
+ * @returns {IntersectionObserver|null}
+ */
+function getSharedDataAnimateObserver() {
+  if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return null;
+  if (!sharedDataAnimateObserver) {
+    sharedDataAnimateObserver = new IntersectionObserver((entries, observer) => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        const target = entry.target;
+        const cfg = dataAnimateConfigMap?.get(target) || { effect: 'fadeIn', options: {}, infinite: false };
+        target.style.removeProperty('opacity');
+        animate(target, cfg.effect, cfg.options);
+        if (!cfg.infinite) {
+          observer.unobserve(target);
+          dataAnimateConfigMap?.delete(target);
+        }
+      });
+    }, { threshold: 0.15 });
+  }
+  return sharedDataAnimateObserver;
 }
 
 /**
  * Inicializa el sistema reactivo de animaciones con IntersectionObserver.
  * Delega la gestión reactiva del viewport al módulo independiente scrollObserver.js.
- * 
+ *
  * @function initObserverAnimations
  */
 export function initObserverAnimations() {
@@ -602,7 +661,10 @@ export function animations() {
 }
 
 export function initAnimations() {
-  // Registrar efectos
+  if (typeof document === 'undefined') return;
+  animationsBooted = true;
+
+  // Registrar efectos (idempotente)
   registerGsapEffects();
 
   // Activar compatibilidad GSAP para interacciones de mouse si GSAP está presente
@@ -616,37 +678,43 @@ export function initAnimations() {
 
   // Bindeo de elementos con scroll trigger tradicional data-animate
   const animScrollElements = document.querySelectorAll('[data-animate]');
+  const reducedMotion = prefersReducedMotion();
 
   animScrollElements.forEach(el => {
+    if (el.dataset.animateInitialized === '1') return;
+
     // Si ya está dentro de un contenedor .observer o tiene ob-N, ya lo procesó initObserverAnimations
-    if (el.closest('.observer') || el.className.match(/(?:^|\s)ob-\d+/)) {
+    const classAttr = typeof el.getAttribute === 'function' ? (el.getAttribute('class') || '') : '';
+    if (el.closest('.observer') || /(?:^|\s)ob-(?:desk-|mid-|sml-)?\d+(?:\s|$)/.test(classAttr)) {
       return;
     }
 
+    el.dataset.animateInitialized = '1';
+
     const effect = el.dataset.animate || 'fadeIn';
     const triggerMode = el.dataset.animateTrigger || 'scroll'; // 'scroll', 'load'
-    const duration = parseFloat(el.dataset.animateDuration) || null;
-    const delay = parseFloat(el.dataset.animateDelay) || null;
-    const ease = el.dataset.animateEase || null;
+    const duration = parseFloat(el.dataset.animateDuration);
+    const delay = parseFloat(el.dataset.animateDelay);
+    const ease = el.dataset.animateEase;
     const infinite = el.classList.contains('animate-infinite') || el.dataset.animateInfinite === 'true';
 
-    const options = {
-      duration,
-      delay,
-      ease,
-      infinite
-    };
+    const options = {};
+    if (!Number.isNaN(duration)) options.duration = duration;
+    if (!Number.isNaN(delay)) options.delay = delay;
+    if (ease) options.ease = ease;
+    if (infinite) options.infinite = true;
 
-    if (triggerMode === 'load') {
-      // Animar al cargar la página
+    if (triggerMode === 'load' || reducedMotion) {
+      // Animar al cargar la página (o completar inmediatamente con prefers-reduced-motion)
       animate(el, effect, options);
     } else if (triggerMode === 'scroll') {
       // Animar al entrar al viewport (utilizando ScrollTrigger si está cargado)
-      if (hasGsap && hasScrollTrigger) {
+      if (hasGsap() && hasScrollTrigger()) {
+        const gsap = window.gsap;
         // Opacidad inicial cero para evitar flash
         gsap.set(el, { opacity: 0 });
 
-        ScrollTrigger.create({
+        window.ScrollTrigger.create({
           trigger: el,
           start: 'top 85%',
           onEnter: () => {
@@ -656,20 +724,10 @@ export function initAnimations() {
           once: !infinite
         });
       } else {
-        // Fallback básico con IntersectionObserver
-        if ('IntersectionObserver' in window) {
+        const observer = getSharedDataAnimateObserver();
+        if (observer) {
           el.style.opacity = '0';
-          
-          const observer = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-              if (entry.isIntersecting) {
-                el.style.opacity = '';
-                animate(el, effect, options);
-                if (!infinite) observer.unobserve(el);
-              }
-            });
-          }, { threshold: 0.15 });
-
+          dataAnimateConfigMap?.set(el, { effect, options, infinite });
           observer.observe(el);
         } else {
           // Fallback final: animar inmediatamente
@@ -680,12 +738,15 @@ export function initAnimations() {
   });
 }
 
-// Auto-inicializar de forma segura permitiendo que todo el bundle se evalúe primero
-if (typeof window !== 'undefined') {
+// Auto-inicializar solo si no fue inicializado previamente por loader.js / jsConfig.json
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const bootIfNeeded = () => {
+    if (!animationsBooted) initAnimations();
+  };
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => initAnimations());
+    document.addEventListener('DOMContentLoaded', bootIfNeeded, { once: true });
   } else {
-    setTimeout(() => initAnimations(), 0);
+    setTimeout(bootIfNeeded, 0);
   }
 }
 
