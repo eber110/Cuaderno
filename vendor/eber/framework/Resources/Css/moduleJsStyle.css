@@ -538,3 +538,54 @@ body.floating-scroll-dragging * {
   border: 1px solid rgba(128, 128, 128, 0.3);
   opacity: 0.8;
 }
+
+/* ==========================================================================
+   🔍 COMBOBOX - Selector autocompletable (.fme-combobox / [data-combobox])
+   ========================================================================== */
+:where(.fme-combobox, [data-combobox]) {
+  position: relative;
+}
+
+:where(.fme-combobox-list, [data-combobox-list]) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  z-index: 1000;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 4px 0 0 0;
+  padding: 4px;
+  list-style: none;
+  border-radius: 10px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  background: var(--body, #ffffff);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14);
+}
+
+:where(.fme-combobox-list.hidden, [data-combobox-list].hidden),
+:where(.fme-combobox-item.hidden),
+:where(.fme-combobox-empty.hidden) {
+  display: none;
+}
+
+:where(.fme-combobox-item) {
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+:where(.fme-combobox-item.is-active),
+:where(.fme-combobox-item:hover) {
+  background: rgba(128, 128, 128, 0.16);
+}
+
+:where(.fme-combobox-item.selected) {
+  font-weight: 600;
+}
+
+:where(.fme-combobox-empty) {
+  padding: 8px 10px;
+  opacity: 0.7;
+  pointer-events: none;
+}
