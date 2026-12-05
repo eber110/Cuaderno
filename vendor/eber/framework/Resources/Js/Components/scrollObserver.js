@@ -28,11 +28,11 @@
  * @returns {void}
  */
 
-const OB_CLASS_REGEX = /(?:^|\s)ob-(?:desk-|mid-|sml-)?(\d+)(?:\s|$)/;
-const DL_CLASS_REGEX = /(?:^|\s)dl-(?:desk-|mid-|sml-)?(\d+)(ms|s)?(?:\s|$)/;
-const DUR_CLASS_REGEX = /(?:^|\s)(?:dur|duration)-(?:desk-|mid-|sml-)?(\d+)(ms|s)?(?:\s|$)/;
+const _soObClassRegex = /(?:^|\s)ob-(?:desk-|mid-|sml-)?(\d+)(?:\s|$)/;
+const _soDlClassRegex = /(?:^|\s)dl-(?:desk-|mid-|sml-)?(\d+)(ms|s)?(?:\s|$)/;
+const _soDurClassRegex = /(?:^|\s)(?:dur|duration)-(?:desk-|mid-|sml-)?(\d+)(ms|s)?(?:\s|$)/;
 
-const CLASS_TO_EFFECT_MAP = Object.freeze({
+const _soClassToEffectMap = Object.freeze({
   'fade-in': 'fadeIn',
   'fade-out': 'fadeOut',
   'slide-in-left': 'slideInLeft',
@@ -54,22 +54,17 @@ const CLASS_TO_EFFECT_MAP = Object.freeze({
   'pulse-once': 'pulseOnce'
 });
 
-const EFFECT_AND_TEXT_CLASSES = new Set([
-  ...Object.keys(CLASS_TO_EFFECT_MAP),
+const _soEffectAndTextClasses = new Set([
+  ...Object.keys(_soClassToEffectMap),
   'text-animation'
 ]);
 
-const SHARED_POOLS = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-const OBSERVED_ELEMENT_META = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-let fineThresholdsCache = null;
-let scrollObserverBooted = false;
+const _soSharedPools = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const _soObservedElementMeta = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+let _soFineThresholdsCache = null;
+let _soBooted = false;
 
-/**
- * Obtiene el mapa de observadores activos (para compatibilidad con API pública).
- *
- * @returns {Map<Element, IntersectionObserver>}
- */
-function getActiveObservers() {
+function _soGetActiveObservers() {
   if (typeof window !== 'undefined') {
     if (!window._activeScrollObservers) {
       window._activeScrollObservers = new Map();
@@ -79,46 +74,29 @@ function getActiveObservers() {
   return new Map();
 }
 
-/**
- * Obtiene la lista de umbrales finos (0.00 a 1.00 de 2% en 2%) cacheada.
- *
- * @returns {Array<number>}
- */
-function getFineThresholds() {
-  if (fineThresholdsCache) return fineThresholdsCache;
+function _soGetFineThresholds() {
+  if (_soFineThresholdsCache) return _soFineThresholdsCache;
   if (typeof window !== 'undefined' && window._fineThresholds) {
-    fineThresholdsCache = window._fineThresholds;
-    return fineThresholdsCache;
+    _soFineThresholdsCache = window._fineThresholds;
+    return _soFineThresholdsCache;
   }
   const thresholds = [];
   for (let i = 0; i <= 100; i += 2) {
     thresholds.push(i / 100);
   }
-  fineThresholdsCache = thresholds;
+  _soFineThresholdsCache = thresholds;
   if (typeof window !== 'undefined') {
     window._fineThresholds = thresholds;
   }
   return thresholds;
 }
 
-/**
- * Lee de forma segura el atributo class de elementos HTML y SVG.
- *
- * @param {Element} el
- * @returns {string}
- */
-function getElementClassAttr(el) {
+function _soGetElementClassAttr(el) {
   if (!el || typeof el.getAttribute !== 'function') return '';
   return el.getAttribute('class') || '';
 }
 
-/**
- * Calcula el ratio de intersección efectivo respecto al viewport/elemento.
- *
- * @param {IntersectionObserverEntry} entry
- * @returns {number}
- */
-function computeScrollRatio(entry) {
+function _soComputeScrollRatio(entry) {
   const rect = entry.boundingClientRect;
   const vh = (typeof window !== 'undefined' && window.innerHeight) || document.documentElement.clientHeight || 0;
   const enteredDistance = vh - rect.top;
@@ -134,8 +112,8 @@ function computeScrollRatio(entry) {
  */
 export function extractThreshold(el) {
   if (!el) return 0.15;
-  const classAttr = getElementClassAttr(el);
-  const match = classAttr.match(OB_CLASS_REGEX);
+  const classAttr = _soGetElementClassAttr(el);
+  const match = classAttr.match(_soObClassRegex);
   if (match) {
     const pct = parseInt(match[1], 10);
     return Math.min(1, Math.max(0, pct / 100));
@@ -155,8 +133,8 @@ export function extractThreshold(el) {
  */
 export function extractDelay(el) {
   if (!el) return null;
-  const classAttr = getElementClassAttr(el);
-  const match = classAttr.match(DL_CLASS_REGEX);
+  const classAttr = _soGetElementClassAttr(el);
+  const match = classAttr.match(_soDlClassRegex);
   if (match) {
     const num = parseFloat(match[1]);
     const unit = match[2] || 'ms';
@@ -186,8 +164,8 @@ export function extractDelay(el) {
  */
 export function extractDuration(el) {
   if (!el) return null;
-  const classAttr = getElementClassAttr(el);
-  const match = classAttr.match(DUR_CLASS_REGEX);
+  const classAttr = _soGetElementClassAttr(el);
+  const match = classAttr.match(_soDurClassRegex);
   if (match) {
     const num = parseFloat(match[1]);
     const unit = match[2] || 'ms';
@@ -218,12 +196,12 @@ export function extractEffect(el) {
   }
   if (el.classList) {
     for (const cls of el.classList) {
-      if (CLASS_TO_EFFECT_MAP[cls]) {
-        return CLASS_TO_EFFECT_MAP[cls];
+      if (_soClassToEffectMap[cls]) {
+        return _soClassToEffectMap[cls];
       }
     }
   }
-  return OB_CLASS_REGEX.test(getElementClassAttr(el)) ? 'fadeIn' : null;
+  return _soObClassRegex.test(_soGetElementClassAttr(el)) ? 'fadeIn' : null;
 }
 
 /**
@@ -293,12 +271,12 @@ export function triggerElementAction(el, options = {}) {
  * @param {string} rootMargin
  * @returns {{ observer: IntersectionObserver, entries: Map<Element, Function>, release: Function }}
  */
-function getSharedPool(root, rootMargin) {
+function _soGetSharedPool(root, rootMargin) {
   const rootKey = root || (typeof document !== 'undefined' ? document : null);
-  let marginMap = SHARED_POOLS?.get(rootKey);
+  let marginMap = _soSharedPools?.get(rootKey);
   if (!marginMap) {
     marginMap = new Map();
-    SHARED_POOLS?.set(rootKey, marginMap);
+    _soSharedPools?.set(rootKey, marginMap);
   }
 
   const normalizedMargin = rootMargin || '0px';
@@ -314,7 +292,7 @@ function getSharedPool(root, rootMargin) {
   }, {
     root: root || null,
     rootMargin: normalizedMargin,
-    threshold: getFineThresholds()
+    threshold: _soGetFineThresholds()
   });
 
   pool = {
@@ -334,43 +312,21 @@ function getSharedPool(root, rootMargin) {
   return pool;
 }
 
-/**
- * Registra un elemento en un pool compartido y guarda su meta para limpieza sin fugas.
- *
- * @param {Element} el
- * @param {Element|null} root
- * @param {string} rootMargin
- * @param {Function} handler
- * @returns {IntersectionObserver}
- */
-function registerInSharedPool(el, root, rootMargin, handler) {
-  const prevMeta = OBSERVED_ELEMENT_META?.get(el);
+function _soRegisterInSharedPool(el, root, rootMargin, handler) {
+  const prevMeta = _soObservedElementMeta?.get(el);
   if (prevMeta) {
     prevMeta.pool.release(el);
   }
-  const pool = getSharedPool(root, rootMargin);
+  const pool = _soGetSharedPool(root, rootMargin);
   pool.entries.set(el, handler);
-  OBSERVED_ELEMENT_META?.set(el, { pool });
+  _soObservedElementMeta?.set(el, { pool });
   pool.observer.observe(el);
   return pool.observer;
 }
 
-/**
- * Observa cualquier elemento o lista de elementos del DOM con IntersectionObserver universal.
- *
- * @param {string|Element|NodeList|Array} target Selector CSS o elemento(s) a observar.
- * @param {Function} [onEnter=null] Callback ejecutado cuando el elemento entra al umbral (recibe: el, entry).
- * @param {Object} [options={}] Opciones de configuración.
- * @param {number|Array} [options.threshold] Umbral específico (ej: 0.25). Si se omite, se extrae de ob-* o 0.15.
- * @param {string} [options.rootMargin="0px"] Margen del viewport.
- * @param {Element|null} [options.root=null] Elemento raíz contenedor (null = viewport).
- * @param {boolean} [options.once=true] Si true, deja de observar tras el primer disparo.
- * @param {Function} [options.onLeave=null] Callback ejecutado cuando el elemento sale del viewport.
- * @returns {Map<Element, IntersectionObserver>} Mapa de observadores activos.
- */
 export function observe(target, onEnter = null, options = {}) {
-  const elements = resolveElements(target);
-  const activeObservers = getActiveObservers();
+  const elements = _soResolveElements(target);
+  const activeObservers = _soGetActiveObservers();
   if (elements.length === 0) return activeObservers;
 
   const hasCallback = typeof onEnter === 'function';
@@ -390,7 +346,7 @@ export function observe(target, onEnter = null, options = {}) {
 
   elements.forEach(el => {
     // Evitar fugas si el mismo elemento ya estaba observado
-    if (activeObservers.has(el) || OBSERVED_ELEMENT_META?.has(el)) {
+    if (activeObservers.has(el) || _soObservedElementMeta?.has(el)) {
       unobserve(el);
     }
 
@@ -400,7 +356,7 @@ export function observe(target, onEnter = null, options = {}) {
     const requiredRatio = typeof threshold === 'number' ? threshold : (threshold[0] ?? 0.15);
     let entered = false;
 
-    const observer = registerInSharedPool(el, root, rootMargin, (entry) => {
+    const observer = _soRegisterInSharedPool(el, root, rootMargin, (entry) => {
       if (!entry.isIntersecting && entry.intersectionRatio <= 0) {
         if (entered) {
           entered = false;
@@ -411,7 +367,7 @@ export function observe(target, onEnter = null, options = {}) {
         return;
       }
 
-      const currentRatio = computeScrollRatio(entry);
+      const currentRatio = _soComputeScrollRatio(entry);
 
       if (currentRatio >= requiredRatio) {
         if (entered && !once) return;
@@ -449,13 +405,13 @@ export function observe(target, onEnter = null, options = {}) {
  * @param {string|Element|NodeList|Array} target Selector o elemento a desvincular.
  */
 export function unobserve(target) {
-  const elements = resolveElements(target);
-  const activeObservers = getActiveObservers();
+  const elements = _soResolveElements(target);
+  const activeObservers = _soGetActiveObservers();
   elements.forEach(el => {
-    const meta = OBSERVED_ELEMENT_META?.get(el);
+    const meta = _soObservedElementMeta?.get(el);
     if (meta) {
       meta.pool.release(el);
-      OBSERVED_ELEMENT_META.delete(el);
+      _soObservedElementMeta.delete(el);
     } else {
       const obs = activeObservers.get(el);
       if (obs) obs.unobserve(el);
@@ -464,13 +420,7 @@ export function unobserve(target) {
   });
 }
 
-/**
- * Resuelve selectores, NodeLists, Arrays o elementos individuales en un array plano de Elements.
- *
- * @param {any} target
- * @returns {Array<Element>}
- */
-function resolveElements(target) {
+function _soResolveElements(target) {
   if (!target || typeof document === 'undefined') return [];
   if (typeof target === 'string') {
     try {
@@ -491,20 +441,14 @@ function resolveElements(target) {
   return [];
 }
 
-/**
- * Verifica si un elemento pertenece al sistema ob-* o animación declarativa.
- *
- * @param {Element} el
- * @returns {boolean}
- */
-function isValidObservedTarget(el) {
+function _soIsValidObservedTarget(el) {
   if (!el) return false;
   if (el.hasAttribute?.('data-observe') || el.hasAttribute?.('data-animate')) return true;
-  const classAttr = getElementClassAttr(el);
-  if (OB_CLASS_REGEX.test(classAttr)) return true;
+  const classAttr = _soGetElementClassAttr(el);
+  if (_soObClassRegex.test(classAttr)) return true;
   if (el.classList) {
     for (const cls of el.classList) {
-      if (EFFECT_AND_TEXT_CLASSES.has(cls)) return true;
+      if (_soEffectAndTextClasses.has(cls)) return true;
     }
   }
   return false;
@@ -517,11 +461,11 @@ function isValidObservedTarget(el) {
  */
 export function initScrollObserver() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  scrollObserverBooted = true;
+  _soBooted = true;
 
   if (!('IntersectionObserver' in window)) {
     document.querySelectorAll('.observer [class*="ob-"], .observer [data-animate], [class*="ob-"], [data-observe]').forEach(el => {
-      if (isValidObservedTarget(el)) {
+      if (_soIsValidObservedTarget(el)) {
         triggerElementAction(el);
       }
     });
@@ -533,7 +477,7 @@ export function initScrollObserver() {
     '[class*="ob-"]',
     '.text-animation',
     '[data-animate]',
-    ...Object.keys(CLASS_TO_EFFECT_MAP).map(c => `.${c}`)
+    ...Object.keys(_soClassToEffectMap).map(c => `.${c}`)
   ].join(', ');
 
   const observerContainers = document.querySelectorAll('.observer');
@@ -543,7 +487,7 @@ export function initScrollObserver() {
     container.dataset.obContainerBound = 'true';
 
     const allDescendants = Array.from(container.querySelectorAll(childSelector));
-    const animChildren = allDescendants.filter(el => el.closest('.observer') === container && isValidObservedTarget(el));
+    const animChildren = allDescendants.filter(el => el.closest('.observer') === container && _soIsValidObservedTarget(el));
 
     if (animChildren.length === 0) return;
 
@@ -559,10 +503,10 @@ export function initScrollObserver() {
 
     const hasInfinite = items.some(it => it.infinite);
 
-    registerInSharedPool(container, null, '0px', (entry) => {
+    _soRegisterInSharedPool(container, null, '0px', (entry) => {
       if (!entry.isIntersecting && entry.intersectionRatio <= 0) return;
 
-      const currentRatio = computeScrollRatio(entry);
+      const currentRatio = _soComputeScrollRatio(entry);
       let allDone = true;
 
       items.forEach(item => {
@@ -592,7 +536,7 @@ export function initScrollObserver() {
   autonomousElements.forEach(el => {
     if (el.closest('.observer')) return;
     if (el.dataset.obElementBound === 'true') return;
-    if (!el.hasAttribute('data-observe') && !OB_CLASS_REGEX.test(getElementClassAttr(el))) return;
+    if (!el.hasAttribute('data-observe') && !_soObClassRegex.test(_soGetElementClassAttr(el))) return;
 
     el.dataset.obElementBound = 'true';
 
@@ -602,10 +546,10 @@ export function initScrollObserver() {
     const effect = extractEffect(el);
     const infinite = el.classList.contains('animate-infinite') || el.dataset.animateInfinite === 'true';
 
-    registerInSharedPool(el, null, '0px', (entry) => {
+    _soRegisterInSharedPool(el, null, '0px', (entry) => {
       if (!entry.isIntersecting && entry.intersectionRatio <= 0) return;
 
-      const currentRatio = computeScrollRatio(entry);
+      const currentRatio = _soComputeScrollRatio(entry);
 
       if (currentRatio >= threshold) {
         triggerElementAction(el, {
@@ -647,7 +591,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.observe = observe;
 
   const bootIfNeeded = () => {
-    if (!scrollObserverBooted) initScrollObserver();
+    if (!_soBooted) initScrollObserver();
   };
 
   if (document.readyState === 'loading') {

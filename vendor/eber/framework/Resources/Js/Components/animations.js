@@ -27,17 +27,17 @@
  * @returns {void}
  */
 
-let gsapEffectsRegistered = false;
-let animationsBooted = false;
-let sharedDataAnimateObserver = null;
-const dataAnimateConfigMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+let _animGsapEffectsRegistered = false;
+let _animBooted = false;
+let _animSharedDataObserver = null;
+const _animDataConfigMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
 
 /**
  * Indica si el usuario prefiere movimiento reducido en el sistema operativo.
  *
  * @returns {boolean}
  */
-function prefersReducedMotion() {
+function _animPrefersReducedMotion() {
   return typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -46,11 +46,11 @@ function prefersReducedMotion() {
 /**
  * Funciones de verificación dinámica para GSAP y plugins
  */
-function hasGsap() {
+function _animHasGsap() {
   return typeof window !== 'undefined' && typeof window.gsap !== 'undefined';
 }
 
-function hasScrollTrigger() {
+function _animHasScrollTrigger() {
   return typeof window !== 'undefined' && typeof window.ScrollTrigger !== 'undefined';
 }
 
@@ -60,7 +60,7 @@ function hasScrollTrigger() {
  * @param {Element} el
  * @returns {number}
  */
-function getElementRotation(el) {
+function _animGetElementRotation(el) {
   if (!el || typeof window === 'undefined') return 0;
   const cssVarRot = el.style?.getPropertyValue('--text-rotate') || window.getComputedStyle(el).getPropertyValue('--text-rotate');
   if (cssVarRot) {
@@ -81,7 +81,7 @@ function getElementRotation(el) {
 /**
  * Mapeo de nombres en camelCase (GSAP) a kebab-case (CSS)
  */
-const effectToClassMap = {
+const _animEffectToClassMap = {
   fadeIn: 'fade-in',
   fadeOut: 'fade-out',
   slideInLeft: 'slide-in-left',
@@ -106,9 +106,9 @@ const effectToClassMap = {
 /**
  * Registra efectos personalizados en GSAP para máxima compatibilidad
  */
-function registerGsapEffects() {
-  if (!hasGsap() || gsapEffectsRegistered) return;
-  gsapEffectsRegistered = true;
+function _animRegisterGsapEffects() {
+  if (!_animHasGsap() || _animGsapEffectsRegistered) return;
+  _animGsapEffectsRegistered = true;
 
   const gsap = window.gsap;
   const defaultDuration = 0.4;
@@ -273,7 +273,7 @@ export function animate(element, effectName, options = {}) {
   if (!el) return;
 
   // Respetar preferencia de movimiento reducido del sistema
-  if (prefersReducedMotion() && !options.ignoreReducedMotion) {
+  if (_animPrefersReducedMotion() && !options.ignoreReducedMotion) {
     el.classList.add('animated');
     if (typeof options.onComplete === 'function') {
       options.onComplete();
@@ -282,7 +282,7 @@ export function animate(element, effectName, options = {}) {
   }
 
   // 1. ANIMACIÓN MEDIANTE GSAP (Si está disponible)
-  if (hasGsap() && window.gsap.effects?.[effectName]) {
+  if (_animHasGsap() && window.gsap.effects?.[effectName]) {
     const gsap = window.gsap;
     const gsapOptions = { ...options };
 
@@ -292,7 +292,7 @@ export function animate(element, effectName, options = {}) {
     }
     delete gsapOptions.infinite;
 
-    const initialRot = getElementRotation(el);
+    const initialRot = _animGetElementRotation(el);
     if (initialRot !== 0 && gsapOptions.rotation === undefined) {
       gsapOptions.rotation = initialRot;
     }
@@ -311,10 +311,10 @@ export function animate(element, effectName, options = {}) {
   }
 
   // 2. FALLBACK MEDIANTE CSS TRANSITIONS/KEYFRAMES
-  const cssClass = effectToClassMap[effectName] || effectName;
+  const cssClass = _animEffectToClassMap[effectName] || effectName;
 
   // Detener animaciones previas
-  el.classList.remove('animated', ...Object.values(effectToClassMap));
+  el.classList.remove('animated', ...Object.values(_animEffectToClassMap));
 
   // Forzar reflow para reiniciar la animación en el navegador
   void el.offsetWidth;
@@ -365,8 +365,8 @@ if (typeof window !== 'undefined') {
  * Vincula de forma inteligente las animaciones de interacción con el mouse (hover, active) usando GSAP
  * si está disponible, permitiendo una personalización transparente con variables CSS.
  */
-function handleGsapHoverIn(el) {
-  if (!el || !hasGsap() || prefersReducedMotion()) return;
+function _animHandleHoverIn(el) {
+  if (!el || !_animHasGsap() || _animPrefersReducedMotion()) return;
   const gsap = window.gsap;
   const style = getComputedStyle(el);
   const durationIn = parseFloat(style.getPropertyValue('--hover-duration-in')) / 1000 || 0.25;
@@ -428,8 +428,8 @@ function handleGsapHoverIn(el) {
   }
 }
 
-function handleGsapHoverOut(el) {
-  if (!el || !hasGsap()) return;
+function _animHandleHoverOut(el) {
+  if (!el || !_animHasGsap()) return;
   const gsap = window.gsap;
   const style = getComputedStyle(el);
   const durationOut = parseFloat(style.getPropertyValue('--hover-duration-out')) / 1000 || 0.35;
@@ -489,8 +489,8 @@ function handleGsapHoverOut(el) {
   }
 }
 
-function handleGsapPressIn(el) {
-  if (!el || !hasGsap() || prefersReducedMotion()) return;
+function _animHandlePressIn(el) {
+  if (!el || !_animHasGsap() || _animPrefersReducedMotion()) return;
   const gsap = window.gsap;
   const style = getComputedStyle(el);
   const config = { scale: 0.97, y: 2, duration: 0.1, ease: 'power2.out', overwrite: 'auto' };
@@ -500,8 +500,8 @@ function handleGsapPressIn(el) {
   gsap.to(el, config);
 }
 
-function handleGsapPressOut(el) {
-  if (!el || !hasGsap()) return;
+function _animHandlePressOut(el) {
+  if (!el || !_animHasGsap()) return;
   const gsap = window.gsap;
   const style = getComputedStyle(el);
   const durationOut = parseFloat(style.getPropertyValue('--hover-duration-out')) / 1000 || 0.35;
@@ -558,7 +558,7 @@ function handleGsapPressOut(el) {
  * para elementos estáticos como dinámicos (cargados por fetch, innerHTML, pestañas o modales).
  */
 export function initGsapHoverAnimations() {
-  if (!hasGsap() || typeof document === 'undefined') return;
+  if (!_animHasGsap() || typeof document === 'undefined') return;
 
   if (typeof window !== 'undefined' && !window.__gsapHoverDelegated) {
     window.__gsapHoverDelegated = true;
@@ -584,28 +584,28 @@ export function initGsapHoverAnimations() {
       const el = e.target?.closest?.(selectorStr);
       if (!el) return;
       if (e.relatedTarget && el.contains(e.relatedTarget)) return;
-      handleGsapHoverIn(el);
+      _animHandleHoverIn(el);
     }, true);
 
     document.addEventListener('mouseout', (e) => {
       const el = e.target?.closest?.(selectorStr);
       if (!el) return;
       if (e.relatedTarget && el.contains(e.relatedTarget)) return;
-      handleGsapHoverOut(el);
+      _animHandleHoverOut(el);
     }, true);
 
     document.addEventListener('mousedown', (e) => {
       const el = e.target?.closest?.('.hover-press');
       if (!el) return;
       activePressedEl = el;
-      handleGsapPressIn(el);
+      _animHandlePressIn(el);
     }, true);
 
     const releasePressed = () => {
       if (!activePressedEl) return;
       const el = activePressedEl;
       activePressedEl = null;
-      handleGsapPressOut(el);
+      _animHandlePressOut(el);
     };
 
     document.addEventListener('mouseup', releasePressed, true);
@@ -618,24 +618,24 @@ export function initGsapHoverAnimations() {
  *
  * @returns {IntersectionObserver|null}
  */
-function getSharedDataAnimateObserver() {
+function _animGetSharedDataObserver() {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return null;
-  if (!sharedDataAnimateObserver) {
-    sharedDataAnimateObserver = new IntersectionObserver((entries, observer) => {
+  if (!_animSharedDataObserver) {
+    _animSharedDataObserver = new IntersectionObserver((entries, observer) => {
       entries.forEach(entry => {
         if (!entry.isIntersecting) return;
         const target = entry.target;
-        const cfg = dataAnimateConfigMap?.get(target) || { effect: 'fadeIn', options: {}, infinite: false };
+        const cfg = _animDataConfigMap?.get(target) || { effect: 'fadeIn', options: {}, infinite: false };
         target.style.removeProperty('opacity');
         animate(target, cfg.effect, cfg.options);
         if (!cfg.infinite) {
           observer.unobserve(target);
-          dataAnimateConfigMap?.delete(target);
+          _animDataConfigMap?.delete(target);
         }
       });
     }, { threshold: 0.15 });
   }
-  return sharedDataAnimateObserver;
+  return _animSharedDataObserver;
 }
 
 /**
@@ -662,13 +662,13 @@ export function animations() {
 
 export function initAnimations() {
   if (typeof document === 'undefined') return;
-  animationsBooted = true;
+  _animBooted = true;
 
   // Registrar efectos (idempotente)
-  registerGsapEffects();
+  _animRegisterGsapEffects();
 
   // Activar compatibilidad GSAP para interacciones de mouse si GSAP está presente
-  if (hasGsap()) {
+  if (_animHasGsap()) {
     document.documentElement.classList.add('gsap-loaded');
     initGsapHoverAnimations();
   }
@@ -678,7 +678,7 @@ export function initAnimations() {
 
   // Bindeo de elementos con scroll trigger tradicional data-animate
   const animScrollElements = document.querySelectorAll('[data-animate]');
-  const reducedMotion = prefersReducedMotion();
+  const reducedMotion = _animPrefersReducedMotion();
 
   animScrollElements.forEach(el => {
     if (el.dataset.animateInitialized === '1') return;
@@ -709,7 +709,7 @@ export function initAnimations() {
       animate(el, effect, options);
     } else if (triggerMode === 'scroll') {
       // Animar al entrar al viewport (utilizando ScrollTrigger si está cargado)
-      if (hasGsap() && hasScrollTrigger()) {
+      if (_animHasGsap() && _animHasScrollTrigger()) {
         const gsap = window.gsap;
         // Opacidad inicial cero para evitar flash
         gsap.set(el, { opacity: 0 });
@@ -724,10 +724,10 @@ export function initAnimations() {
           once: !infinite
         });
       } else {
-        const observer = getSharedDataAnimateObserver();
+        const observer = _animGetSharedDataObserver();
         if (observer) {
           el.style.opacity = '0';
-          dataAnimateConfigMap?.set(el, { effect, options, infinite });
+          _animDataConfigMap?.set(el, { effect, options, infinite });
           observer.observe(el);
         } else {
           // Fallback final: animar inmediatamente
@@ -741,7 +741,7 @@ export function initAnimations() {
 // Auto-inicializar solo si no fue inicializado previamente por loader.js / jsConfig.json
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const bootIfNeeded = () => {
-    if (!animationsBooted) initAnimations();
+    if (!_animBooted) initAnimations();
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootIfNeeded, { once: true });

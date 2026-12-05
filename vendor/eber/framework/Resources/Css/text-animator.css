@@ -21,7 +21,7 @@
 /* ==========================================================
  * 0. CLASE BASE
  * ========================================================== */
-.text-animation {
+:where(.text-animation) {
   display: inline-block;
   will-change: transform, opacity;
 }
@@ -31,8 +31,7 @@
  * ========================================================== */
 
 /* Fade In con Desenfoque Progresivo */
-.text-animation.text-fade-blur,
-.anim-enter-fade-blur {
+:where(.text-animation.text-fade-blur, .anim-enter-fade-blur) {
   animation: textFadeBlurIn 0.8s var(--anim-ease-out-expo) forwards;
   will-change: transform, opacity, filter;
 }
@@ -51,8 +50,7 @@
 }
 
 /* Slide Up Suave */
-.text-animation.text-slide-up,
-.anim-enter-slide-up {
+:where(.text-animation.text-slide-up, .anim-enter-slide-up) {
   animation: textSlideUpIn 0.7s var(--anim-ease-out-expo) forwards;
   will-change: transform, opacity;
 }
@@ -69,7 +67,7 @@
 }
 
 /* Typewriter: Cursor Parpadeante */
-.anim-typewriter-cursor {
+:where(.anim-typewriter-cursor) {
   display: inline-block;
   width: 2px;
   height: 1.1em;
@@ -86,19 +84,18 @@
 }
 
 /* Scramble / Decoder Texto: Mantiene estrictamente la tipografía y tamaño de sus clases utilitarias */
-.text-animation.text-scramble {
+:where(.text-animation.text-scramble) {
   display: inline-block;
   vertical-align: baseline;
 }
 
-.text-animation.text-scramble.anim-scramble-active,
-.anim-scramble-active {
+:where(.text-animation.text-scramble.anim-scramble-active, .anim-scramble-active) {
   opacity: 0.95;
   will-change: contents;
 }
 
 /* Split Word / Letter Reveal */
-.anim-char-item {
+:where(.anim-char-item) {
   display: inline-block;
   opacity: 0;
   transform: translateY(14px) rotateX(30deg);
@@ -123,7 +120,7 @@
 }
 
 /* Compatibilidad de gradientes y fondos en caracteres divididos */
-[class*="text-gradient"] > .anim-char-item {
+:where([class*="text-gradient"] > .anim-char-item) {
   background: inherit;
   background-image: inherit;
   background-size: inherit;
@@ -138,9 +135,7 @@
  * ========================================================== */
 
 /* Pulse Suave */
-.text-animation.text-loop-pulse,
-.text-animation.text-pulse,
-.anim-loop-pulse {
+:where(.text-animation.text-loop-pulse, .text-animation.text-pulse, .anim-loop-pulse) {
   animation: textLoopPulse 2.4s ease-in-out infinite;
 }
 
@@ -156,9 +151,7 @@
 }
 
 /* Shimmer (Brillo Metálico que barre el texto) */
-.text-animation.text-loop-shimmer,
-.text-animation.text-shimmer,
-.anim-loop-shimmer {
+:where(.text-animation.text-loop-shimmer, .text-animation.text-shimmer, .anim-loop-shimmer) {
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0.4) 0%,
@@ -166,9 +159,9 @@
     rgba(255, 255, 255, 0.4) 100%
   );
   background-size: 200% auto;
-  color: transparent !important;
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
   animation: textLoopShimmer 3s linear infinite;
   display: inline-block;
 }
@@ -179,9 +172,7 @@
 }
 
 /* Breathing (Respiración Lumínica) */
-.text-animation.text-loop-breathing,
-.text-animation.text-breathing,
-.anim-loop-breathing {
+:where(.text-animation.text-loop-breathing, .text-animation.text-breathing, .anim-loop-breathing) {
   animation: textLoopBreathing 3s ease-in-out infinite alternate;
 }
 
@@ -201,10 +192,8 @@
  * ========================================================== */
 
 /* Fade Out con Desenfoque (Default Exit) */
-.text-animation.is-exiting,
-.text-animation.text-exit-fade-blur,
-.anim-exit-fade-blur {
-  animation: textFadeBlurOut 0.5s var(--anim-ease-in) forwards !important;
+:where(.text-animation.is-exiting, .text-animation.text-exit-fade-blur, .anim-exit-fade-blur) {
+  animation: textFadeBlurOut 0.5s var(--anim-ease-in) forwards;
   will-change: transform, opacity, filter;
 }
 
@@ -222,9 +211,8 @@
 }
 
 /* Slide Down hacia fuera */
-.text-animation.text-exit-slide-down,
-.anim-exit-slide-down {
-  animation: textSlideDownOut 0.5s var(--anim-ease-in) forwards !important;
+:where(.text-animation.text-exit-slide-down, .anim-exit-slide-down) {
+  animation: textSlideDownOut 0.5s var(--anim-ease-in) forwards;
   will-change: transform, opacity;
 }
 
@@ -240,9 +228,8 @@
 }
 
 /* Colapso suave */
-.text-animation.text-exit-collapse,
-.anim-exit-collapse {
-  animation: textCollapseOut 0.45s var(--anim-ease-in) forwards !important;
+:where(.text-animation.text-exit-collapse, .anim-exit-collapse) {
+  animation: textCollapseOut 0.45s var(--anim-ease-in) forwards;
   transform-origin: center;
   will-change: transform, opacity;
 }
@@ -255,5 +242,17 @@
   100% {
     opacity: 0;
     transform: scale(0.85);
+  }
+}
+
+/* Accesibilidad: movimiento reducido */
+@media (prefers-reduced-motion: reduce) {
+  :where(.text-animation, .anim-typewriter-cursor, .anim-char-item) {
+    animation: none;
+    transition: none;
+  }
+  :where(.anim-char-item) {
+    opacity: 1;
+    transform: none;
   }
 }
