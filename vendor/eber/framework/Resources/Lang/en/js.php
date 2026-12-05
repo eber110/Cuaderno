@@ -56,6 +56,7 @@ return [
   'strength_fair'     => 'Fair',
   'strength_good'     => 'Good',
   'strength_strong'   => 'Strong',
+  'scroll_to_top'     => 'Back to top',
   'months'            => 'January,February,March,April,May,June,July,August,September,October,November,December',
   'weekdays_short'    => 'Mo,Tu,We,Th,Fr,Sa,Su',
 ];

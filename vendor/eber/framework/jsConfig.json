@@ -12,7 +12,7 @@
     "defer": {
       "animations": [],
       "toUp": [
-        "color2 flex row-direction center-center shine-hover"
+        "color2 flex flex-row center-center shine-hover"
       ],
       "notification": [
         "shadow border2"

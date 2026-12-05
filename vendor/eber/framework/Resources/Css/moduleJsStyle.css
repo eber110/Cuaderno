@@ -213,3 +213,53 @@ body.floating-scroll-dragging * {
   border-radius: 999px;
   touch-action: none;
 }
+
+/* ==========================================================================
+   ⬆️ TO UP - Botón flotante para volver al inicio de la página
+   ========================================================================== */
+:where(#toUp) {
+  position: fixed;
+  bottom: var(--to-up-bottom, 20px);
+  right: var(--to-up-right, 10px);
+  z-index: var(--to-up-z, 1000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 45px;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  background-color: transparent;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--transition-slow, 0.25s ease-in-out),
+              visibility var(--transition-slow, 0.25s ease-in-out),
+              transform var(--transition-slow, 0.25s ease-in-out);
+}
+
+:where(#toUp.is-visible) {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+:where(#toUp.hidden) {
+  display: none;
+}
+
+:where(#toUp) :where(svg, .svg-style) {
+  width: 1em;
+  height: 1em;
+  display: block;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(#toUp) {
+    transition: none;
+  }
+}
