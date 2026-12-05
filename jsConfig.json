@@ -53,6 +53,7 @@
             "modal": [],
             "modalMenu": [],
             "multiStepForm": [],
+            "notification": [],
             "otpCodeInput": [],
             "passwordInput": [],
             "rangeSlider": [],
