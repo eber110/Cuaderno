@@ -1,15 +1,52 @@
 /**
- * Módulo de Analíticas y Rastreo Orgánico de Visitas y Clics.
- * 
- * Centraliza la responsabilidad de registrar visitas a perfiles y clics en enlaces,
- * aplicando defensas del lado del cliente contra bots, rastreadores y eventos artificiales:
- * 1. Filtrado de navegadores automatizados (navigator.webdriver).
- * 2. Registro diferido de visitas tras confirmación de presencia humana (retardo de permanencia o interacción real).
- * 3. Filtrado de eventos de clics artificiales no originados físicamente por el usuario (e.isTrusted).
- * 4. Protección contra bots mediante enlaces honeypot invisibles.
- * 
+ * @module analyticsTracker
  * @function analyticsTracker
- * @description Inicializa el rastreo de visitas orgánicas y clics verificados.
+ * @description Inicializa el rastreo orgánico de visitas a perfiles (`/op/track-view`) y clics en enlaces
+ *              (`/op/track-click`) aplicando defensas anti-bot del lado cliente: descarta navegadores automatizados
+ *              (`navigator.webdriver`), difiere el registro de visita 2 segundos o hasta interacción humana real
+ *              (`scroll`, `pointerdown`, `touchstart`, `keydown`), ignora clics sintéticos (`e.isTrusted === false`)
+ *              y bloquea enlaces trampa honeypot (`.hp-trap-link` / `data-trap="true"`).
+ *
+ * @note No registra visitas cuando la ruta comienza por `/panel/` ni cuando la pestaña está oculta (`document.hidden`).
+ *       Usa `navigator.sendBeacon` con respaldo `fetch(..., { keepalive: true })`.
+ * @note Solo necesitas agregar la clase `.track-link-click` y `data-link-id` a tus enlaces; el rastreo de visita
+ *       al perfil funciona de manera automática sin clases extra si existe `[data-profile-user]` o ruta pública válida.
+ *
+ * @example
+ * // @title Enlace rastreable orgánico con identificador
+ * // @desc Registra automáticamente el clic humano verificado hacia `/op/track-click`.
+ * <a href="https://mi-sitio.com" class="theme-button track-link-click" data-user="eber" data-link-id="btn_0">
+ *   Visitar tienda
+ * </a>
+ *
+ * @example
+ * // @title Enlace trampa (honeypot) invisible para bots
+ * // @desc Cancela la navegación y omite estadísticas si un crawler hace clic sobre `.hp-trap-link`.
+ * <a href="/trap" class="track-link-click hp-trap-link" data-trap="true" aria-hidden="true" tabindex="-1">
+ *   Bot trap
+ * </a>
+ *
+ * @example
+ * // @title Invocación manual o alias de compatibilidad
+ * // @desc Expone trackClick() como alias heredado si se agregan enlaces dinámicamente.
+ * import { analyticsTracker, trackClick } from './analyticsTracker.js';
+ * analyticsTracker();
+ * trackClick();
+ *
+ * @css .track-link-click - Marca cualquier enlace o botón rastreable por delegación global de clics
+ * @css .hp-trap-link - Identifica enlaces trampa honeypot cuyo evento `click` es cancelado sin enviarse al servidor
+ * @css .back-card-container - Contenedor usado como respaldo junto con `[data-profile-user]` para resolver el perfil
+ *
+ * @attribute data-profile-user - Usuario propietario del perfil visitado (opcional si se resuelve desde la URL pública)
+ * @attribute data-user - Usuario asociado al enlace rastreado (opcional si hereda el perfil actual)
+ * @attribute data-link-id - Identificador único del enlace o botón enviado en `/op/track-click` (requerido para medir clics)
+ * @attribute data-trap - Si vale `'true'`, marca el elemento como honeypot anti-bots (opcional)
+ *
+ * @method trackClick() - Alias heredado exportado para inicializar el listener delegado de clics en enlaces
+ *
+ * @event visibilitychange - Escuchado en `document` para disparar la visita pendiente cuando la pestaña pasa a primer plano
+ *
+ * @returns {void}
  */
 export function analyticsTracker() {
   // Evitar navegadores headless/automatizados evidentes

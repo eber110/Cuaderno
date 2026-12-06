@@ -1,15 +1,62 @@
 /**
- * 📊 svgChartAnimator.js
- * 
- * Motor de gráficos SVG minimalistas y monocromáticos nativos (Vanilla JS ES Modules).
- * Cero dependencias externas (sin Chart.js ni D3).
- * Soporta geometría matemática de arcos, barras apiladas con máscaras de cápsula,
- * treemaps particionados, curvas spline cúbicas continuas y columnas conmutables Col/Row.
- * Incluye animaciones fluidas orgánicas (curvas ease-out suaves sin cortes bruscos),
- * tooltips flotantes glassmorphic, copiado de SVG al portapapeles y
- * ciclo coordinado de animaciones de entrada y salida (.is-exiting).
- * 
  * @module svgChartAnimator
+ * @function svgChartAnimator
+ * @description Motor nativo de gráficos SVG minimalistas y monocromáticos sin dependencias externas (`Vanilla JS`).
+ *              Soporta geometría de arcos (`Arc Meter`), barras apiladas con cápsulas (`Stacked Tones`), mosaicos
+ *              (`Tile Treemap`), curvas spline cúbicas híbridas (`Hybrid Spline`) y columnas conmutables Col/Row
+ *              (`Pill Pillars`), además de delegar en `window.initCharts` cuando la librería Charts está presente.
+ *              Incluye animaciones orgánicas de entrada y salida (`.is-exiting`), tooltips flotantes (`.mono-chart-tooltip`)
+ *              y copiado del SVG al portapapeles (`copyChartSvg`).
+ *
+ * @note Se auto-inicia al cargar el DOM y expone todas sus utilidades en `window.SvgChartAnimator`; en paneles
+ *       cargados dinámicamente (como estadísticas del dashboard) `saveButtonController` invoca la animación al mostrarse.
+ *
+ * @example
+ * // @title Tarjeta de gráfico SVG Arc Meter con actualización por pills
+ * // @desc Estructura básica usando `.mono-chart-card` y `svg[data-chart]` reconocida automáticamente.
+ * <div class="mono-chart-card">
+ *   <div class="mono-chart-viewport">
+ *     <svg data-chart="arc-meter" viewBox="0 0 200 120"></svg>
+ *     <span class="mono-arc-center-number">75%</span>
+ *   </div>
+ *   <div class="mono-arc-val-pills">
+ *     <button type="button" data-arc-target="45">Móvil</button>
+ *     <button type="button" data-arc-target="75" class="active">Total</button>
+ *   </div>
+ * </div>
+ *
+ * @example
+ * // @title Reanimar gráficos tras inyectar estadísticas vía AJAX
+ * // @desc Invoca initAllSvgCharts o playAllSvgChartExits usando el API global window.SvgChartAnimator.
+ * const panel = document.getElementById('statistics-remote');
+ * window.SvgChartAnimator.initAllSvgCharts(panel, true);
+ *
+ * @example
+ * // @title Animar un medidor de arco a un nuevo porcentaje y calcular rutas spline
+ * // @desc Métodos exportados disponibles también mediante import ES Module.
+ * import { animateArcMeterValue, calculateSplinePath } from './svgChartAnimator.js';
+ * animateArcMeterValue(document.querySelector('.mono-chart-card'), 88, { duration: 450 });
+ * const pathD = calculateSplinePath([{ x: 0, y: 80 }, { x: 60, y: 25 }, { x: 120, y: 40 }]);
+ *
+ * @css .mono-chart-card - Contenedor raíz de cada tarjeta de gráfico SVG (alterna `.is-exiting` al animar salida)
+ * @css .mono-chart-viewport - Área gráfica donde se renderiza el `<svg data-chart>` y tooltips flotantes
+ * @css .mono-chart-tooltip - Tooltip flotante posicionado dinámicamente (usa clase `.visible`)
+ * @css .mono-chart-switch-btn - Botones conmutadores de vista/orientación dentro de gráficos de pilares
+ * @css .mono-arc-val-pills - Contenedor de botones `[data-arc-target]` para actualizar dinámicamente un Arc Meter
+ *
+ * @attribute data-chart - Tipo de gráfico SVG (`arc-meter`, `stacked-tones`, `tile-treemap`, `hybrid-spline`, `pill-pillars`)
+ * @attribute data-target-pct - Porcentaje objetivo (`0-100`) utilizado en gráficos circulares/arco
+ * @attribute data-arc-target - Valor porcentual asignado a botones rápidos dentro de `.mono-arc-val-pills`
+ * @attribute data-val - Valor numérico del punto o barra mostrado en tooltips e interpolaciones
+ * @attribute data-duration - Duración personalizada de animación en milisegundos (opcional)
+ *
+ * @method window.SvgChartAnimator.initAllSvgCharts(context, playEntry) - Inicializa y anima todos los gráficos dentro de `context`
+ * @method window.SvgChartAnimator.playAllSvgChartExits(context) - Ejecuta las animaciones de salida antes de reemplazar estadísticas
+ * @method window.SvgChartAnimator.animateArcMeterValue(card, targetPct, opts) - Anima suavemente el arco hasta `targetPct`
+ * @method window.SvgChartAnimator.copyChartSvg(buttonElement) - Copia el marcado SVG del gráfico más cercano al portapapeles
+ * @method window.SvgChartAnimator.calculateSplinePath(points, tension) - Genera el comando SVG `d="M ... C ..."` continuo
+ *
+ * @returns {void}
  */
 
 /**

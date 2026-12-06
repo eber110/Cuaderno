@@ -1,14 +1,55 @@
 /**
- * Componente Active Viewers (Usuarios en línea por perfil).
- * 
- * Envía periódicamente señales de presencia (heartbeat) al backend para un perfil específico
- * y actualiza dinámicamente los badges de usuarios en línea conectados exclusivamente a ese perfil.
- * 
- * Esta métrica es estrictamente personal por usuario: no contabiliza ni muestra usuarios conectados
- * de forma global en el sitio, únicamente los visitantes concurrentes al perfil del usuario en cuestión.
- * 
+ * @module activeViewers
  * @function activeViewers
- * @description Maneja la señal de presencia y la actualización de badges en línea del perfil individual.
+ * @description Envía señales periódicas de presencia (*heartbeat* cada 45 segundos vía `POST /op/active-viewers`)
+ *              para el perfil visualizado en la página actual y actualiza en tiempo real los badges de visitantes
+ *              concurrentes exclusivos de ese perfil (métrica aislada por usuario, nunca global del sitio).
+ *
+ *              Resuelve automáticamente el usuario objetivo desde `data-profile-user`, `data-user` o el primer
+ *              segmento no reservado de la URL, guarda un token aislado por perfil en `localStorage` (`viewer_session_token_<user>`)
+ *              y pausa las peticiones cuando la pestaña pasa a segundo plano (`visibilitychange`).
+ *
+ * @note Se activa automáticamente si existe un badge `.active-viewers-badge` / `#active-viewers-badge` o un
+ *       contenedor `[data-profile-user]`, `.track-link-click[data-user]` o `.back-card-container` en el DOM;
+ *       el primer envío usa `requestIdleCallback` (o espera `2000 ms`) para no competir con el LCP inicial.
+ * @note Cuando el conteo devuelto es `0` añade automáticamente la clase `.hidden` al badge; cuando es `> 0`
+ *       muestra `"1 en línea"` o `"<N> en línea"` en `.active-viewers-text`.
+ *
+ * @example
+ * // @title Badge de visitantes en línea en un perfil público
+ * // @desc Estructura estándar detectada automáticamente para mostrar el conteo en vivo del perfil indicado.
+ * <div id="active-viewers-badge" class="active-viewers-badge hidden" data-profile-user="eber">
+ *   <span class="active-viewers-count" id="active-viewers-count">0</span>
+ *   <span class="active-viewers-text" id="active-viewers-text">0 en línea</span>
+ * </div>
+ *
+ * @example
+ * // @title Contenedor padre con respaldo por URL o data-user
+ * // @desc Si hay múltiples widgets o enlaces rastreados, el módulo resuelve el perfil desde `.back-card-container`.
+ * <section class="back-card-container" data-user="estudio">
+ *   <div class="active-viewers-badge" data-user="estudio">
+ *     <strong class="active-viewers-count">1</strong>
+ *     <span class="active-viewers-text">1 en línea</span>
+ *   </div>
+ * </section>
+ *
+ * @example
+ * // @title Activación diferida en jsConfig.json
+ * // @desc No requiere parámetros ni llamadas manuales; basta incluirlo en defer dentro de jsConfig.json.
+ * import { activeViewers } from './activeViewers.js';
+ * activeViewers();
+ *
+ * @css .active-viewers-badge - Contenedor del indicador de presencia que muestra u oculta el módulo con `.hidden`
+ * @css .active-viewers-count - Elemento interno donde se inyecta el número entero de visitantes activos
+ * @css .active-viewers-text - Etiqueta textual actualizada a `"1 en línea"` o `"N en línea"`
+ * @css .back-card-container - Contenedor alternativo del perfil usado como respaldo para resolver `data-profile-user`
+ *
+ * @attribute data-profile-user - Nombre de usuario del perfil propietario del conteo de visitantes (opcional si se infiere por URL)
+ * @attribute data-user - Atributo alternativo equivalente a `data-profile-user` (opcional)
+ *
+ * @event visibilitychange - Escuchado en `document` para pausar el intervalo de 45s en segundo plano y reanudarlo al volver
+ *
+ * @returns {void}
  */
 export function activeViewers() {
   const badgeEls = document.querySelectorAll('.active-viewers-badge, #active-viewers-badge');

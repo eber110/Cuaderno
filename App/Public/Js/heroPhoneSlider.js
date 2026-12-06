@@ -1,14 +1,49 @@
 /**
- * Controlador de carrusel infinito continuo para el mockup del smartphone en el Hero.
- *
+ * @module heroPhoneSlider
  * @function heroPhoneSlider
- * @description Avanza siempre en un único sentido (1 -> 2 -> ... -> N -> 1) sin rebobinar
- *              hacia atrás al llegar al final, mediante clones en los extremos y reinicio
- *              instantáneo invisible al completar la transición CSS.
+ * @description Controlador de carrusel infinito continuo para el mockup del smartphone en la sección Hero.
+ *              Avanza siempre en un único sentido (`1 -> 2 -> ... -> N -> 1`) sin rebobinar visualmente al llegar
+ *              al final mediante clones en los extremos (`is-clone`) y reinicio instantáneo invisible al completar
+ *              la transición CSS. Incluye pausa en hover/pestaña oculta, soporte táctil/arrastre con mouse y respeto
+ *              automático a `prefers-reduced-motion: reduce`.
  *
- * @css .hero-phone-slider - Contenedor principal con atributo opcional data-autoplay (ms).
- * @css .hero-phone-track - Pista flex horizontal animada con transform.
- * @css .hero-phone-slide - Cada slide individual (100% del ancho visible).
+ * @note Se activa automáticamente en cualquier elemento `.hero-phone-slider` encontrado al cargar la página;
+ *       si solo contiene 1 slide no genera clones y marca `data-slider-ready="true"`.
+ *
+ * @example
+ * // @title Mockup Hero de smartphone con rotación cada 3 segundos
+ * // @desc Basta envolver los slides con `.hero-phone-slider`, `.hero-phone-track` y `.hero-phone-slide`.
+ * <div class="hero-phone-slider" data-autoplay="3000">
+ *   <div class="hero-phone-track">
+ *     <div class="hero-phone-slide"><img src="/App/Rsc/Img/demo-1.webp" alt="Vista 1"></div>
+ *     <div class="hero-phone-slide"><img src="/App/Rsc/Img/demo-2.webp" alt="Vista 2"></div>
+ *     <div class="hero-phone-slide"><img src="/App/Rsc/Img/demo-3.webp" alt="Vista 3"></div>
+ *   </div>
+ * </div>
+ *
+ * @example
+ * // @title Carrusel Hero sin avance automático (solo gestos/arrastre)
+ * // @desc Configura data-autoplay="0" para permitir navegación únicamente mediante swipe táctil o drag.
+ * <div class="hero-phone-slider" data-autoplay="0">
+ *   <div class="hero-phone-track">
+ *     <div class="hero-phone-slide">Pantalla A</div>
+ *     <div class="hero-phone-slide">Pantalla B</div>
+ *   </div>
+ * </div>
+ *
+ * @example
+ * // @title Inicialización manual tras renderizado dinámico
+ * // @desc Seguro ante doble llamada gracias a la bandera interna `__hps_initialized`.
+ * import { heroPhoneSlider } from './heroPhoneSlider.js';
+ * heroPhoneSlider();
+ *
+ * @css .hero-phone-slider - Contenedor principal del mockup con soporte opcional de `data-autoplay`
+ * @css .hero-phone-track - Pista horizontal flex animada mediante `translate3d`
+ * @css .hero-phone-slide - Cada slide individual; recibe `.is-active` en el slide visible e `.is-clone` en los clones
+ *
+ * @attribute data-autoplay - Intervalo en milisegundos entre cambios automáticos (`0` desactiva autoplay; default: `3000`)
+ * @attribute data-slider-ready - Atributo `'true'` asignado por el script una vez montado el carrusel (informativo)
+ *
  * @returns {void}
  */
 export function heroPhoneSlider() {

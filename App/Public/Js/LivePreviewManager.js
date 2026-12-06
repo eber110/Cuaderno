@@ -1,23 +1,64 @@
 /**
- * Módulo LivePreviewManager
- *
- * Motor declarativo Zero-Code para la sincronización en vivo (0ms) de la vista previa
- * del perfil de usuario (.user-profile-preview) en escritorio y modal móvil.
- *
- * Procesa automáticamente atributos declarativos en las plantillas PHP:
- * - data-bind / data-sub-bind / data-profile-bind (texto, prefijos, conservación de SVG, saltos de línea)
- * - data-bind-html / data-sub-bind-html (texto multilínea escapado con <br>)
- * - data-bind-attr / data-sub-bind-attr / data-profile-bind-attr (href, src, alt, data-*)
- * - data-bind-show / data-sub-bind-show (visibilidad reactiva display: none / "")
- * - data-bind-style / data-profile-bind-style (propiedades CSS en línea reactivas)
- * - data-bind-class / data-sub-bind-class (conmutación declarativa de clases CSS)
- *
- * Cualquier nuevo bloque añadido en el futuro en App/Views/User/ con atributos data-bind*
- * es absorbido automáticamente sin necesidad de añadir selectores específicos en JavaScript.
- *
+ * @module LivePreviewManager
  * @function LivePreviewManager
- * @description Inicializa y expone globalmente window.LivePreviewManager.
- * @returns {Object} API del motor declarativo de vista previa.
+ * @description Motor declarativo *Zero-Code* que sincroniza en vivo (`0 ms`) la vista previa del perfil de usuario
+ *              (`.user-profile-preview`) tanto en escritorio como en el modal móvil. Evalúa atributos declarativos
+ *              `data-bind*`, `data-sub-bind*` y `data-profile-bind*` directamente sobre el DOM existente para actualizar
+ *              textos, HTML multilínea escapado, atributos (`href`, `src`, `alt`), visibilidad condicional, estilos en línea,
+ *              clases CSS, cabeceras (`.header-variant-wrapper`), variables de tema y tarjetas de producto/campaña/video.
+ *
+ * @note Este módulo se auto-inicializa al importarse (como parte de `priority` en `jsConfig.json`) y expone su API
+ *       en `window.LivePreviewManager` para ser consumido directamente por `designDraftManager` y `saveButtonController`.
+ *       No requiere invocación manual en las vistas: basta declarar los atributos `data-bind*` en las plantillas PHP.
+ *
+ * @example
+ * // @title Enlace declarativo de texto, imagen y visibilidad en un bloque de vista previa
+ * // @desc Cualquier cambio en `blockData` refresca automáticamente los nodos marcados sin escribir selectores JS extra.
+ * <div class="theme-button" data-block-id="blk_1">
+ *   <img data-bind-attr="src:effectiveImgSrc,alt:title" data-bind-show="hasVisibleImg" src="" alt="">
+ *   <span data-bind="title">Título del enlace</span>
+ *   <p data-bind-html="description" data-bind-nl2br="true" data-bind-show="description"></p>
+ * </div>
+ *
+ * @example
+ * // @title Variables reactivas y variantes de cabecera en el perfil
+ * // @desc Sincroniza propiedades globales del perfil y alterna la variante de cabecera activa al instante.
+ * <div class="header-variant-wrapper" data-header-variant="heroRegular">
+ *   <h1 data-profile-bind="title">Mi perfil</h1>
+ *   <p data-profile-bind="desc" data-profile-bind-style="color:titleColor">Descripción</p>
+ *   <img data-profile-bind-attr="src:avatarSrc" src="/Uploads/no-user.webp" alt="Avatar">
+ * </div>
+ *
+ * @example
+ * // @title Invocación directa desde scripts de edición del panel
+ * // @desc Usa la API global para renderizar un bloque específico o actualizar variables CSS del tema en vivo.
+ * const preview = document.querySelector('.user-profile-preview');
+ * window.LivePreviewManager.renderBlockInPreview(preview, blockData, 0, fullState);
+ * window.LivePreviewManager.applyThemeVarsToPreview(preview, { title: 'Nuevo título', header: 'heroBig' });
+ *
+ * @css .user-profile-preview - Contenedor destino donde se aplican las clases, estilos y variables CSS de la vista previa
+ * @css .header-variant-wrapper - Envolvente de cada variante de cabecera conmutada mediante `data-header-variant`
+ * @css .back-card - Tarjeta principal de fondo cuyo estilo de tema y colores sincroniza `applyThemeVarsToPreview`
+ * @css .theme-button - Botón o tarjeta de enlace cuya apariencia reacciona a las variables del tema
+ * @css .void-space - Espaciador de cabecera hero ajustado dinámicamente según `fields.void_space`
+ *
+ * @attribute data-bind - Vincula el `textContent` del nodo a una propiedad del bloque (soporta `data-bind-prefix` y `data-bind-keep-svg`)
+ * @attribute data-sub-bind - Vincula el `textContent` a una propiedad de un sub-producto dentro de `[data-sub-index]`
+ * @attribute data-profile-bind - Vincula el `textContent` en `.header-variant-wrapper` a campos globales del perfil (`title`, `desc`)
+ * @attribute data-bind-html - Inserta texto multilínea escapado contra XSS con saltos `<br>` (variante sub-ítem: `data-sub-bind-html`)
+ * @attribute data-bind-attr - Mapea pares `atributo:propiedad` (ej. `href:url,src:imgSrc`); también disponible como `data-sub-bind-attr` y `data-profile-bind-attr`
+ * @attribute data-bind-show - Muestra u oculta el elemento según verdad lógica de la propiedad (variante sub-ítem: `data-sub-bind-show`)
+ * @attribute data-bind-style - Asigna estilos inline `cssProp:campo` (variante global: `data-profile-bind-style`)
+ * @attribute data-bind-class - Alterna clases CSS declarativamente según estado booleano o valor (variante sub-ítem: `data-sub-bind-class`)
+ * @attribute data-header-variant - Nombre de la variante de cabecera (`heroRegular`, `heroBig`, `heroMini`, `voidHero`)
+ * @attribute data-sub-index - Índice de sub-producto dentro de grupos deslizables/grid para resolver `data-sub-bind*`
+ *
+ * @method window.LivePreviewManager.bindPreviewContainer(container, data, prefix) - Aplica todos los bindings `prefix*` sobre un contenedor
+ * @method window.LivePreviewManager.computeDerivedBlockData(rawBlock, cardState) - Enriquece el bloque con banderas derivadas (imágenes, ofertas, YouTube/Vimeo)
+ * @method window.LivePreviewManager.renderBlockInPreview(previewEl, blockData, idx, structure) - Actualiza un bloque completo en el DOM de vista previa
+ * @method window.LivePreviewManager.applyThemeVarsToPreview(previewEl, fields) - Aplica variables CSS del tema, tipografía y cabecera activa en `0 ms`
+ *
+ * @returns {Object} API de `window.LivePreviewManager`
  */
 export function LivePreviewManager() {
   if (window.LivePreviewManager && window.LivePreviewManager.__initialized) {

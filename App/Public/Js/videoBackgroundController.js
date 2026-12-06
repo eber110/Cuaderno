@@ -1,10 +1,58 @@
 /**
- * Controlador de Video de Fondo para Perfiles (videoBackgroundController)
- * 
- * Implementa Delegación Global de Eventos (Event Delegation) a nivel de document.
- * Esto garantiza que al actualizarse el formulario vía Fetch/AJAX de forma asíncrona,
- * todos los eventos (subir, cambiar, recortar, eliminar, pausar/reproducir) sigan
- * respondiendo infinitamente sin requerir recargar la página.
+ * @module videoBackgroundController
+ * @function videoBackgroundController
+ * @description Controlador global por delegación de eventos para subir, recortar (`<= 20s`), previsualizar, eliminar
+ *              y reproducir videos de fondo de perfil (`style_back = "video"`). Maneja el modal de recorte
+ *              (`#video-trimmer-modal`), actualiza el thumbnail del panel (`#thumb-video-preview`), controla los videos
+ *              en vivo dentro de `.user-profile-preview` (`video.back-video-bg`) y sobrevive recargas AJAX de `#background-remote`
+ *              sin duplicar listeners gracias a `window.__videoBackgroundInitialized`.
+ *
+ * @note Este controlador opera mediante delegación en `document` sobre los IDs de la vista de fondo (`#background-remote`,
+ *       `#upload-video-input`, `#video-trimmer-modal`, `#btn-delete-back-video`); también tolera fallos/404 de Cloudinary
+ *       mostrando el dropzone limpio de subida al ocurrir un evento `error`.
+ *
+ * @example
+ * // @title Controles de subida y vista previa miniatura en el panel de fondo
+ * // @desc IDs esperados para habilitar la selección de video, reproducción en thumbnail y modal de recorte.
+ * <div id="background-remote">
+ *   <div id="video-controls-wrapper">
+ *     <video id="thumb-video-preview" muted loop playsinline></video>
+ *     <input type="file" id="upload-video-input" class="hidden no-auto-submit" accept="video/mp4,video/webm,video/quicktime" no-auto-submit>
+ *     <button id="btn-delete-back-video" type="button">Eliminar video</button>
+ *   </div>
+ * </div>
+ * <div id="video-trimmer-modal" class="hidden">
+ *   <video id="trimmer-video-preview"></video>
+ *   <button id="btn-play-pause-trim" type="button"><span id="trim-play-icon">▶</span></button>
+ *   <button id="btn-confirm-trim" type="button">Confirmar recorte</button>
+ *   <button id="btn-cancel-trim" type="button">Cancelar</button>
+ * </div>
+ *
+ * @example
+ * // @title Elemento de video dentro de la vista previa del perfil
+ * // @desc Sincronizado en tiempo real cuando `style_back` cambia a `"video"` o llega `previewUpdated`.
+ * <div class="user-profile-preview">
+ *   <video class="back-video-bg" autoplay muted loop playsinline></video>
+ * </div>
+ *
+ * @example
+ * // @title Invocación segura al recargar fragmentos por AJAX
+ * // @desc Si ya está inicializado el delegado global, solo resincroniza la visibilidad y reproducción del thumbnail.
+ * import { videoBackgroundController } from './videoBackgroundController.js';
+ * videoBackgroundController();
+ *
+ * @css #background-remote - Panel remoto que aloja el formulario de fondo y `#video-background-config`
+ * @css #video-controls-wrapper - Contenedor mostrado (`flex`) u ocultado (`none`) según `style_back === "video"`
+ * @css #upload-video-input - Input file marcado con `.no-auto-submit` para abrir el recortador hasta 20 segundos
+ * @css #video-trimmer-modal - Modal con `#trimmer-video-preview` y controles `#btn-play-pause-trim`, `#btn-confirm-trim`, `#btn-cancel-trim`
+ * @css .back-video-bg - Etiqueta `<video>` de fondo sincronizada dentro de `.user-profile-preview`
+ * @css .no-auto-submit - Evita que la selección inicial de archivo dispare envíos antes de confirmar el recorte
+ *
+ * @event previewUpdated - Escuchado para resincronizar el thumbnail y emitido al aplicar cambios de video en vista previa
+ * @event remoteContentUpdated - Emitido cuando cambia el bloque `#video-background-config` para rehidratar controles
+ * @event draftSaved - Emitido al confirmarse la subida o eliminación de video de fondo en el servidor
+ *
+ * @returns {void}
  */
 export function videoBackgroundController() {
   if (window.__videoBackgroundInitialized) {

@@ -1,12 +1,43 @@
 /**
- * Controlador para la gestión y sincronización de precios y descuentos de productos.
- * 
- * Sincroniza dinámicamente el switch de rebaja/oferta con la visibilidad de los campos
- * de descuento y porcentaje, y realiza los cálculos bidireccionales en tiempo real
- * garantizando que el porcentaje no contenga decimales y el precio rebajado no supere el precio original.
- * 
+ * @module productPricingController
  * @function productPricingController
- * @description Maneja los eventos de cambio y entrada en items de producto.
+ * @description Controlador reactivo por delegación de eventos para precios y descuentos en bloques de producto.
+ *              Sincroniza la visibilidad de `.product-discount-wrapper` según el switch `.product-offer-switch` y
+ *              mantiene consistentes en tiempo real `.product-price-input` (precio original), `.product-discount-input`
+ *              (precio rebajado redondeado, nunca mayor al precio base) y `.product-porcentage-input` (porcentaje entero
+ *              `0-100`).
+ *
+ * @note Utiliza delegación global en `document` (bandera `__productPricingControllerInitialized`) y se re-inicializa
+ *       automáticamente tras el evento `previewUpdated`, por lo que funciona también en sub-productos agregados por JS/AJAX.
+ *
+ * @example
+ * // @title Ítem de producto con switch de oferta y cálculo bidireccional
+ * // @desc Al editar precio, rebaja o porcentaje dentro de `.sub-product-item` recalcula los demás al instante.
+ * <div class="sub-product-item">
+ *   <input type="number" class="product-price-input" value="100">
+ *   <input type="checkbox" class="product-offer-switch">
+ *   <div class="product-discount-wrapper" style="display:none;">
+ *     <input type="number" class="product-discount-input" placeholder="Precio oferta">
+ *     <input type="number" class="product-porcentage-input" placeholder="%">
+ *   </div>
+ * </div>
+ *
+ * @example
+ * // @title Activación desde jsConfig.json o bloque .sortable-item
+ * // @desc También soporta ítems contenidos dentro de `.sortable-item` sin configuración JS extra.
+ * import { productPricingController } from './productPricingController.js';
+ * productPricingController();
+ *
+ * @css .sub-product-item - Contenedor de un sub-producto dentro de un catálogo o grupo de productos
+ * @css .sortable-item - Contenedor alternativo compatible para productos individuales
+ * @css .product-offer-switch - Checkbox/switch que muestra u oculta `.product-discount-wrapper`
+ * @css .product-discount-wrapper - Bloque con inputs de descuento alternado entre `flex` y `none`
+ * @css .product-price-input - Input numérico del precio regular base
+ * @css .product-discount-input - Input numérico del precio con descuento aplicado
+ * @css .product-porcentage-input - Input entero (`0` a `100`) del porcentaje de descuento
+ *
+ * @event previewUpdated - Escuchado en `document` para resincronizar la visibilidad inicial de `.product-discount-wrapper`
+ *
  * @returns {void}
  */
 export function productPricingController() {

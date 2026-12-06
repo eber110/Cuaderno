@@ -679,6 +679,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       ? 'background:rgba(34,197,94,0.16); color:#4ade80;'
       : 'background:rgba(148,163,184,0.15); color:var(--ts-muted);';
 
+    const overrideBadge = mod.overridesFramework
+      ? '<span style="font-size:0.7rem; background:rgba(245,158,11,0.18); color:#fcd34d; padding:2px 8px; border-radius:999px;" title="Este archivo en App/Public/Js/ reemplaza al módulo homónimo del framework">⚠ Sobrescribe módulo del framework</span>'
+      : '';
+
     const requiresBadges = (docs.requires || mod.requires || []).map(req => (
       `<span style="font-size:0.7rem; background:rgba(192,132,252,0.16); color:#d8b4fe; padding:2px 8px; border-radius:999px;">Requiere: ${escapeHtmlStudio(req)}</span>`
     )).join('');
@@ -720,6 +724,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:7px;">
             <span style="font-size:0.7rem; background:rgba(56,189,248,0.14); color:var(--ts-primary); padding:2px 8px; border-radius:999px;">${isCore ? 'Core' : escapeHtmlStudio(mod.source)}</span>
             <span style="font-size:0.7rem; ${statusStyle} padding:2px 8px; border-radius:999px;">${escapeHtmlStudio(statusLabel)}</span>
+            ${overrideBadge}
             ${requiresBadges}
           </div>
         </div>
@@ -754,12 +759,20 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       renderCodeCard(`ex_${idx}_${exIdx}`, ex.title || `Ejemplo ${exIdx + 1}`, ex.lang || 'html', ex.code || '', ex.description || '')
     )).join('');
 
+    if (examples.length === 0) {
+      examplesHtml += `
+        <div style="background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.22); border-radius:10px; padding:11px 14px; font-size:0.8rem; color:#cbd5e1; line-height:1.5; margin-bottom:10px;">
+          ⚙️ <strong>Activación automática por configuración:</strong> este módulo no requiere un bloque HTML especial de ejemplo; al mantenerlo activo en <code class="jsm-inline-code">jsConfig.json</code> se ejecuta automáticamente según el comportamiento descrito en el resumen.
+        </div>
+      `;
+    }
+
     if (docs.jsConfigSnippet) {
       examplesHtml += renderCodeCard(`cfg_${idx}`, 'Configuración en jsConfig.json', 'json', docs.jsConfigSnippet);
     }
 
     if (!examplesHtml) {
-      examplesHtml = '<div style="font-size:0.82rem; color:var(--ts-muted);">Este módulo no tiene ejemplos registrados en su cabecera JSDoc.</div>';
+      examplesHtml = '<div style="font-size:0.82rem; color:var(--ts-muted);">Este módulo funciona automáticamente sin ejemplos adicionales requeridos.</div>';
     }
 
     let propsHtml = '';
@@ -941,12 +954,24 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     }
 
     if (!propsHtml) {
+      const reqList = Array.isArray(docs.requires || mod.requires) ? (docs.requires || mod.requires) : [];
+      const reqText = reqList.length > 0
+        ? ` Trabaja en coordinación con <strong>${reqList.map(escapeHtmlStudio).join(', ')}</strong>.`
+        : '';
       propsHtml = `
-        <div style="background:rgba(30,41,59,0.5); border:1px dashed var(--ts-border); border-radius:10px; padding:14px 16px; font-size:0.82rem; color:var(--ts-muted); line-height:1.5;">
-          Este módulo no expone atributos HTML ni parámetros configurables adicionales; consulta la sección de resumen y los ejemplos de aplicación para integrarlo en tu vista o script.
+        <div style="background:rgba(30,41,59,0.55); border:1px dashed var(--ts-border); border-radius:10px; padding:14px 16px; font-size:0.82rem; color:#cbd5e1; line-height:1.55;">
+          ⚙️ <strong>Activación automática · Sin atributos ni clases CSS requeridas:</strong> no es necesario configurar atributos HTML ni parámetros extra para que este módulo funcione; basta con mantenerlo activo en <code class="jsm-inline-code">jsConfig.json</code>.${reqText} Consulta <strong>Qué hace y cómo funciona</strong> para ver su flujo interno.
         </div>
       `;
     }
+
+    const overrideAlertHtml = mod.overridesFramework
+      ? `
+        <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.35); border-radius:10px; padding:10px 13px; font-size:0.79rem; color:#fde68a; line-height:1.5; margin-bottom:10px;">
+          ⚠️ <strong>Módulo sobrescrito por la aplicación:</strong> existe un archivo con el mismo nombre en <code class="jsm-inline-code">App/Public/Js/${escapeHtmlStudio(mod.file)}</code> que reemplaza al módulo estándar del framework en este proyecto.
+        </div>
+      `
+      : '';
 
     const notesHtml = notes.length > 0
       ? `
@@ -963,6 +988,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       <section id="jsmSecSummary" class="jsm-modal-section">
         <h4 class="jsm-section-title">📖 Qué hace y cómo funciona</h4>
         <div class="jsm-summary-card">
+          ${overrideAlertHtml}
           ${formatStudioRichText(fullDesc)}
           ${notesHtml}
         </div>
@@ -1223,12 +1249,15 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           + (Array.isArray(docs.events) ? docs.events.length : 0);
         const docsBadge = (exCount > 0 || propsCount > 0)
           ? `<span class="jsm-docs-count">${exCount} ej · ${propsCount} props</span>`
-          : '';
+          : `<span class="jsm-docs-count" style="opacity:0.78;">Uso automático</span>`;
 
         const usagePill = u.used
           ? `<span style="font-size:0.68rem; background:rgba(34,197,94,0.16); color:#4ade80; padding:2px 6px; border-radius:999px;">En uso</span>`
           : `<span style="font-size:0.68rem; background:rgba(245,158,11,0.15); color:#fbbf24; padding:2px 6px; border-radius:999px;">Sin uso</span>`;
         const sourcePill = `<span style="font-size:0.68rem; background:rgba(56,189,248,0.12); color:var(--ts-primary); padding:2px 6px; border-radius:999px;">${isCore ? 'Core' : escapeHtmlStudio(mod.source)}</span>`;
+        const overrideCardPill = mod.overridesFramework
+          ? `<span style="font-size:0.68rem; background:rgba(245,158,11,0.16); color:#fcd34d; padding:2px 6px; border-radius:999px;" title="Reemplaza al módulo homónimo del framework">Sobrescribe base</span>`
+          : '';
 
         return `
           <div class="jsm-card ${mod.active ? 'is-active' : ''}">
@@ -1243,6 +1272,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
               <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                 ${sourcePill}
                 ${usagePill}
+                ${overrideCardPill}
               </div>
               <div class="jsm-desc" title="${escapeHtmlStudio(shortDesc)}">
                 ${escapeHtmlStudio(shortDesc || u.reason || 'Módulo JavaScript del proyecto')}

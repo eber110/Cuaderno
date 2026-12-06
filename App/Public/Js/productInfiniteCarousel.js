@@ -1,11 +1,46 @@
 /**
- * Controlador de carrusel infinito vertical de productos (GSAP).
- * 
+ * @module productInfiniteCarousel
  * @function productInfiniteCarousel
- * @description Maneja un desplazamiento continuo e infinito de abajo hacia arriba utilizando GSAP,
- *              con detección dinámica de altura, loop continuo sin saltos, desaceleración suave
- *              en hover y escalado interactivo de las tarjetas individuales al pasar el cursor.
- * 
+ * @description Controlador de carrusel vertical infinito de tarjetas de producto animado con GSAP.
+ *              Mide dinámicamente la distancia entre el primer y segundo bloque `.product-carousel-set` para
+ *              ejecutar un bucle continuo de abajo hacia arriba (`35 px/s`), desacelera suavemente al pasar
+ *              el cursor (`timeScale: 0.15`) escalando cada tarjeta (`.product-carousel-item`), pausa el tween
+ *              cuando la pestaña se oculta y recalcula medidas al cargarse imágenes o cambiar el tamaño de pantalla.
+ *
+ * @note Requiere dos copias consecutivas de `.product-carousel-set` dentro de `.product-carousel-track` para que
+ *       el reinicio de coordenadas sea invisible; espera automáticamente hasta que `window.gsap` esté cargado.
+ *
+ * @example
+ * // @title Carrusel vertical continuo con dos sets clonados
+ * // @desc Estructura mínima con dos .product-carousel-set idénticos para bucle vertical sin saltos.
+ * <div class="product-vertical-carousel">
+ *   <div class="product-carousel-track">
+ *     <div class="product-carousel-set">
+ *       <div class="product-carousel-item"><img src="/App/Rsc/Img/p1.webp" alt="Producto 1"></div>
+ *       <div class="product-carousel-item"><img src="/App/Rsc/Img/p2.webp" alt="Producto 2"></div>
+ *     </div>
+ *     <div class="product-carousel-set" aria-hidden="true">
+ *       <div class="product-carousel-item"><img src="/App/Rsc/Img/p1.webp" alt="Producto 1"></div>
+ *       <div class="product-carousel-item"><img src="/App/Rsc/Img/p2.webp" alt="Producto 2"></div>
+ *     </div>
+ *   </div>
+ * </div>
+ *
+ * @example
+ * // @title Activación automática al cargar la landing o perfil
+ * // @desc Protegido con `__pic_initialized` en `.product-vertical-carousel` para evitar dobles tweens.
+ * import { productInfiniteCarousel } from './productInfiniteCarousel.js';
+ * productInfiniteCarousel();
+ *
+ * @css .product-vertical-carousel - Contenedor raíz observable del carrusel vertical infinito
+ * @css .product-carousel-track - Pista animada verticalmente mediante `gsap.fromTo(..., { y })`
+ * @css .product-carousel-set - Cada grupo repetido de tarjetas usado para calcular la distancia exacta de loop
+ * @css .product-carousel-item - Tarjeta individual que escala a `1.07` al hacer hover
+ *
+ * @event visibilitychange - Escuchado en `document` para pausar y reanudar el tween de GSAP según visibilidad
+ *
+ * @requires gsap - Librería GSAP (`App/Config/loadLibraryJsConfiguration.php`) usada para animar track, escala y `timeScale`
+ *
  * @returns {void}
  */
 export function productInfiniteCarousel() {

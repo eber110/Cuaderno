@@ -1,9 +1,68 @@
 /**
- * Componente Save Button Controller.
- * 
- * Controla la visibilidad del contenedor de acciones según la sección activa del sidebar (data-savable="true" / "false"),
- * gestiona el estado habilitado/desactivado de los botones "Guardar" y "Descartar",
- * procesa las publicaciones y reversiones mediante Fetch con actualización de preview y formularios en tiempo real.
+ * @module saveButtonController
+ * @function saveButtonController
+ * @description Controlador maestro de la barra de guardado (`#save-btn-container`, `#save-btn`, `#discard-btn`) y carga
+ *              bajo demanda de estadísticas en el panel de usuario. Muestra u oculta las acciones según `data-savable="true"`
+ *              en el `.remote-btn` activo, anima estados de cambios pendientes (`pulse-once`), procesando (`Guardando...`) y
+ *              descartar, sincroniza el indicador `.sidebar-profile-status` y carga gráficos de estadísticas (`SvgChartAnimator`)
+ *              al activar `#stats-general-remote`, `#stats-links-remote` o `#statistics-remote`.
+ *
+ * @note Funciona automáticamente en coordinación con `designDraftManager`, `menuMemory`, `remoteContent` y `svgChartAnimator`
+ *       mediante `window.__saveButtonController` y eventos personalizados. Para controlar qué secciones muestran el botón
+ *       Guardar basta añadir `data-savable="true"` o `"false"` en el `.remote-btn` del menú.
+ *
+ * @example
+ * // @title Barra de acciones Guardar / Descartar y botones de menú con data-savable
+ * // @desc Muestra los botones solo cuando el usuario entra a una sección editable (data-savable="true").
+ * <button type="button" class="remote-btn" data-remote="header-remote" data-savable="true">Cabecera</button>
+ * <button type="button" class="remote-btn" data-remote="statistics-remote" data-savable="false">Estadísticas</button>
+ *
+ * <div id="save-btn-container" class="hidden">
+ *   <button id="discard-btn" type="button" class="disabled-save-btn">Descartar</button>
+ *   <button id="save-btn" type="button" class="disabled-save-btn">Guardar</button>
+ * </div>
+ *
+ * @example
+ * // @title Control programático desde scripts del editor (window.__saveButtonController)
+ * // @desc Habilita, deshabilita o fuerza el estado spinner desde cualquier módulo colaborador.
+ * if (window.__saveButtonController) {
+ *   window.__saveButtonController.enableSaveButton();
+ *   // Tras completar guardado:
+ *   window.__saveButtonController.disableSaveButton();
+ * }
+ *
+ * @example
+ * // @title Escucha del evento statsLoaded tras cargar estadísticas bajo demanda
+ * // @desc Dispara acciones adicionales cuando los paneles de analíticas terminan de hidratarse.
+ * document.addEventListener('statsLoaded', () => {
+ *   console.log('Paneles de estadísticas listos y gráficos animados.');
+ * });
+ *
+ * @css #save-btn-container - Contenedor principal de acciones alternado con `.hidden` según `data-savable`
+ * @css #save-btn - Botón de publicación; alterna `.disabled-save-btn`, `.pulse-once` y `.save-btn-saving`
+ * @css #discard-btn - Botón para revertir los cambios del borrador a la versión oficial
+ * @css .remote-btn - Botón de menú lateral/inferior consultado para decidir visibilidad vía `data-savable`
+ * @css .sidebar-profile-status - Zona de estado del perfil en el sidebar actualizada tras guardar/descartar
+ *
+ * @attribute data-savable - En `.remote-btn`: `'true'` muestra la barra de guardado; `'false'` la oculta
+ * @attribute data-remote - Identificador del panel remoto activo (`stats-general-remote`, `stats-links-remote`, `statistics-remote`, etc.)
+ *
+ * @method window.__saveButtonController.enableSaveButton() - Habilita Guardar y Descartar tras detectar cambios pendientes
+ * @method window.__saveButtonController.disableSaveButton() - Deshabilita Guardar y oculta Descartar cuando no hay cambios
+ * @method window.__saveButtonController.setSavingState() - Activa el estado visual `"Guardando..."` con spinner animado
+ * @method window.__saveButtonController.updateSaveButtonVisibility(remoteBtn) - Actualiza visibilidad de `#save-btn-container` según `remoteBtn`
+ *
+ * @event remoteContentUpdated - Emitido al recargar paneles tras guardar/descartar; rehidrata componentes UI
+ * @event statsLoaded - Emitido cuando los paneles de estadísticas reciben su HTML y preparan las gráficas SVG
+ * @event designDraftStateChanged - Escuchado en `document` para habilitar/deshabilitar Guardar automáticamente
+ * @event draftSaving - Escuchado en `document` para activar el spinner `Guardando...`
+ * @event draftSaved - Escuchado en `document` tras confirmarse el guardado remoto
+ * @event designDraftDiscarded - Escuchado en `document` al revertirse el borrador
+ *
+ * @requires designDraftManager - Gestiona el almacenamiento y envío real del borrador al hacer clic en Guardar/Descartar
+ * @requires menuMemory - Consulta el `data-remote` activo para mostrar u ocultar la barra al iniciar la página
+ *
+ * @returns {void}
  */
 export function saveButtonController() {
   const saveContainer = document.getElementById("save-btn-container");

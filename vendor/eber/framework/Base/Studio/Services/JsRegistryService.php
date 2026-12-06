@@ -1222,10 +1222,16 @@ class JsRegistryService
 
     return [
       'module' => $moduleName,
-      'description' => $docs['shortDescription'],
-      'shortDescription' => $docs['shortDescription'],
+      'description' => $docs['shortDescription'] !== ''
+        ? $docs['shortDescription']
+        : "Módulo personalizado ({$moduleName}) cargado mediante jsConfig.json.",
+      'shortDescription' => $docs['shortDescription'] !== ''
+        ? $docs['shortDescription']
+        : "Módulo personalizado ({$moduleName}) cargado mediante jsConfig.json.",
       'docs' => [
-        'fullDescription' => $docs['fullDescription'],
+        'fullDescription' => $docs['fullDescription'] !== ''
+          ? $docs['fullDescription']
+          : "Módulo JavaScript ({$basename}) activado desde jsConfig.json. Funciona de forma automática sin requerir atributos HTML obligatorios salvo que sus notas o ejemplos indiquen selectores específicos.",
         'notes' => $docs['notes'],
         'examples' => $docs['examples'],
         'params' => $docs['params'],
@@ -1260,6 +1266,17 @@ class JsRegistryService
     $frameworkResourcesJs = str_replace('\\', '/', dirname(__DIR__, 3)) . '/Resources/Js';
     if (is_dir($frameworkResourcesJs)) {
       $jsDirs[] = ['dir' => $frameworkResourcesJs, 'source' => 'framework', 'category' => 'auto'];
+    }
+
+    // Registrar previamente los archivos del framework para detectar sobrescrituras desde App/Public/Js
+    $frameworkBasenames = [];
+    foreach ($jsDirs as $entry) {
+      if ($entry['source'] !== 'framework' || !is_dir($entry['dir'])) {
+        continue;
+      }
+      foreach (MinifyModule::getDirectoryFilesRecursive($entry['dir'], 'js') as $fwFilePath) {
+        $frameworkBasenames[basename($fwFilePath)] = true;
+      }
     }
 
     $seenFiles = [];
@@ -1313,6 +1330,7 @@ class JsRegistryService
           'file' => $basename,
           'module' => $moduleName,
           'source' => $entry['source'],
+          'overridesFramework' => ($entry['source'] === 'app' && isset($frameworkBasenames[$basename])),
           'category' => $isCore ? 'core' : ($entry['source'] === 'app' ? 'custom' : 'component'),
           'description' => $meta['shortDescription'],
           'shortDescription' => $meta['shortDescription'],

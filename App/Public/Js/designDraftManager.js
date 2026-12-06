@@ -1,17 +1,96 @@
 /**
- * Componente DesignDraftManager.
- *
- * Administrador de borrador de diseño local (Local-First).
- * Acumula todas las modificaciones visuales (colores, clases de botones, bordes, sombras,
- * cabeceras, textos, switches) en el almacenamiento local del navegador (localStorage).
- *
- * Aplica los cambios de diseño en vivo al DOM de la vista previa (.user-profile-preview)
- * con 0ms de latencia sin disparar peticiones HTTP innecesarias al backend.
- *
- * Al presionar "Guardar", vuelca todo el lote acumulado en una única petición al servidor y limpia la caché.
- * Al presionar "Descartar", limpia la caché local y revierte la vista previa a la versión oficial.
- *
+ * @module designDraftManager
  * @function designDraftManager
+ * @description Administrador central Local-First del editor de perfiles (`/panel/<usuario>`). Intercepta cambios en
+ *              formularios de diseño y contenido, los mantiene cacheados en memoria RAM y `localStorage` (`cuaderno_design_draft_<user>`
+ *              frente al baseline `cuaderno_design_initial_<user>`), gestiona `Blob` URLs temporales en RAM para imágenes nuevas
+ *              sin serializarlas en caché y aplica cada ajuste en `0 ms` sobre `.user-profile-preview` usando `LivePreviewManager`.
+ *
+ *              Coordina automáticamente el estado de los botones Guardar/Descartar (`saveButtonController`), el reordenamiento
+ *              drag & drop de bloques y redes (`sortableUpdated`), la selección de fuentes (`dropdownChange`) y la rehidratación
+ *              de controles (`formComponents`) cuando se restauran paneles remotos o se descarta el borrador.
+ *
+ * @note Solo se activa automáticamente cuando la URL corresponde a `/panel/<usuario>`. No es necesario añadir clases
+ *       especiales en cada `<input>` simple: cualquier control dentro de `.remote-content` se sincroniza contra el estado
+ *       del borrador, mientras que las clases/atributos listados abajo controlan vista previa, bloques, sub-productos y reordenamiento.
+ * @note Al recargar o navegar hacia atrás (`pageshow`) restaura automáticamente los valores del borrador y limpia los cambios
+ *       en RAM/localStorage tras confirmar el guardado o descarte en el servidor.
+ *
+ * @example
+ * // @title Contenedor de vista previa y lista ordenable de bloques de contenido
+ * // @desc Clases y atributos principales consumidos por designDraftManager al editar y reordenar contenido.
+ * <div class="user-profile-preview" id="preview-widget-container" data-scroll-memory="user-preview">
+ *   <!-- Actualizado en 0ms vía LivePreviewManager -->
+ * </div>
+ * <div id="sortable-content-list" data-sortable-body>
+ *   <div class="sortable-item" data-block-id="blk_1" data-index="0" data-type="product_group">
+ *     <div class="sub-products-container">
+ *       <div class="sub-product-item">...</div>
+ *       <button type="button" class="add-sub-product-btn">+</button>
+ *       <button type="button" class="delete-sub-product-btn">×</button>
+ *     </div>
+ *   </div>
+ * </div>
+ *
+ * @example
+ * // @title Modificación programática del borrador mediante window.updateJsonDraft
+ * // @desc Permite a scripts auxiliares mutar el estado Local-First, persistirlo y disparar el refresco de vista previa.
+ * if (typeof window.updateJsonDraft === 'function') {
+ *   window.updateJsonDraft((state) => {
+ *     state.fields = state.fields || {};
+ *     state.fields.title = 'Nuevo título en vivo';
+ *   });
+ * }
+ *
+ * @example
+ * // @title Uso de la API window.__designDraftManager y escucha de eventos
+ * // @desc Consulta si hay cambios pendientes, fuerza guardado o escucha cuándo se guarda/descarta el borrador.
+ * if (window.__designDraftManager?.hasDraft()) {
+ *   window.__designDraftManager.saveDraft();
+ * }
+ * document.addEventListener('designDraftStateChanged', (ev) => {
+ *   console.log('Borrador activo:', ev.detail?.hasDraft);
+ * });
+ *
+ * @css .user-profile-preview - Contenedor de la vista previa en vivo (escritorio y modal móvil) actualizado en 0ms
+ * @css #preview-widget-container - Wrapper del widget de vista previa del perfil en el panel
+ * @css .sortable-item - Bloque de contenido o red social reordenable cuyo índice se sincroniza tras `sortableUpdated`
+ * @css .sub-product-item - Elemento de sub-producto administrado con contadores y límites mínimos/máximos
+ * @css .add-sub-product-btn - Botón para añadir un sub-producto dentro de un bloque `product_group`
+ * @css .delete-sub-product-btn - Botón para eliminar un sub-producto actualizando estado y advertencias de cantidad
+ * @css .font-selector-dropdown - Dropdown personalizado de fuentes cuya vista previa tipográfica se sincroniza en `dropdownChange`
+ * @css .color-picker - Inputs de color cuya paleta y valor se rehidratan al restaurar o descartar el borrador
+ *
+ * @attribute data-content-index - Índice del bloque dentro de `state.content` (usado para enlazar formularios y vista previa)
+ * @attribute data-block-id - Identificador estable del bloque para mapear reordenamientos sin perder el estado
+ * @attribute data-index - Posición ordinal actual del ítem en listas de contenido o redes sociales
+ * @attribute data-type - Tipo de bloque (`link`, `product_group`, `campaign`, etc.)
+ * @attribute data-rrss-name - Nombre normalizado de la red social en `#sortable-rrss-list` para reordenar `[data-link-id^="rrss_"]`
+ * @attribute data-sortable-body - Marca contenedores ordenables integrados con `sortableContent`
+ * @attribute data-scroll-memory - Identifica el contenedor scrolleable cuya posición vertical se conserva al re-renderizar
+ *
+ * @method window.updateJsonDraft(modifierFunction) - Ejecuta un callback mutador sobre el estado actual del borrador y refresca caché/UI
+ * @method window.__designDraftManager.getDraft() - Devuelve el borrador activo combinado o `null` si no existe
+ * @method window.__designDraftManager.setDraftField(field, value) - Actualiza un campo puntual dentro del borrador local
+ * @method window.__designDraftManager.clearDraft() - Elimina el borrador de `localStorage` y libera `Blob` URLs temporales
+ * @method window.__designDraftManager.hasDraft() - Indica con `boolean` si existen cambios sin guardar respecto al estado inicial
+ * @method window.__designDraftManager.saveDraft() - Envía todo el lote acumulado al servidor en una única petición y limpia caché
+ * @method window.__designDraftManager.discardDraft() - Limpia el borrador local y revierte controles + vista previa a la versión oficial
+ * @method window.__designDraftManager.applyDraftToPreview(state) - Renderiza inmediatamente el estado indicado sobre `.user-profile-preview`
+ * @method window.__designDraftManager.syncFormControls(state) - Sincroniza valores de inputs, switches y pickers con el estado recibido
+ *
+ * @event designDraftStateChanged - Emitido en `document` al cambiar el estado de suciedad (`{ detail: { hasDraft } }`)
+ * @event designDraftSaved - Emitido en `document` cuando el servidor confirma el guardado del lote (`{ detail: data }`)
+ * @event designDraftDiscarded - Emitido en `document` al revertir los cambios a la versión oficial (`{ detail: data }`)
+ * @event previewUpdated - Emitido en `document` tras actualizar bloques, temas o cabeceras en la vista previa
+ * @event contentUpdated - Emitido en `document` tras añadir, eliminar o reordenar bloques o sub-productos
+ * @event sortableUpdated - Escuchado en `document` para reindexar bloques o redes sociales al terminar el drag & drop
+ * @event dropdownChange - Escuchado en `document` para aplicar tipografía y peso visual en `.font-selector-dropdown`
+ *
+ * @requires LivePreviewManager - Renderiza los cambios declarativos del borrador sobre el DOM en 0ms
+ * @requires saveButtonController - Controla la habilitación y feedback visual de los botones Guardar/Descartar
+ * @requires formComponents - Rehidrata switches y selectores de color al sincronizar controles
+ *
  * @returns {void}
  */
 export function designDraftManager() {

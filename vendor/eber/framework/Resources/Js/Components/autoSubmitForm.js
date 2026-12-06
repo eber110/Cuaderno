@@ -11,6 +11,9 @@
  *              JSON `{ success, html, sidebarStatusHtml, statsHtml, formHtml }`) contra XSS y evalúa
  *              visibilidad condicional `data-show-when="campo=v1,v2"` incluso en pasos multi-paso.
  *
+ * @note IMPORTANTE sobre los inputs: la clase `.auto-submit` debe colocarse en el elemento `<form class="auto-submit">`
+ *       (no individualmente en cada `<input>`). Todos los `<input>`, `<select>` y `<textarea>` internos quedan
+ *       activos automáticamente para auto-envío, salvo los excluidos con `.no-auto-submit` o `data-no-auto-submit="true"`.
  * @note Para evitar colisiones: ignora automáticamente formularios dentro de `.remote-container`, espera
  *       en wizards `data-multi-step="true"` hasta alcanzar el último paso, aguarda `data-is-cropped="true"`
  *       en inputs `.process-auto-submit` y excluye inputs o subárboles marcados con `no-auto-submit` o
@@ -56,7 +59,7 @@
  *   console.log('Respuesta recibida para:', ev.detail.form.action, ev.detail.data);
  * });
  *
- * @css .auto-submit - Activa en `<form>` el envío automático en `change`, `input` (600 ms) y `submit`
+ * @css .auto-submit - Activa en `<form>` el envío automático en `change`, `input` (600 ms) y `submit` para todos sus controles internos (no colocar en `<input>` sueltos sin `form.auto-submit`)
  * @css .process-auto-submit - En `<input type="file">`, difiere el envío hasta completarse `cropImage` (`data-is-cropped="true"`)
  * @css .no-auto-submit - Excluye un campo individual o contenedor hijo de disparar envíos automáticos
  * @css .remote-container - Contenedor de `remoteContent` excluido intencionalmente para evitar doble manejo

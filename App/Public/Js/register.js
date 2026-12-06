@@ -1,12 +1,62 @@
 /**
- * Módulo de Registro de Usuarios en 3 pasos.
- *
- * Controla la navegación animada entre pasos (usuario, correo y contraseña),
- * validaciones del lado del cliente, verificación AJAX (disponibilidad y rate limiting)
- * y envío final del formulario.
- *
+ * @module register
  * @function register
- * @description Inicializa el flujo interactivo de registro en 3 pasos.
+ * @description Controla el flujo interactivo de registro de usuarios en 3 pasos secuenciales dentro de `#register-steps-wrapper`:
+ *              1) selección y validación AJAX de disponibilidad del nombre de usuario (bloqueando palabras reservadas del sistema),
+ *              2) validación de correo electrónico con manejo de límite de tasa (*rate limiting* con cuenta regresiva) y
+ *              3) verificación en cliente de fortaleza de contraseña (`>= 8` caracteres, mayúscula y número) antes del envío final a `/registrar`.
+ *
+ * @note Solo se ejecuta en la vista de registro cuando existe `#register-steps-wrapper` (protegido con
+ *       `data-register-initialized="true"`); requiere los IDs de formulario y campos mostrados en el ejemplo para operar.
+ *
+ * @example
+ * // @title Estructura base del asistente de registro en 3 pasos
+ * // @desc IDs esperados por register() para transición animada, validaciones y botones de retorno.
+ * <div id="register-steps-wrapper">
+ *   <div class="step-indicator-item active"><span class="step-badge">1</span> Usuario</div>
+ *   <div id="step-username-container">
+ *     <form id="form-step-username">
+ *       <input id="input-username" type="text" required>
+ *       <p id="error-username" class="hidden"></p>
+ *       <button type="submit">Continuar</button>
+ *     </form>
+ *   </div>
+ *   <div id="step-email-container" class="hidden">
+ *     <form id="form-step-email">
+ *       <input id="input-email" type="email" required>
+ *       <p id="error-email" class="hidden"></p>
+ *       <button id="btn-back-to-username" type="button">Atrás</button>
+ *       <button type="submit">Continuar</button>
+ *     </form>
+ *   </div>
+ *   <div id="step-password-container" class="hidden">
+ *     <form id="form-step-password" action="/registrar" method="POST">
+ *       <input id="hidden-username" type="hidden" name="username">
+ *       <input id="hidden-email" type="hidden" name="email">
+ *       <input id="input-password" type="password" name="password" required>
+ *       <input id="input-repassword" type="password" required>
+ *       <p id="error-password" class="hidden"></p>
+ *       <button id="btn-back-to-email" type="button">Atrás</button>
+ *       <button type="submit">Crear cuenta</button>
+ *     </form>
+ *   </div>
+ * </div>
+ *
+ * @example
+ * // @title Activación diferida en jsConfig.json
+ * // @desc En jsConfig.json -> functions.defer: { "register": [] }. Se autodetecta cuando existe #register-steps-wrapper.
+ * import { register } from './register.js';
+ * register();
+ *
+ * @css #register-steps-wrapper - Contenedor raíz del asistente de registro en 3 pasos
+ * @css .step-indicator-item - Indicadores visuales de progreso que alternan `.active` y `.completed`
+ * @css .step-badge - Insignia numérica dentro de cada indicador de paso
+ * @css #form-step-username - Formulario del paso 1 (`#input-username`, `#error-username`)
+ * @css #form-step-email - Formulario del paso 2 (`#input-email`, `#error-email`, `#btn-back-to-username`)
+ * @css #form-step-password - Formulario final con `#hidden-username`, `#hidden-email`, `#input-password` y `#input-repassword`
+ *
+ * @attribute data-register-initialized - Bandera interna `'true'` asignada a `#register-steps-wrapper` para evitar doble enlace
+ *
  * @returns {void}
  */
 export function register() {

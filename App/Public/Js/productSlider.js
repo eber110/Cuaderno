@@ -1,10 +1,44 @@
 /**
- * Controlador de carrusel de productos (Modo Slide).
- * 
+ * @module productSlider
  * @function productSlider
- * @description Maneja el desplazamiento horizontal suave, botones de navegación anterior/siguiente
- *              y gestos de arrastre táctil / mouse para grupos de productos en modo slide.
- * 
+ * @description Controlador de carrusel horizontal para grupos de productos en modo *slide* (`.product-group-slide-container`).
+ *              Gestiona botones anterior/siguiente (`.product-slide-prev` y `.product-slide-next`) ocultándolos con
+ *              `.is-hidden` cuando alcanzan los extremos o todo el contenido cabe sin desborde, habilita arrastre horizontal
+ *              con ratón evitando clics accidentales sobre enlaces al arrastrar e incorpora `ResizeObserver` y `MutationObserver`
+ *              para inicializar automáticamente nuevos sliders añadidos por `LivePreviewManager`.
+ *
+ * @note Ignora el inicio de arrastre cuando se pulsa sobre `.modal-btn` o `.product-slide-btn` y previene el arrastre
+ *       nativo (`dragstart`) de las imágenes internas.
+ *
+ * @example
+ * // @title Grupo de productos deslizable con flechas prev/next
+ * // @desc Marcado estándar reconocido automáticamente al cargar o mutar el DOM.
+ * <div class="product-group-slide-container">
+ *   <button type="button" class="product-slide-btn product-slide-prev">‹</button>
+ *   <div class="product-group-slide-track">
+ *     <article class="product-slide-card">Producto 1</article>
+ *     <article class="product-slide-card">Producto 2</article>
+ *     <article class="product-slide-card">Producto 3</article>
+ *   </div>
+ *   <button type="button" class="product-slide-btn product-slide-next">›</button>
+ * </div>
+ *
+ * @example
+ * // @title Inicialización diferida en jsConfig.json
+ * // @desc Se auto-conecta mediante MutationObserver y evento previewUpdated sin llamadas manuales repetidas.
+ * import { productSlider } from './productSlider.js';
+ * productSlider();
+ *
+ * @css .product-group-slide-container - Contenedor raíz observado para montar cada slider horizontal
+ * @css .product-group-slide-track - Pista horizontal con scroll suave y soporte de drag con mouse
+ * @css .product-slide-card - Tarjeta individual utilizada para calcular el paso de desplazamiento (`offsetWidth + gap`)
+ * @css .product-slide-prev - Botón anterior (recibe `.is-hidden` cuando está al inicio o sin overflow)
+ * @css .product-slide-next - Botón siguiente (recibe `.is-hidden` cuando llega al final o sin overflow)
+ * @css .product-slide-btn - Selector excluido del arrastre con mouse para no bloquear controles
+ * @css .modal-btn - Botones de apertura de modal excluidos del inicio de arrastre
+ *
+ * @event previewUpdated - Escuchado en `document` para detectar sliders creados al actualizar la vista previa
+ *
  * @returns {void}
  */
 export function productSlider() {

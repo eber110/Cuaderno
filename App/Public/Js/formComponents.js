@@ -1,10 +1,61 @@
 /**
- * Componentes de Formulario HTML.
- * Agrupa comportamientos especiales para inputs, selects y otros controles de formulario.
- * 
+ * @module formComponents
  * @function formComponents
- * @description Inicializa comportamientos especiales de los componentes de formulario,
- *              como la personalización y posicionamiento dinámico de selectores de color.
+ * @description Inicializa controles enriquecidos de formulario propios de la aplicación: reemplaza `input[type="color"].color-picker`
+ *              por un popover interactivo (`.custom-color-picker-popover`) con paleta de colores, selector HSL y entrada hexadecimal,
+ *              sincroniza switches personalizados (`.checkbox-switch-container`), vincula deslizadores de rango (`input[type="range"]`)
+ *              con propiedades de vista previa en vivo (`.user-profile-preview`) y coordina animaciones `.input-note.animate`.
+ *
+ * @note Sobrescribe el módulo homónimo base del framework (`App/Public/Js/formComponents.js`) para integrar reglas
+ *       específicas de vista previa del perfil y rehidratación con `designDraftManager` mediante `window.__formComponents`.
+ * @note Se re-ejecuta automáticamente al dispararse `previewUpdated`, `remoteContentUpdated`, `designDraftDiscarded` y `pageshow`.
+ *
+ * @example
+ * // @title Selector de color personalizado con trigger dedicado
+ * // @desc Al hacer clic en el label o en `[data-trigger-color]` abre el popover custom sobre `input.color-picker`.
+ * <div class="flex-row center-between gap10">
+ *   <button type="button" data-trigger-color="theme_bg_color">Elegir color</button>
+ *   <input type="color" id="theme_bg_color" name="color_back" class="color-picker" value="#0f172a">
+ * </div>
+ *
+ * @example
+ * // @title Input con nota animada al recibir o perder el foco
+ * // @desc Coordina `.input-note-opening` en focusin y `.input-note-closing` en focusout.
+ * <label class="flex-column gap5">
+ *   <span>Nombre público</span>
+ *   <input type="text" name="title" placeholder="Tu marca">
+ *   <small class="input-note animate">Visible en la cabecera de tu perfil.</small>
+ * </label>
+ *
+ * @example
+ * // @title Rehidratación manual tras actualizar formularios vía AJAX
+ * // @desc Usa window.__formComponents para reinicializar switches, pickers y rangos en contenido recién inyectado.
+ * if (window.__formComponents) {
+ *   window.__formComponents.initCheckboxSwitches();
+ *   window.__formComponents.styleColorPickers();
+ *   window.__formComponents.initCustomRangeSliders();
+ * }
+ *
+ * @css .color-picker - En `input[type="color"]`, intercepta el selector nativo para abrir `.custom-color-picker-popover`
+ * @css .custom-color-picker-popover - Popover flotante inyectado por el módulo con swatches, slider de matiz y campo HEX
+ * @css .checkbox-switch-container - Contenedor de switch visual sincronizado con el checkbox interno
+ * @css .input-note - Nota informativa debajo de inputs que soporta animación cuando combina `.animate` o `.animated`
+ * @css .user-profile-preview - Vista previa vinculada en tiempo real a los ajustes de sliders y colores
+ *
+ * @attribute data-trigger-color - ID del `input[type="color"].color-picker` que abrirá el popover al hacer clic en un disparador externo (opcional)
+ * @attribute data-switch-initialized - Marca interna agregada a switches ya inicializados para evitar duplicación de listeners
+ * @attribute data-slider-touch-bound - Bandera interna en `input[type="range"]` para gestionar arrastre táctil fluido
+ * @attribute data-option - Define la regla visual o propiedad aplicada por un control en vista previa (opcional)
+ *
+ * @method window.__formComponents.initCheckboxSwitches() - Re-escanea e inicializa el estado visual de `.checkbox-switch-container`
+ * @method window.__formComponents.styleColorPickers() - Normaliza y enlaza los controles `input[type="color"].color-picker`
+ * @method window.__formComponents.initCustomRangeSliders() - Vincula `input[type="range"]` con vista previa en vivo y eventos táctiles
+ *
+ * @event previewUpdated - Escuchado en `document` para rehidratar componentes tras actualizaciones de vista previa
+ * @event remoteContentUpdated - Escuchado en `document` para inicializar controles en paneles remotos recién cargados
+ * @event designDraftDiscarded - Escuchado en `document` para resincronizar estado visual de switches y pickers al descartar
+ *
+ * @returns {void}
  */
 export function formComponents() {
   

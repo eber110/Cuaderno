@@ -1,17 +1,51 @@
 /**
- * Componente Bottom Navigation Phone - Menú inferior para dispositivos móviles.
- * 
- * Gestiona la navegación por niveles en el menú inferior del dashboard:
- * - Nivel raíz: Diseño, Contenido, Estadísticas (divididos equitativamente).
- * - Nivel submenú: Botón House (volver) + sub-enlaces remotos con scroll horizontal
- *   y ancho mínimo de 80px por cuadro.
- * - Sincroniza el estado activo con el sistema de paneles remotos (remoteContent).
- * - Respeta la regla de memoria de 1 hora:
- *   - Si el usuario recarga antes de 1 hora: restaura el submenú y botón anterior.
- *   - Si transcurre más de 1 hora: vuelve al menú principal con Diseño seleccionado.
- *
+ * @module bottomNavPhone
  * @function bottomNavPhone
- * @description Controla la transición de menús, botón House, scroll horizontal, estado activo y memoria en móviles.
+ * @description Controla la barra de navegación inferior para dispositivos móviles (`#bottom-nav-phone`) en el dashboard:
+ *              gestiona el menú raíz de 3 grupos (`Diseño`, `Contenido`, `Estadísticas`), abre pistas de submenús con scroll
+ *              horizontal y botón de retorno (`[data-bottom-back]`), sincroniza `.remote-btn` entre escritorio y móvil,
+ *              anima las transiciones con GSAP si está disponible y persiste la pestaña activa durante 1 hora mediante `menuMemory`.
+ *
+ * @note Trabaja automáticamente en conjunto con `menuMemory` y `remoteContent`: al recargar antes de 1 hora restaura
+ *       el submenú y botón activo; tras expirar el TTL vuelve a `#bottom-nav-root` con Diseño seleccionado.
+ *
+ * @example
+ * // @title Barra móvil por niveles (#bottom-nav-phone) con submenú de Diseño
+ * // @desc Estructura esperada para alternar entre menú raíz y submenús horizontales con retorno Home.
+ * <nav id="bottom-nav-phone">
+ *   <div id="bottom-nav-root" class="bottom-nav-track">
+ *     <button type="button" data-bottom-target="bottom-nav-design" data-root-group="design">Diseño</button>
+ *     <button type="button" data-bottom-target="bottom-nav-content" data-root-group="content">Contenido</button>
+ *     <button type="button" class="remote-btn" data-root-group="stats" data-remote="statistics-remote">Estadísticas</button>
+ *   </div>
+ *   <div id="bottom-nav-design" class="bottom-nav-track hidden">
+ *     <button type="button" data-bottom-back aria-label="Volver">🏠</button>
+ *     <button type="button" class="remote-btn" data-remote="header-remote">Cabecera</button>
+ *     <button type="button" class="remote-btn" data-remote="color-remote">Colores</button>
+ *   </div>
+ * </nav>
+ *
+ * @example
+ * // @title Inicialización desde jsConfig.json
+ * // @desc Se ejecuta automáticamente al cargar la página si existe `#bottom-nav-phone` en el DOM.
+ * import { bottomNavPhone } from './bottomNavPhone.js';
+ * bottomNavPhone();
+ *
+ * @css #bottom-nav-phone - Contenedor principal de la navegación móvil inferior
+ * @css #bottom-nav-root - Pista de nivel raíz que agrupa Diseño, Contenido y Estadísticas
+ * @css .bottom-nav-track - Cada nivel o submenú intercambiable (controlado con `.hidden`)
+ * @css .remote-btn - Botones vinculados a paneles remotos sincronizados bidireccionalmente con la vista escritorio
+ * @css .active - Clase asignada al grupo raíz o botón remoto seleccionado
+ * @css .hidden - Clase usada para ocultar las pistas `.bottom-nav-track` inactivas
+ *
+ * @attribute data-bottom-target - ID de la pista submenú (`.bottom-nav-track`) a mostrar al hacer clic
+ * @attribute data-bottom-back - Marca el botón de regreso (*House*) hacia `#bottom-nav-root`
+ * @attribute data-remote - ID del panel remoto asociado al botón (coordinado con `remoteContent`)
+ * @attribute data-root-group - Agrupador raíz (`design|content|stats`) para resaltar el botón padre activo (opcional)
+ *
+ * @requires menuMemory - Persiste durante 1 hora el `data-remote` activo en `localStorage`
+ * @requires remoteContent - Renderiza los paneles remotos correspondientes en `.remote-container`
+ *
  * @returns {void}
  */
 

@@ -1142,6 +1142,22 @@ JS;
     $r->assertSame('Demuestra cómo sobrescribir tokens del widget sin !important.', $examples[0]['description'] ?? '', 'Debe extraer @desc del primer ejemplo');
     $r->assertSame('html', $examples[1]['lang'] ?? '', 'Segundo ejemplo (>24KB) debe detectarse como html');
     $r->assertSame('Verifica que extractHeaderJsDoc no trunque a 24KB.', $examples[1]['description'] ?? '', 'Debe extraer @desc del segundo ejemplo');
+
+    // 5. Detección de sobrescritura del framework y respaldo descriptivo en módulo sin JSDoc
+    file_put_contents($sandbox . '/App/Public/Js/modal.js', "export function modal() { return true; }\n");
+    $catalogOverride = JsRegistryService::getCatalog($sandbox);
+    $overrideMod = null;
+    foreach ($catalogOverride['modules'] as $mod) {
+      if ($mod['file'] === 'modal.js') {
+        $overrideMod = $mod;
+        break;
+      }
+    }
+    $r->assert($overrideMod !== null, 'modal.js sobrescrito en App/Public/Js debe aparecer en el catálogo');
+    $r->assertSame('app', $overrideMod['source'] ?? '', 'modal.js sobrescrito debe reportar source=app');
+    $r->assert(($overrideMod['overridesFramework'] ?? false) === true, 'modal.js en App/Public/Js debe marcar overridesFramework=true');
+    $r->assert(($overrideMod['shortDescription'] ?? '') !== '', 'Módulo sin JSDoc debe recibir shortDescription de respaldo no vacía');
+    $r->assert(($overrideMod['docs']['fullDescription'] ?? '') !== '', 'Módulo sin JSDoc debe recibir fullDescription de respaldo no vacía');
   } finally {
     frameSuiteRmDir($sandbox);
   }
