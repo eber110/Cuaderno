@@ -853,3 +853,14 @@ body.floating-scroll-dragging * {
 :where(.content-modal-menu.hidden) {
   display: none;
 }
+
+/* ==========================================================================
+   🪗 ACCORDION - Paneles colapsables (.accordion / .accordion-header / .accordion-content)
+   ========================================================================== */
+:where(.accordion-header) {
+  cursor: pointer;
+}
+
+:where(.accordion-content.hidden) {
+  display: none;
+}
