@@ -1,6 +1,7 @@
 /**
  * Limitador y contador dinámico de caracteres o palabras en inputs, textareas y contenteditable.
- * Incluye estados visuales progresivos (`.tl-warning` >= 80%, `.tl-max-reached` >= 100%).
+ * Incluye estados visuales progresivos (`.tl-warning` >= 80%, `.tl-max-reached` >= 100%)
+ * y truncado exacto de palabras conservando espacios iniciales y saltos de línea.
  *
  * @function textLimiter
  * @description Limita y muestra el conteo en tiempo real de caracteres o palabras en elementos `.text-limiter`.
@@ -21,17 +22,25 @@
  * @attribute data-limit - Límite numérico máximo (defecto `'100'`, opcional)
  * @attribute data-counter-el - Selector CSS del elemento donde se muestra el contador (opcional)
  *
- * @returns {void}
+ * @returns {{ refresh: Function, destroy: Function }} Controlador del limitador
  */
-class TextLimiter {
+
+function _tlSafeQueryCounter(element, selector) {
+  if (!selector) return null;
+  try {
+    return (element.parentElement && element.parentElement.querySelector(selector)) || document.querySelector(selector);
+  } catch {
+    return null;
+  }
+}
+
+class _TlTextLimiter {
   constructor(element) {
     this.element = element;
-    this.limitType = this.element.dataset.limitType || 'chars';
-    this.limit = parseInt(this.element.dataset.limit || '100', 10) || 100;
-    const counterSelector = this.element.dataset.counterEl;
-    this.counterEl = counterSelector
-      ? ((this.element.parentElement && this.element.parentElement.querySelector(counterSelector)) || document.querySelector(counterSelector))
-      : null;
+    this.limitType = (this.element.dataset.limitType || 'chars').toLowerCase();
+    const parsedLimit = Number.parseInt(this.element.dataset.limit || '100', 10);
+    this.limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 100;
+    this.counterEl = _tlSafeQueryCounter(this.element, this.element.dataset.counterEl);
 
     this.init();
   }
@@ -45,9 +54,16 @@ class TextLimiter {
       if (e && e.isComposing) return;
       this.handleInput();
     };
+    const compHandler = () => this.handleInput();
 
     this.element.addEventListener('input', inputHandler);
-    this.element.addEventListener('compositionend', () => this.handleInput());
+    this.element.addEventListener('compositionend', compHandler);
+    this._cleanup = () => {
+      this.element.removeEventListener('input', inputHandler);
+      this.element.removeEventListener('compositionend', compHandler);
+      delete this.element.__tl_instance;
+    };
+
     if (this.element.tagName === 'TEXTAREA' && window.FmeUi && typeof window.FmeUi.attachFloatingScroll === 'function') {
       window.FmeUi.attachFloatingScroll(this.element, this.element);
     }
@@ -69,18 +85,27 @@ class TextLimiter {
       if (typeof this.element.setSelectionRange === 'function' && start !== null) {
         try {
           this.element.setSelectionRange(Math.min(start, newText.length), Math.min(end, newText.length));
-        } catch (_) {}
+        } catch {}
       }
-    } else {
-      const selection = window.getSelection();
-      const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-      this.element.innerText = newText;
-      if (range && selection) {
-        const newRange = document.createRange();
-        newRange.selectNodeContents(this.element);
-        newRange.collapse(false);
+      return;
+    }
+
+    const selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    const prevOffset = selection && selection.rangeCount > 0 ? selection.anchorOffset : null;
+    this.element.innerText = newText;
+
+    if (selection && this.element.firstChild) {
+      try {
+        const range = document.createRange();
+        const textNode = this.element.firstChild;
+        const maxOff = (textNode.textContent || '').length;
+        const offset = prevOffset !== null ? Math.min(prevOffset, maxOff) : maxOff;
+        range.setStart(textNode, offset);
+        range.collapse(true);
         selection.removeAllRanges();
-        selection.addRange(newRange);
+        selection.addRange(range);
+      } catch {
+        // Fallback silencioso si la estructura interna difiere
       }
     }
   }
@@ -95,11 +120,10 @@ class TextLimiter {
 
   truncateText(text) {
     if (this.limitType === 'words') {
-      const words = text.split(/\s+/);
-      if (words.length > this.limit) {
-        return words.slice(0, this.limit).join(' ') + (text.endsWith(' ') ? ' ' : '');
-      }
-      return text;
+      const matches = Array.from(text.matchAll(/\S+/g));
+      if (matches.length <= this.limit) return text;
+      const lastAllowed = matches[this.limit - 1];
+      return text.slice(0, lastAllowed.index + lastAllowed[0].length);
     }
     return text.slice(0, this.limit);
   }
@@ -134,29 +158,76 @@ class TextLimiter {
       this.element.__floatingScrollInstance.refresh();
     }
   }
+
+  destroy() {
+    if (this._cleanup) this._cleanup();
+  }
 }
 
 export function textLimiter() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { refresh: () => {}, destroy: () => {} };
+  }
+
+  if (window.__fmeTextLimiterBound && window.__fmeTextLimiterController) {
+    window.__fmeTextLimiterController.refresh();
+    return window.__fmeTextLimiterController;
+  }
+
+  const instances = new Set();
+
   const initAll = () => {
     document.querySelectorAll('.text-limiter, [data-limit-type]').forEach((el) => {
       if (!el.__tl_instance) {
-        el.__tl_instance = new TextLimiter(el);
+        const inst = new _TlTextLimiter(el);
+        el.__tl_instance = inst;
+        instances.add(inst);
       }
     });
   };
+
+  let observer = null;
+  let observerRaf = null;
 
   if (window.FmeUi && typeof window.FmeUi.observeDynamic === 'function') {
     window.FmeUi.observeDynamic(initAll);
   } else {
     initAll();
-    const observer = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        if (m.addedNodes.length > 0) {
-          initAll();
-          break;
+    document.addEventListener('contentUpdated', initAll);
+    document.addEventListener('previewUpdated', initAll);
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      observer = new MutationObserver((mutations) => {
+        const hasAdded = mutations.some((m) => m.addedNodes && m.addedNodes.length > 0);
+        if (hasAdded && observerRaf === null) {
+          observerRaf = window.requestAnimationFrame(() => {
+            observerRaf = null;
+            initAll();
+          });
         }
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
   }
+
+  const controller = {
+    refresh: initAll,
+    destroy: () => {
+      if (observer) observer.disconnect();
+      if (observerRaf !== null) {
+        window.cancelAnimationFrame(observerRaf);
+        observerRaf = null;
+      }
+      document.removeEventListener('contentUpdated', initAll);
+      document.removeEventListener('previewUpdated', initAll);
+      instances.forEach((inst) => inst.destroy());
+      instances.clear();
+      window.__fmeTextLimiterBound = false;
+      delete window.__fmeTextLimiterController;
+    }
+  };
+
+  window.__fmeTextLimiterBound = true;
+  window.__fmeTextLimiterController = controller;
+
+  return controller;
 }

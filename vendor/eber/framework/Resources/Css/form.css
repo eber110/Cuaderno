@@ -69,19 +69,20 @@ input:focus + .input-note {
 }
 
 /* Truncamiento de texto dinámico */
-.cut-phrase {
-  overflow: hidden !important;
+:where(.cut-phrase) {
+  overflow: hidden;
 }
-.cut-phrase-wrapper {
-  display: -webkit-box !important;
-  -webkit-box-orient: vertical !important;
-  overflow: hidden !important;
-  max-height: 100% !important;
+:where(.cut-phrase-wrapper) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-height: 100%;
   width: 100%;
   box-sizing: border-box;
-  color: inherit !important;
-  word-break: break-all !important;
-  overflow-wrap: anywhere !important;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  overflow-wrap: anywhere;
 }
 
 /* Evitar FOUC (Flash of Unstyled Content) antes de calcular el truncamiento dinámico */

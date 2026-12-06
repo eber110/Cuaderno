@@ -1,7 +1,7 @@
 /**
  * Input Numérico Stepper Táctil (- 1 +) (.stepper-input).
- * Ofrece botones amplios (min 44px), repetición automática por pulsación prolongada
- * (Pointer Events), validación min/max/step y control por teclado.
+ * Botones táctiles con repetición continua segura, precisión decimal en notación científica,
+ * accesibilidad por teclado libre de bloqueos tras `pointerleave`/`pointercancel` y soporte i18n.
  *
  * @function stepperInput
  * @description Transforma inputs `.stepper-input` en controles incrementales accesibles
@@ -12,45 +12,79 @@
  *
  * @css .ui-stepper, .ui-stepper-btn, .ui-stepper-field
  * @requires window.FmeUi (opcional, con respaldo integrado)
- * @returns {void}
+ * @returns {{ refresh: Function, destroy: Function }} Controlador del stepper
  */
-export function stepperInput() {
-  const ui = window.FmeUi || null;
-  const iconMinus = (ui && ui.ICONS && ui.ICONS.minus)
-    ? ui.ICONS.minus
-    : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-  const iconPlus = (ui && ui.ICONS && ui.ICONS.plus)
-    ? ui.ICONS.plus
-    : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
 
-  function getDecimals(num) {
-    const str = String(num);
-    if (str.indexOf('.') === -1) return 0;
-    return str.split('.')[1].length;
+const _stpMinusSvgFallback =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">' +
+  '<line x1="5" y1="12" x2="19" y2="12"/></svg>';
+
+const _stpPlusSvgFallback =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">' +
+  '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+
+function _stpTr(key, params = {}, fallback = '') {
+  const ui = typeof window !== 'undefined' ? window.FmeUi : null;
+  if (ui && typeof ui.t === 'function') return ui.t(key, params, fallback);
+  if (typeof window !== 'undefined' && typeof window.t === 'function') return window.t(key, params, fallback);
+  return fallback;
+}
+
+function _stpGetDecimals(num) {
+  if (!Number.isFinite(num)) return 0;
+  const match = String(num).match(/(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/);
+  if (!match) return 0;
+  const fracLen = match[1] ? match[1].length : 0;
+  const exp = match[2] ? Number.parseInt(match[2], 10) : 0;
+  return Math.max(0, fracLen - exp);
+}
+
+export function stepperInput() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { refresh: () => {}, destroy: () => {} };
   }
+
+  if (window.__fmeStepperBound && window.__fmeStepperController) {
+    window.__fmeStepperController.refresh();
+    return window.__fmeStepperController;
+  }
+
+  const ui = window.FmeUi || null;
+  const iconMinus = ui && ui.ICONS && ui.ICONS.minus ? ui.ICONS.minus : _stpMinusSvgFallback;
+  const iconPlus = ui && ui.ICONS && ui.ICONS.plus ? ui.ICONS.plus : _stpPlusSvgFallback;
 
   function initSteppers() {
     document.querySelectorAll('.stepper-input:not([data-stepper-initialized])').forEach((input) => {
+      if (!input.parentNode) return;
       input.dataset.stepperInitialized = 'true';
 
       const minAttr = input.getAttribute('min');
       const maxAttr = input.getAttribute('max');
-      const hasMin = minAttr !== null && minAttr !== '' && Number.isFinite(parseFloat(minAttr));
-      const hasMax = maxAttr !== null && maxAttr !== '' && Number.isFinite(parseFloat(maxAttr));
-      const min = hasMin ? parseFloat(minAttr) : -Infinity;
-      const max = hasMax ? parseFloat(maxAttr) : Infinity;
-      const stepRaw = parseFloat(input.getAttribute('step') || '1');
+      const minParsed = Number.parseFloat(minAttr);
+      const maxParsed = Number.parseFloat(maxAttr);
+      const hasMin = minAttr !== null && minAttr !== '' && Number.isFinite(minParsed);
+      const hasMax = maxAttr !== null && maxAttr !== '' && Number.isFinite(maxParsed);
+      const min = hasMin ? minParsed : -Infinity;
+      const max = hasMax ? maxParsed : Infinity;
+      const stepRaw = Number.parseFloat(input.getAttribute('step') || '1');
       const step = Number.isFinite(stepRaw) && stepRaw > 0 ? stepRaw : 1;
-      const decimals = Math.max(getDecimals(step), hasMin ? getDecimals(min) : 0);
+      const initValParsed = Number.parseFloat(input.value);
+      const decimals = Math.max(
+        _stpGetDecimals(step),
+        hasMin ? _stpGetDecimals(min) : 0,
+        hasMax ? _stpGetDecimals(max) : 0,
+        Number.isFinite(initValParsed) ? _stpGetDecimals(initValParsed) : 0
+      );
       const isDisabled = input.disabled || input.readOnly;
       const uiTrigger = input.getAttribute('ui-trigger') || '';
       const uiTrack = input.getAttribute('ui-track') || '';
 
-      input.style.display = 'none';
-
       const wrap = document.createElement('div');
       wrap.className = 'ui-stepper';
       wrap.setAttribute('role', 'group');
+      if (ui && typeof ui.forwardInputClasses === 'function') {
+        ui.forwardInputClasses(input, wrap);
+      }
       if (ui) {
         ui.copyUiVars(input, wrap);
         if (uiTrigger) ui.applyClasses(wrap, uiTrigger);
@@ -60,7 +94,7 @@ export function stepperInput() {
       btnDec.type = 'button';
       btnDec.className = 'ui-stepper-btn ui-stepper-dec';
       btnDec.innerHTML = iconMinus;
-      btnDec.setAttribute('aria-label', 'Disminuir');
+      btnDec.setAttribute('aria-label', _stpTr('decrease', {}, 'Disminuir'));
       if (uiTrack && ui) ui.applyClasses(btnDec, uiTrack);
 
       const field = document.createElement('input');
@@ -79,7 +113,7 @@ export function stepperInput() {
       btnInc.type = 'button';
       btnInc.className = 'ui-stepper-btn ui-stepper-inc';
       btnInc.innerHTML = iconPlus;
-      btnInc.setAttribute('aria-label', 'Incrementar');
+      btnInc.setAttribute('aria-label', _stpTr('increase', {}, 'Incrementar'));
       if (uiTrack && ui) ui.applyClasses(btnInc, uiTrack);
 
       wrap.appendChild(btnDec);
@@ -94,6 +128,8 @@ export function stepperInput() {
         return decimals > 0 ? Number(num.toFixed(decimals)) : Math.round(num * 1e9) / 1e9;
       };
 
+      const formatNum = (val) => (decimals > 0 ? val.toFixed(decimals) : String(val));
+
       const updateButtonsState = (val) => {
         btnDec.disabled = isDisabled || (hasMin && val <= min);
         btnInc.disabled = isDisabled || (hasMax && val >= max);
@@ -101,7 +137,7 @@ export function stepperInput() {
 
       const setValue = (nextVal, emitChange = true) => {
         const clamped = clampValue(nextVal);
-        const formatted = decimals > 0 ? clamped.toFixed(decimals) : String(clamped);
+        const formatted = formatNum(clamped);
         field.value = formatted;
         input.value = formatted;
         updateButtonsState(clamped);
@@ -113,29 +149,38 @@ export function stepperInput() {
 
       const stepBy = (delta, emitChange = true) => {
         if (isDisabled) return;
-        const current = parseFloat(field.value);
+        const current = Number.parseFloat(field.value);
         const base = Number.isFinite(current) ? current : (hasMin ? min : 0);
         setValue(base + delta, emitChange);
       };
 
-      const initVal = clampValue(parseFloat(input.value !== '' ? input.value : (hasMin ? min : 0)));
-      field.value = decimals > 0 ? initVal.toFixed(decimals) : String(initVal);
+      const initVal = clampValue(input.value !== '' ? initValParsed : (hasMin ? min : 0));
+      field.value = formatNum(initVal);
       input.value = field.value;
       updateButtonsState(initVal);
 
       const bindHoldButton = (btn, delta) => {
         let delayTimer = null;
         let repeatTimer = null;
-        let handledByPointer = false;
+        let suppressNextPointerClick = false;
 
         const clearTimers = () => {
-          if (delayTimer) { clearTimeout(delayTimer); delayTimer = null; }
-          if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+          if (delayTimer) {
+            clearTimeout(delayTimer);
+            delayTimer = null;
+          }
+          if (repeatTimer) {
+            clearInterval(repeatTimer);
+            repeatTimer = null;
+          }
         };
 
         const stopHold = (emit) => {
-          const hadTimers = !!(delayTimer || repeatTimer);
+          const hadTimers = Boolean(delayTimer || repeatTimer);
           clearTimers();
+          if (!emit) {
+            suppressNextPointerClick = false;
+          }
           if (emit && hadTimers) {
             input.dispatchEvent(new Event('change', { bubbles: true }));
           }
@@ -145,12 +190,12 @@ export function stepperInput() {
           if (btn.disabled) return;
           if (e.pointerType === 'mouse' && e.button !== 0) return;
           e.preventDefault();
-          handledByPointer = true;
+          suppressNextPointerClick = true;
           stepBy(delta, false);
           clearTimers();
           delayTimer = setTimeout(() => {
             repeatTimer = setInterval(() => {
-              if (btn.disabled) {
+              if (!btn.isConnected || btn.disabled) {
                 clearTimers();
                 return;
               }
@@ -162,13 +207,15 @@ export function stepperInput() {
         btn.addEventListener('pointerup', () => stopHold(true));
         btn.addEventListener('pointercancel', () => stopHold(false));
         btn.addEventListener('pointerleave', () => stopHold(false));
+        window.addEventListener('blur', () => stopHold(false));
 
-        // Accesibilidad por teclado (Enter / Space) sin duplicar el toque por puntero
+        // Clic de teclado (e.detail === 0) nunca se bloquea
         btn.addEventListener('click', (e) => {
-          if (handledByPointer) {
-            handledByPointer = false;
+          if (e.detail !== 0 && suppressNextPointerClick) {
+            suppressNextPointerClick = false;
             return;
           }
+          suppressNextPointerClick = false;
           if (btn.disabled) return;
           stepBy(delta, true);
         });
@@ -178,16 +225,17 @@ export function stepperInput() {
       bindHoldButton(btnInc, step);
 
       field.addEventListener('input', () => {
-        const parsed = parseFloat(field.value);
+        const parsed = Number.parseFloat(field.value);
         if (Number.isFinite(parsed)) {
-          input.value = String(clampValue(parsed));
-          updateButtonsState(clampValue(parsed));
+          const clamped = clampValue(parsed);
+          input.value = formatNum(clamped);
+          updateButtonsState(clamped);
           input.dispatchEvent(new Event('input', { bubbles: true }));
         }
       });
 
       field.addEventListener('blur', () => {
-        const parsed = parseFloat(field.value);
+        const parsed = Number.parseFloat(field.value);
         setValue(parsed, true);
       });
 
@@ -203,16 +251,23 @@ export function stepperInput() {
     });
   }
 
-  if (window.__fmeStepperBound) {
-    initSteppers();
-    return;
-  }
-  window.__fmeStepperBound = true;
-
   if (ui && typeof ui.observeDynamic === 'function') {
     ui.observeDynamic(initSteppers);
   } else {
     initSteppers();
     document.addEventListener('previewUpdated', initSteppers);
   }
+
+  const controller = {
+    refresh: initSteppers,
+    destroy: () => {
+      window.__fmeStepperBound = false;
+      delete window.__fmeStepperController;
+    }
+  };
+
+  window.__fmeStepperBound = true;
+  window.__fmeStepperController = controller;
+
+  return controller;
 }

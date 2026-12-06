@@ -1,165 +1,191 @@
 /**
  * Componente para encajar dinámicamente un texto dentro de un contenedor con altura fija o máxima.
  * Utiliza CSS -webkit-line-clamp en un contenedor de envoltura interno (.cut-phrase-wrapper)
- * calculando el número exacto de líneas que caben según la altura interna disponible
- * del elemento padre y su line-height.
- * 
- * Evita colisiones de maquetación cuando el contenedor padre es display: flex o grid.
- * 
+ * evaluando `cant-col` antes de realizar lecturas de layout y separando lectura/escritura
+ * para eliminar *layout thrashing*.
+ *
  * @function cutPhrase
  * @description Trunca automáticamente textos largos añadiendo puntos suspensivos según la altura
  *              del contenedor o mediante un número fijo de líneas definido por atributo.
- * 
+ *
  * @example
  * // HTML - Truncamiento automático por altura fija o máxima del contenedor
  * <div class="cut-phrase" style="height: 60px;">
  *   Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
  * </div>
- * 
+ *
  * @example
  * // HTML - Truncamiento con clases de utilidad de altura del framework
  * <p class="cut-phrase h50 max-w300">
  *   Texto extenso que se truncará dinámicamente según el espacio vertical disponible.
  * </p>
- * 
+ *
  * @example
  * // HTML - Forzar un número específico de líneas con el atributo 'cant-col'
  * <div class="cut-phrase" cant-col="3">
- *   Este texto siempre se limitará a un máximo de 3 líneas con puntos suspensivos,
- *   independientemente de la altura fija del contenedor padre.
+ *   Este texto siempre se limitará a un máximo de 3 líneas con puntos suspensivos.
  * </div>
- * 
- * @example
- * // JS - Inicialización y eventos personalizados para actualizar contenido dinámico
- * import { cutPhrase } from './Components/cutPhrase.js';
- * 
- * // Inicializar
- * cutPhrase();
- * 
- * // Actualizar tras cambios dinámicos en el DOM o vistas previas
- * document.dispatchEvent(new CustomEvent('contentUpdated'));
- * // o también:
- * document.dispatchEvent(new CustomEvent('previewUpdated'));
- * 
+ *
  * @css .cut-phrase - Clase requerida en el contenedor principal a truncar
  * @css .cut-phrase-wrapper - Contenedor interno generado dinámicamente que aplica -webkit-line-clamp
  * @attribute cant-col - (Opcional) Número entero de líneas máximas a forzar en lugar del cálculo por altura
  * @attribute data-cut-phrase-ready - Atributo aplicado automáticamente cuando el cálculo está listo (controla opacidad/FOUC)
- * 
- * @returns {void}
+ *
+ * @returns {{ refresh: Function, destroy: Function }} Controlador de truncado
  */
-export function cutPhrase() {
-  /**
-   * Obtiene la altura de línea (line-height) del elemento en píxeles.
-   * @param {HTMLElement} el 
-   * @returns {number}
-   */
-  function getLineHeight(el) {
-    const computed = window.getComputedStyle(el);
-    let lh = parseFloat(computed.lineHeight);
-    if (!isNaN(lh)) {
-      return lh;
-    }
 
-    // Fallback: medir la altura de una línea creando un span temporal
-    const temp = document.createElement('span');
-    temp.style.visibility = 'hidden';
-    temp.style.position = 'absolute';
-    temp.style.whiteSpace = 'nowrap';
-    temp.textContent = 'M';
-    el.appendChild(temp);
-    const measured = temp.offsetHeight;
-    el.removeChild(temp);
-    return measured || 18; // 18px como fallback absoluto
+const _cutPhrasingTags = new Set([
+  'P', 'SPAN', 'A', 'STRONG', 'EM', 'B', 'I', 'LABEL',
+  'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SMALL'
+]);
+
+function _cutIsTypographyClass(cls) {
+  return /^(?:text-|fs-|lh-|bold\d*|fw-|font-|italic|uppercase|lowercase|capitalize|center-text|left-text|right-text|justify-text|color\d+)/.test(cls);
+}
+
+function _cutFindDirectWrapper(el) {
+  for (const child of el.children) {
+    if (child.classList && child.classList.contains('cut-phrase-wrapper')) {
+      return child;
+    }
+  }
+  return null;
+}
+
+function _cutEnsureWrapper(el) {
+  let wrapper = _cutFindDirectWrapper(el);
+  if (!wrapper) {
+    wrapper = document.createElement(_cutPhrasingTags.has(el.tagName) ? 'span' : 'div');
+    while (el.firstChild) {
+      wrapper.appendChild(el.firstChild);
+    }
+    el.appendChild(wrapper);
   }
 
-  /**
-   * Calcula y aplica el número de líneas máximo para truncar el elemento.
-   * @param {HTMLElement} el 
-   */
-  function updateClamp(el) {
-    // 1. Obtener o crear el contenedor interno (wrapper) para evitar romper layouts flex/grid del padre
-    let wrapper = el.querySelector('.cut-phrase-wrapper');
-    if (!wrapper) {
-      // Usar span para elementos de fraseo (p, span, a, label, h1-h6) para evitar que el parser HTML rompa el DOM si se clona con innerHTML
-      const isPhrasing = ['P', 'SPAN', 'A', 'STRONG', 'EM', 'B', 'I', 'LABEL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SMALL'].includes(el.tagName);
-      wrapper = document.createElement(isPhrasing ? 'span' : 'div');
-      
-      // Mover todo el contenido del elemento padre al wrapper
-      while (el.firstChild) {
-        wrapper.appendChild(el.firstChild);
-      }
-      el.appendChild(wrapper);
-    }
+  // Heredar solo clases tipográficas seguras (nunca clases box-model como p10/m10/back2/border1/h50)
+  const typoClasses = Array.from(el.classList).filter(_cutIsTypographyClass);
+  wrapper.className = ['cut-phrase-wrapper', ...typoClasses].join(' ');
+  return wrapper;
+}
 
-    // Copiar todas las clases del elemento padre al wrapper (excepto 'cut-phrase')
-    const parentClasses = Array.from(el.classList).filter(c => c !== 'cut-phrase');
-    wrapper.className = ['cut-phrase-wrapper', ...parentClasses].join(' ');
+function _cutGetLineHeight(el) {
+  const computed = window.getComputedStyle(el);
+  const lh = Number.parseFloat(computed.lineHeight);
+  if (!Number.isNaN(lh) && lh > 0) {
+    return lh;
+  }
 
-    // 2. Medir el alto interno disponible del contenedor padre (restando paddings)
-    const computed = window.getComputedStyle(el);
-    const paddingTop = parseFloat(computed.paddingTop) || 0;
-    const paddingBottom = parseFloat(computed.paddingBottom) || 0;
-    const innerHeight = el.clientHeight - paddingTop - paddingBottom;
+  const fontSize = Number.parseFloat(computed.fontSize);
+  if (!Number.isNaN(fontSize) && fontSize > 0) {
+    return Math.round(fontSize * 1.25);
+  }
+  return 18;
+}
 
-    // 3. Medir line-height en el wrapper
-    const lineHeight = getLineHeight(wrapper);
+function _cutAdjustAll() {
+  const elements = Array.from(document.querySelectorAll('.cut-phrase'));
+  if (!elements.length) return;
 
-    // 4. Calcular cuántas líneas caben (o usar el atributo cant-col si se especifica)
-    let maxLines;
-    const forceLinesAttr = el.getAttribute('cant-col');
-    if (forceLinesAttr !== null && forceLinesAttr !== '') {
-      const forced = parseInt(forceLinesAttr, 10);
-      if (!isNaN(forced) && forced > 0) {
-        maxLines = forced;
+  // Fase 1: preparar wrappers (sin mezclar lecturas repetidas)
+  const items = elements.map((el) => {
+    const wrapper = _cutEnsureWrapper(el);
+    const forceAttr = el.getAttribute('cant-col');
+    let forcedLines = null;
+    if (forceAttr !== null && forceAttr !== '') {
+      const parsed = Number.parseInt(forceAttr, 10);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        forcedLines = parsed;
       }
     }
+    return { el, wrapper, forcedLines, maxLines: forcedLines };
+  });
 
-    if (maxLines === undefined) {
-      if (innerHeight > 0 && lineHeight > 0) {
-        maxLines = Math.floor(innerHeight / lineHeight);
-      }
+  // Fase 2 (lectura): solo medir altura/line-height cuando NO existe cant-col
+  items.forEach((entry) => {
+    if (entry.forcedLines !== null) return;
+    const computed = window.getComputedStyle(entry.el);
+    const paddingTop = Number.parseFloat(computed.paddingTop) || 0;
+    const paddingBottom = Number.parseFloat(computed.paddingBottom) || 0;
+    const innerHeight = entry.el.clientHeight - paddingTop - paddingBottom;
+    const lineHeight = _cutGetLineHeight(entry.wrapper);
+
+    if (innerHeight > 0 && lineHeight > 0) {
+      entry.maxLines = Math.floor(innerHeight / lineHeight);
+    } else {
+      entry.maxLines = null;
     }
+  });
 
-    // 5. Aplicar el line-clamp calculado o forzado al wrapper
-    if (maxLines !== undefined) {
+  // Fase 3 (escritura): aplicar clamp sin !important y marcar ready
+  items.forEach(({ el, wrapper, maxLines }) => {
+    if (maxLines !== null) {
       if (maxLines > 0) {
-        wrapper.style.setProperty('-webkit-line-clamp', maxLines.toString(), 'important');
+        wrapper.style.webkitLineClamp = String(maxLines);
       } else {
         wrapper.style.removeProperty('-webkit-line-clamp');
       }
     }
-
-    // 6. Marcar elemento y wrapper como listos para eliminar FOUC
     el.setAttribute('data-cut-phrase-ready', 'true');
     wrapper.setAttribute('data-cut-phrase-ready', 'true');
+  });
+}
+
+export function cutPhrase() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { refresh: () => {}, destroy: () => {} };
   }
 
-  const adjustAll = () => {
-    const elements = document.querySelectorAll(".cut-phrase");
-    elements.forEach(el => {
-      updateClamp(el);
+  if (window.__fmeCutPhraseBound && window.__fmeCutPhraseController) {
+    window.__fmeCutPhraseController.refresh();
+    return window.__fmeCutPhraseController;
+  }
+
+  let resizeRaf = null;
+  let active = true;
+
+  const onRefresh = () => _cutAdjustAll();
+  const onResize = () => {
+    if (resizeRaf !== null) {
+      window.cancelAnimationFrame(resizeRaf);
+    }
+    resizeRaf = window.requestAnimationFrame(() => {
+      resizeRaf = null;
+      _cutAdjustAll();
     });
   };
 
-  // Ajuste inicial
-  adjustAll();
+  document.addEventListener('previewUpdated', onRefresh);
+  document.addEventListener('contentUpdated', onRefresh);
+  document.addEventListener('remoteContentUpdated', onRefresh);
+  window.addEventListener('resize', onResize, { passive: true });
 
-  // Escuchar eventos de actualización de vista previa o contenido dinámico
-  document.addEventListener('previewUpdated', adjustAll);
-  document.addEventListener('contentUpdated', adjustAll);
-
-  // Re-ajustar cuando las fuentes web terminen de cargarse
-  if ('fonts' in document) {
-    document.fonts.ready.then(adjustAll);
+  if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+    document.fonts.ready.then(() => {
+      if (active) _cutAdjustAll();
+    });
   }
 
-  // Ajuste dinámico al redimensionar la ventana (de-bounced con requestAnimationFrame)
-  let resizeTimeout;
-  window.addEventListener('resize', () => {
-    if (resizeTimeout) {
-      cancelAnimationFrame(resizeTimeout);
+  const controller = {
+    refresh: _cutAdjustAll,
+    destroy: () => {
+      active = false;
+      if (resizeRaf !== null) {
+        window.cancelAnimationFrame(resizeRaf);
+        resizeRaf = null;
+      }
+      document.removeEventListener('previewUpdated', onRefresh);
+      document.removeEventListener('contentUpdated', onRefresh);
+      document.removeEventListener('remoteContentUpdated', onRefresh);
+      window.removeEventListener('resize', onResize);
+      window.__fmeCutPhraseBound = false;
+      delete window.__fmeCutPhraseController;
     }
-    resizeTimeout = requestAnimationFrame(adjustAll);
-  });
+  };
+
+  window.__fmeCutPhraseBound = true;
+  window.__fmeCutPhraseController = controller;
+
+  _cutAdjustAll();
+
+  return controller;
 }

@@ -123,6 +123,38 @@
     sanitizeClassList(raw).forEach((cls) => el.classList.add(cls));
   }
 
+  const BUILTIN_INPUT_CLASSES = new Set([
+    'color-picker',
+    'checkbox-switch',
+    'date-picker',
+    'time-picker',
+    'range-slider',
+    'password-input',
+    'otp-input',
+    'tags-input',
+    'stepper-input',
+    'rating-input',
+    'file-dropzone',
+    'loadImgModern',
+    'selectAndCropImage',
+    'ui-textarea',
+    'text-limiter',
+    'no-preview',
+    'process-auto-submit',
+    'proccess-auto-submit'
+  ]);
+
+  function forwardInputClasses(sourceEl, targetEl, excludeClasses = []) {
+    if (!sourceEl || !targetEl || !sourceEl.classList) return;
+    const extraExcluded = new Set(excludeClasses);
+    Array.from(sourceEl.classList).forEach((cls) => {
+      if (BUILTIN_INPUT_CLASSES.has(cls) || extraExcluded.has(cls)) return;
+      if (/^[a-zA-Z0-9_:\[\].-]+$/.test(cls)) {
+        targetEl.classList.add(cls);
+      }
+    });
+  }
+
   function resolveColorValue(raw) {
     const token = String(raw || '').replace(/^\./, '').trim();
     if (!token) return null;
@@ -564,6 +596,7 @@
     t: tr,
     sanitizeClassList,
     applyClasses,
+    forwardInputClasses,
     resolveColorValue,
     copyUiVars,
     isMobileTouchMode,

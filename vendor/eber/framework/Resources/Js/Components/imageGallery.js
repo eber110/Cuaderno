@@ -1,39 +1,33 @@
 /**
  * Galería de imágenes con miniaturas de navegación.
- * 
+ * Todos los estilos visuales base (miniaturas, bordes activos, transiciones, FOUC)
+ * residen en `Resources/Css/moduleJsStyle.css` bajo `:where(...)` `(0,0,0)`
+ * para poder personalizarse desde cualquier vista sin `!important`.
+ *
  * @function imageGallery
  * @description Slider de imágenes con miniaturas clickeables como navegación.
- *              Soporta múltiples modos de transición, swipe/drag y autoplay.
- * 
+ *              Soporta múltiples modos de transición, swipe/drag, teclado y autoplay seguro.
+ *
  * @example
  * // HTML - Galería básica (modo slide por defecto)
  * <div class="image-gallery">
  *   <div class="gallery-main">
- *     <div class="gallery-item active"><img src="img1.jpg"></div>
- *     <div class="gallery-item"><img src="img2.jpg"></div>
+ *     <div class="gallery-item active"><img src="img1.jpg" alt="1"></div>
+ *     <div class="gallery-item"><img src="img2.jpg" alt="2"></div>
  *   </div>
  *   <button class="gallery-prev">❮</button>
  *   <button class="gallery-next">❯</button>
  *   <div class="gallery-thumbs"></div>
  * </div>
- * 
+ *
  * @example
  * // HTML - Con efecto slide continuo (loop infinito)
  * <div class="image-gallery gallery-slide-continuous" data-autoplay="4000">...</div>
- * 
+ *
  * @example
  * // HTML - Con efecto fade (desvanecimiento)
  * <div class="image-gallery gallery-fade" data-autoplay="3000">...</div>
- * 
- * @example
- * // HTML - Con miniaturas personalizadas
- * <div class="image-gallery">
- *   <div class="gallery-main">
- *     <div class="gallery-item" data-thumb="thumb1.jpg"><img src="full1.jpg"></div>
- *   </div>
- *   <div class="gallery-thumbs"></div>
- * </div>
- * 
+ *
  * @css .image-gallery - Contenedor principal (modo slide básico)
  * @css .gallery-slide-continuous - Activa deslizamiento continuo infinito
  * @css .gallery-fade - Activa efecto de desvanecimiento
@@ -43,420 +37,601 @@
  * @css .gallery-thumbs - Contenedor de miniaturas (generadas automáticamente)
  * @attribute data-autoplay - Intervalo de autoplay en ms
  * @attribute data-thumb - URL de miniatura personalizada (en gallery-item)
- * 
- * @returns {void}
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional)
+ * @returns {{ refresh: Function, destroy: Function }} Controlador de la galería
  */
-export function imageGallery() {
-  document.querySelectorAll('.image-gallery').forEach(galleryEl => {
-    const main = galleryEl.querySelector('.gallery-main');
-    const items = Array.from(galleryEl.querySelectorAll('.gallery-item'));
-    const prevBtn = galleryEl.querySelector('.gallery-prev');
-    const nextBtn = galleryEl.querySelector('.gallery-next');
-    const thumbsContainer = galleryEl.querySelector('.gallery-thumbs');
 
-    if (!main || items.length === 0) return;
+const _igCleanups = [];
+let _igReducedMotionQuery = null;
 
-    // Detectar modo de transición
-    const isContinuousMode = galleryEl.classList.contains('gallery-slide-continuous');
-    const isFadeMode = galleryEl.classList.contains('gallery-fade');
-    const isSlideMode = !isFadeMode; // Slide es el modo por defecto
+function _igGetGsap() {
+  return typeof gsap !== 'undefined' ? gsap : null;
+}
 
-    const totalItems = items.length;
-    let allItems = items;
-    let currentIndex = 0;
-    let isTransitioning = false;
-    let autoplayInterval = null;
-    const autoplayDelay = parseInt(galleryEl.dataset.autoplay) || 0;
+function _igPrefersReducedMotion() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  if (!_igReducedMotionQuery) {
+    _igReducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  }
+  return _igReducedMotionQuery.matches;
+}
 
-    // Configurar estilos del contenedor principal
-    main.style.position = 'relative';
-    main.style.overflow = 'hidden';
-    main.style.width = '100%';
+function _igT(key, params = {}, fallback = '') {
+  if (typeof window !== 'undefined' && typeof window.t === 'function') {
+    const val = window.t(key, params);
+    if (val && val !== key) return val;
+  }
+  return fallback;
+}
 
-    let inner = null;
+function _igSetupElement(galleryEl) {
+  if (!galleryEl || (galleryEl.dataset && galleryEl.dataset.galleryInitialized === 'true')) {
+    return;
+  }
 
-    // ========== MODO FADE ==========
-    if (isFadeMode) {
-      items.forEach((item, idx) => {
-        item.style.position = idx === 0 ? 'relative' : 'absolute';
-        item.style.top = '0';
-        item.style.left = '0';
-        item.style.width = '100%';
-        item.style.height = '100%';
-        item.style.opacity = idx === 0 ? '1' : '0';
-        item.style.transition = 'opacity 0.5s ease-in-out';
-        item.style.zIndex = idx === 0 ? '1' : '0';
-      });
+  const main = galleryEl.querySelector('.gallery-main');
+  if (!main) return;
+
+  const items = Array.from(main.querySelectorAll('.gallery-item')).filter(
+    (item) => item.closest('.gallery-main') === main
+  );
+  if (items.length === 0) return;
+
+  galleryEl.dataset.galleryInitialized = 'true';
+
+  const prevBtn = galleryEl.querySelector('.gallery-prev');
+  const nextBtn = galleryEl.querySelector('.gallery-next');
+  const thumbsContainer = galleryEl.querySelector('.gallery-thumbs');
+
+  if (prevBtn && prevBtn.tagName === 'BUTTON' && !prevBtn.hasAttribute('type')) {
+    prevBtn.setAttribute('type', 'button');
+  }
+  if (nextBtn && nextBtn.tagName === 'BUTTON' && !nextBtn.hasAttribute('type')) {
+    nextBtn.setAttribute('type', 'button');
+  }
+  if (!galleryEl.hasAttribute('tabindex')) {
+    galleryEl.setAttribute('tabindex', '0');
+  }
+
+  const isContinuousMode = galleryEl.classList.contains('gallery-slide-continuous');
+  const isFadeMode = !isContinuousMode && galleryEl.classList.contains('gallery-fade');
+  const isSlideMode = !isFadeMode;
+
+  const totalItems = items.length;
+  let allItems = items;
+  let currentIndex = 0;
+  let isTransitioning = false;
+  let snapTimer = null;
+  let inner = null;
+
+  if (!isFadeMode) {
+    inner = document.createElement('div');
+    inner.className = 'gallery-inner';
+
+    if (isContinuousMode && totalItems > 1) {
+      const firstClone = items[0].cloneNode(true);
+      const lastClone = items[items.length - 1].cloneNode(true);
+      firstClone.classList.add('gallery-clone');
+      firstClone.classList.remove('active');
+      lastClone.classList.add('gallery-clone');
+      lastClone.classList.remove('active');
+
+      items.forEach((item) => inner.appendChild(item));
+      inner.appendChild(firstClone);
+      inner.insertBefore(lastClone, items[0]);
+
+      allItems = Array.from(inner.querySelectorAll('.gallery-item'));
+      currentIndex = 1;
+    } else {
+      items.forEach((item) => inner.appendChild(item));
     }
-    // ========== MODO SLIDE / SLIDE-CONTINUOUS ==========
-    else {
-      inner = document.createElement('div');
-      inner.className = 'gallery-inner';
-      inner.style.display = 'flex';
-      inner.style.height = '100%';
-      inner.style.transition = 'transform 0.4s ease-in-out';
 
-      // Modo continuo: clonar primer y último slide
-      if (isContinuousMode) {
-        const firstClone = items[0].cloneNode(true);
-        const lastClone = items[items.length - 1].cloneNode(true);
-        firstClone.classList.add('gallery-clone');
-        lastClone.classList.add('gallery-clone');
+    const itemWidthPercent = 100 / allItems.length;
+    inner.style.width = `${allItems.length * 100}%`;
+    allItems.forEach((item) => {
+      item.style.flex = `0 0 ${itemWidthPercent}%`;
+      item.style.width = `${itemWidthPercent}%`;
+    });
 
-        // Insertar clones
-        items.forEach(item => inner.appendChild(item));
-        inner.appendChild(firstClone);
-        inner.insertBefore(lastClone, items[0]);
+    main.appendChild(inner);
+  }
 
-        allItems = Array.from(inner.querySelectorAll('.gallery-item'));
-        currentIndex = 1; // Empezar después del clon
+  // Generar miniaturas sin estilos inline de diseño (controlados desde moduleJsStyle.css)
+  if (thumbsContainer) {
+    thumbsContainer.innerHTML = '';
+    items.forEach((item, idx) => {
+      const thumb = document.createElement('div');
+      thumb.className = `gallery-thumb ${idx === 0 ? 'active' : ''}`;
+      thumb.dataset.index = String(idx);
+      thumb.setAttribute('role', 'button');
+      thumb.setAttribute('tabindex', '0');
+      thumb.setAttribute('aria-label', _igT('thumbnail_n', { n: idx + 1 }, `Thumbnail ${idx + 1}`));
+      thumb.setAttribute('aria-current', idx === 0 ? 'true' : 'false');
+
+      let thumbSrc = item.dataset ? item.dataset.thumb : '';
+      if (!thumbSrc) {
+        const img = item.querySelector('img');
+        if (img) thumbSrc = img.src;
+      }
+
+      if (thumbSrc) {
+        const thumbImg = document.createElement('img');
+        thumbImg.src = thumbSrc;
+        thumbImg.alt = _igT('thumbnail_n', { n: idx + 1 }, `Thumbnail ${idx + 1}`);
+        thumb.appendChild(thumbImg);
       } else {
-        items.forEach(item => inner.appendChild(item));
+        thumb.classList.add('is-fallback');
+        thumb.textContent = String(idx + 1);
       }
 
-      // Calcular anchos
-      const itemWidthPercent = 100 / allItems.length;
-      inner.style.width = `${allItems.length * 100}%`;
+      thumbsContainer.appendChild(thumb);
+    });
+  }
 
-      allItems.forEach(item => {
-        item.style.flex = `0 0 ${itemWidthPercent}%`;
-        item.style.width = `${itemWidthPercent}%`;
-        item.style.height = '100%';
-      });
+  function updateThumbs() {
+    if (!thumbsContainer) return;
 
-      main.appendChild(inner);
+    let realIndex = currentIndex;
+    if (isContinuousMode && totalItems > 1) {
+      realIndex = currentIndex - 1;
+      if (realIndex < 0) realIndex = totalItems - 1;
+      if (realIndex >= totalItems) realIndex = 0;
     }
 
-    // Generar miniaturas (solo para items originales, no clones)
-    if (thumbsContainer) {
-      thumbsContainer.style.display = 'flex';
-      thumbsContainer.style.gap = '8px';
-      thumbsContainer.style.justifyContent = 'center';
-      thumbsContainer.style.marginTop = '10px';
-      thumbsContainer.style.overflowX = 'auto';
+    thumbsContainer.querySelectorAll('.gallery-thumb').forEach((thumb, idx) => {
+      const isActive = idx === realIndex;
+      thumb.classList.toggle('active', isActive);
+      thumb.setAttribute('aria-current', isActive ? 'true' : 'false');
+    });
+  }
 
-      items.forEach((item, idx) => {
-        const thumb = document.createElement('div');
-        thumb.className = `gallery-thumb ${idx === 0 ? 'active' : ''}`;
-        thumb.dataset.index = idx;
-        thumb.style.cursor = 'pointer';
-        thumb.style.opacity = idx === 0 ? '1' : '0.5';
-        thumb.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
-        thumb.style.flexShrink = '0';
-
-        let thumbSrc = item.dataset.thumb;
-        if (!thumbSrc) {
-          const img = item.querySelector('img');
-          if (img) thumbSrc = img.src;
-        }
-
-        if (thumbSrc) {
-          const thumbImg = document.createElement('img');
-          thumbImg.src = thumbSrc;
-          thumbImg.alt = `Miniatura ${idx + 1}`;
-          thumbImg.style.width = '60px';
-          thumbImg.style.height = '45px';
-          thumbImg.style.objectFit = 'cover';
-          //thumbImg.style.borderRadius = '4px';
-          thumbImg.style.border = idx === 0 ? '2px solid var(--color2)' : '2px solid transparent';
-          thumb.appendChild(thumbImg);
-        } else {
-          thumb.style.width = '60px';
-          thumb.style.height = '45px';
-          thumb.style.background = '#ddd';
-          //thumb.style.borderRadius = '4px';
-          thumb.textContent = idx + 1;
-          thumb.style.display = 'flex';
-          thumb.style.alignItems = 'center';
-          thumb.style.justifyContent = 'center';
-        }
-
-        thumbsContainer.appendChild(thumb);
-      });
+  function clearSnapTimer() {
+    if (snapTimer !== null) {
+      clearTimeout(snapTimer);
+      snapTimer = null;
     }
+  }
 
-    function updateThumbs() {
-      if (!thumbsContainer) return;
-
-      // Calcular índice real para miniaturas (ajustar para modo continuo)
-      let realIndex = currentIndex;
-      if (isContinuousMode) {
-        realIndex = currentIndex - 1;
-        if (realIndex < 0) realIndex = totalItems - 1;
-        if (realIndex >= totalItems) realIndex = 0;
+  function finishContinuousSnap(slidePercent) {
+    clearSnapTimer();
+    const gsapRef = _igGetGsap();
+    if (totalItems > 1) {
+      if (currentIndex === 0) {
+        currentIndex = totalItems;
+      } else if (currentIndex === allItems.length - 1) {
+        currentIndex = 1;
       }
-
-      thumbsContainer.querySelectorAll('.gallery-thumb').forEach((thumb, idx) => {
-        const isActive = idx === realIndex;
-        thumb.classList.toggle('active', isActive);
-        thumb.style.zIndex = 5;
-        thumb.style.opacity = isActive ? '1' : '0.5';
-        thumb.style.transform = isActive ? 'scale(1.1)' : 'scale(1)';
-
-        const thumbImg = thumb.querySelector('img');
-        if (thumbImg) {
-          thumbImg.style.border = isActive ? '2px solid var(--color2)' : '2px solid transparent';
-        }
+      if (gsapRef && inner) {
+        gsapRef.set(inner, { x: `-${currentIndex * slidePercent}%` });
+      } else if (inner) {
+        inner.classList.add('is-instant');
+        inner.style.transform = `translateX(-${currentIndex * slidePercent}%)`;
+        void inner.offsetWidth;
+        inner.classList.remove('is-instant');
+      }
+      allItems.forEach((item, idx) => {
+        item.classList.toggle('active', idx === currentIndex);
       });
     }
+    isTransitioning = false;
+  }
 
-    // Verificar si GSAP está disponible
-    const hasGsap = typeof gsap !== 'undefined';
+  function goToSlide(index, instant = false) {
+    if (isTransitioning && !instant) return;
+    clearSnapTimer();
 
-    function goToSlide(index, instant = false) {
-      if (isTransitioning && !instant) return;
+    const gsapRef = _igPrefersReducedMotion() ? null : _igGetGsap();
+    const reduced = _igPrefersReducedMotion();
+    galleryEl.classList.toggle('is-gsap-animated', Boolean(gsapRef));
 
-      const slidePercent = 100 / allItems.length;
+    const slidePercent = 100 / allItems.length;
 
-      // ========== MODO FADE ==========
-      if (isFadeMode) {
-        currentIndex = (index + totalItems) % totalItems;
-        
-        if (hasGsap) {
-          isTransitioning = true;
-          allItems.forEach((item, idx) => {
-            const isActive = idx === currentIndex;
-            if (isActive) {
-              item.style.position = 'relative';
-              gsap.to(item, {
-                opacity: 1,
-                duration: instant ? 0 : 0.4,
-                ease: 'power2.out',
-                zIndex: 1,
-                onComplete: () => { isTransitioning = false; }
-              });
-            } else {
-              gsap.to(item, {
-                opacity: 0,
-                duration: instant ? 0 : 0.4,
-                ease: 'power2.out',
-                zIndex: 0,
-                onComplete: () => {
-                  item.style.position = 'absolute';
-                }
-              });
-            }
-            item.classList.toggle('active', isActive);
-          });
-        } else {
-          allItems.forEach((item, idx) => {
-            const isActive = idx === currentIndex;
-            item.style.opacity = isActive ? '1' : '0';
-            item.style.zIndex = isActive ? '1' : '0';
-            item.style.position = isActive ? 'relative' : 'absolute';
-            item.classList.toggle('active', isActive);
-          });
-        }
-        updateThumbs();
-      }
-      // ========== MODO SLIDE CONTINUO ==========
-      else if (isContinuousMode) {
+    if (isFadeMode) {
+      currentIndex = (index + totalItems) % totalItems;
+
+      if (gsapRef && !instant && !reduced) {
         isTransitioning = true;
-        currentIndex = index;
+        allItems.forEach((item, idx) => {
+          const isActive = idx === currentIndex;
+          gsapRef.killTweensOf(item);
+          item.classList.toggle('active', isActive);
 
-        if (hasGsap) {
-          gsap.to(inner, {
+          if (isActive) {
+            item.style.position = 'relative';
+            gsapRef.to(item, {
+              opacity: 1,
+              duration: 0.4,
+              ease: 'power2.out',
+              zIndex: 1,
+              onComplete: () => {
+                gsapRef.set(item, { clearProps: 'opacity,zIndex,position' });
+                isTransitioning = false;
+              }
+            });
+          } else {
+            gsapRef.to(item, {
+              opacity: 0,
+              duration: 0.4,
+              ease: 'power2.out',
+              zIndex: 0,
+              onComplete: () => {
+                gsapRef.set(item, { clearProps: 'opacity,zIndex,position' });
+              }
+            });
+          }
+        });
+      } else {
+        allItems.forEach((item, idx) => {
+          if (gsapRef) gsapRef.killTweensOf(item);
+          item.style.removeProperty('opacity');
+          item.style.removeProperty('z-index');
+          item.style.removeProperty('position');
+          item.classList.toggle('active', idx === currentIndex);
+        });
+        isTransitioning = false;
+      }
+      updateThumbs();
+    } else if (isContinuousMode) {
+      isTransitioning = !instant && !reduced && totalItems > 1;
+      currentIndex = totalItems > 1 ? index : 0;
+
+      if (gsapRef) {
+        gsapRef.killTweensOf(inner);
+        if (instant || reduced) {
+          gsapRef.set(inner, { x: `-${currentIndex * slidePercent}%` });
+          isTransitioning = false;
+        } else {
+          gsapRef.to(inner, {
             x: `-${currentIndex * slidePercent}%`,
-            duration: instant ? 0 : 0.4,
+            duration: 0.4,
+            ease: 'power2.out',
+            onComplete: () => finishContinuousSnap(slidePercent)
+          });
+        }
+      } else {
+        inner.classList.toggle('is-instant', instant || reduced);
+        inner.style.transform = `translateX(-${currentIndex * slidePercent}%)`;
+
+        if (!instant && !reduced && totalItems > 1) {
+          snapTimer = setTimeout(() => finishContinuousSnap(slidePercent), 420);
+        } else {
+          isTransitioning = false;
+        }
+      }
+
+      allItems.forEach((item, idx) => {
+        item.classList.toggle('active', idx === currentIndex);
+      });
+      updateThumbs();
+    } else {
+      currentIndex = (index + totalItems) % totalItems;
+
+      if (gsapRef) {
+        gsapRef.killTweensOf(inner);
+        if (instant || reduced) {
+          gsapRef.set(inner, { x: `-${currentIndex * slidePercent}%` });
+          isTransitioning = false;
+        } else {
+          isTransitioning = true;
+          gsapRef.to(inner, {
+            x: `-${currentIndex * slidePercent}%`,
+            duration: 0.4,
             ease: 'power2.out',
             onComplete: () => {
-              if (!instant) {
-                // Saltar al slide real si estamos en un clon
-                if (currentIndex === 0) {
-                  currentIndex = totalItems;
-                  gsap.set(inner, { x: `-${currentIndex * slidePercent}%` });
-                } else if (currentIndex === allItems.length - 1) {
-                  currentIndex = 1;
-                  gsap.set(inner, { x: `-${currentIndex * slidePercent}%` });
-                }
-              }
               isTransitioning = false;
             }
           });
-        } else {
-          if (instant) {
-            inner.style.transition = 'none';
-          } else {
-            inner.style.transition = 'transform 0.4s ease-in-out';
-          }
-
-          inner.style.transform = `translateX(-${currentIndex * slidePercent}%)`;
-
-          if (!instant) {
-            setTimeout(() => {
-              // Saltar al slide real si estamos en un clon
-              if (currentIndex === 0) {
-                currentIndex = totalItems;
-                inner.style.transition = 'none';
-                inner.style.transform = `translateX(-${currentIndex * slidePercent}%)`;
-              } else if (currentIndex === allItems.length - 1) {
-                currentIndex = 1;
-                inner.style.transition = 'none';
-                inner.style.transform = `translateX(-${currentIndex * slidePercent}%)`;
-              }
-              isTransitioning = false;
-            }, 400);
-          } else {
-            isTransitioning = false;
-          }
         }
-
-        allItems.forEach((item, idx) => {
-          item.classList.toggle('active', idx === currentIndex);
-        });
-
-        updateThumbs();
-      }
-      // ========== MODO SLIDE BÁSICO ==========
-      else {
-        currentIndex = (index + totalItems) % totalItems;
-        
-        if (hasGsap) {
-          isTransitioning = true;
-          gsap.to(inner, {
-            x: `-${currentIndex * slidePercent}%`,
-            duration: instant ? 0 : 0.4,
-            ease: 'power2.out',
-            onComplete: () => { isTransitioning = false; }
-          });
-        } else {
-          inner.style.transform = `translateX(-${currentIndex * slidePercent}%)`;
-        }
-
-        allItems.forEach((item, idx) => {
-          item.classList.toggle('active', idx === currentIndex);
-        });
-
-        updateThumbs();
-      }
-    }
-
-    function goToThumbIndex(thumbIndex) {
-      if (isContinuousMode) {
-        goToSlide(thumbIndex + 1); // +1 porque hay un clon al inicio
       } else {
-        goToSlide(thumbIndex);
+        inner.classList.toggle('is-instant', instant || reduced);
+        inner.style.transform = `translateX(-${currentIndex * slidePercent}%)`;
       }
-    }
 
-    function nextSlide() {
-      goToSlide(currentIndex + 1);
-    }
-
-    function prevSlide() {
-      goToSlide(currentIndex - 1);
-    }
-
-    // Event listeners para botones
-    if (nextBtn) nextBtn.addEventListener('click', nextSlide);
-    if (prevBtn) prevBtn.addEventListener('click', prevSlide);
-
-    // Event listener para miniaturas
-    if (thumbsContainer) {
-      thumbsContainer.addEventListener('click', (e) => {
-        const thumb = e.target.closest('.gallery-thumb');
-        if (thumb) {
-          goToThumbIndex(parseInt(thumb.dataset.index));
-        }
+      allItems.forEach((item, idx) => {
+        item.classList.toggle('active', idx === currentIndex);
       });
+      updateThumbs();
     }
+  }
 
-    // Autoplay
-    if (autoplayDelay > 0) {
-      autoplayInterval = setInterval(nextSlide, autoplayDelay);
+  function goToThumbIndex(thumbIndex) {
+    if (Number.isNaN(thumbIndex)) return;
+    if (isContinuousMode && totalItems > 1) {
+      goToSlide(thumbIndex + 1);
+    } else {
+      goToSlide(thumbIndex);
+    }
+  }
 
-      galleryEl.addEventListener('mouseenter', () => clearInterval(autoplayInterval));
-      galleryEl.addEventListener('mouseleave', () => {
-        autoplayInterval = setInterval(nextSlide, autoplayDelay);
+  function nextSlide() {
+    goToSlide(currentIndex + 1);
+  }
+
+  function prevSlide() {
+    goToSlide(currentIndex - 1);
+  }
+
+  // Autoplay sin fugas ni intervalos apilados
+  let autoplayInterval = null;
+  let isHovered = false;
+  let isInViewport = true;
+  const autoplayDelay = Number.parseInt(galleryEl.dataset.autoplay, 10) || 0;
+
+  function stopAutoplay() {
+    if (autoplayInterval !== null) {
+      clearInterval(autoplayInterval);
+      autoplayInterval = null;
+    }
+  }
+
+  function startAutoplay() {
+    stopAutoplay();
+    if (autoplayDelay <= 0 || isHovered || !isInViewport || document.hidden) {
+      return;
+    }
+    autoplayInterval = setInterval(nextSlide, autoplayDelay);
+  }
+
+  const onNextClick = () => {
+    nextSlide();
+    if (autoplayDelay > 0) startAutoplay();
+  };
+  const onPrevClick = () => {
+    prevSlide();
+    if (autoplayDelay > 0) startAutoplay();
+  };
+  const onThumbsClick = (e) => {
+    const thumb = e.target && typeof e.target.closest === 'function' ? e.target.closest('.gallery-thumb') : null;
+    if (thumb) {
+      goToThumbIndex(Number.parseInt(thumb.dataset.index, 10));
+      if (autoplayDelay > 0) startAutoplay();
+    }
+  };
+  const onThumbsKeyDown = (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const thumb = e.target && typeof e.target.closest === 'function' ? e.target.closest('.gallery-thumb') : null;
+    if (thumb) {
+      e.preventDefault();
+      goToThumbIndex(Number.parseInt(thumb.dataset.index, 10));
+      if (autoplayDelay > 0) startAutoplay();
+    }
+  };
+  const onGalleryKeyDown = (e) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      prevSlide();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      nextSlide();
+    }
+  };
+  const onMouseEnter = () => {
+    isHovered = true;
+    stopAutoplay();
+  };
+  const onMouseLeave = () => {
+    isHovered = false;
+    startAutoplay();
+  };
+  const onVisibilityChange = () => {
+    if (document.hidden) stopAutoplay();
+    else startAutoplay();
+  };
+
+  if (nextBtn) nextBtn.addEventListener('click', onNextClick);
+  if (prevBtn) prevBtn.addEventListener('click', onPrevClick);
+  if (thumbsContainer) {
+    thumbsContainer.addEventListener('click', onThumbsClick);
+    thumbsContainer.addEventListener('keydown', onThumbsKeyDown);
+  }
+  galleryEl.addEventListener('keydown', onGalleryKeyDown);
+
+  let visibilityObserver = null;
+  if (autoplayDelay > 0) {
+    galleryEl.addEventListener('mouseenter', onMouseEnter);
+    galleryEl.addEventListener('mouseleave', onMouseLeave);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      visibilityObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          isInViewport = entry.isIntersecting;
+          if (isInViewport) startAutoplay();
+          else stopAutoplay();
+        });
       });
+      visibilityObserver.observe(galleryEl);
+    }
+    startAutoplay();
+  }
+
+  // Drag / swipe solo para modos slide
+  let dragCleanup = null;
+  if (isSlideMode && inner) {
+    let isDragging = false;
+    let startX = 0;
+    let startY = 0;
+    let currentX = 0;
+    let galleryWidth = 1;
+    let dragAxis = null;
+    const dragThreshold = 50;
+
+    function getCoords(e) {
+      if (e.touches && e.touches.length) {
+        return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }
+      return { x: e.clientX || 0, y: e.clientY || 0 };
     }
 
-    // Soporte para gestos de swipe/drag (solo para modos slide)
-    if (isSlideMode && inner) {
-      let isDragging = false;
-      let startX = 0;
-      let currentX = 0;
-      const dragThreshold = 50;
+    function handleDragStart(e) {
+      if (isTransitioning) return;
+      isDragging = true;
+      const coords = getCoords(e);
+      startX = coords.x;
+      startY = coords.y;
+      currentX = startX;
+      dragAxis = e.type.includes('mouse') ? 'x' : null;
+      galleryWidth = galleryEl.offsetWidth || 1;
+      stopAutoplay();
 
-      function handleDragStart(e) {
-        if (isTransitioning) return;
-        isDragging = true;
-        startX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
-        currentX = startX;
-        if (autoplayInterval) clearInterval(autoplayInterval);
-        inner.style.transition = 'none';
+      const gsapRef = _igGetGsap();
+      if (gsapRef) gsapRef.killTweensOf(inner);
+      inner.classList.add('is-dragging');
+    }
+
+    function handleDragMove(e) {
+      if (!isDragging) return;
+      const coords = getCoords(e);
+      const dx = coords.x - startX;
+      const dy = coords.y - startY;
+
+      if (dragAxis === null) {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        dragAxis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
       }
 
-      function handleDragMove(e) {
-        if (!isDragging) return;
-        e.preventDefault();
-        currentX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
-
-        const diff = currentX - startX;
-        const slidePercent = 100 / allItems.length;
-        const baseTranslate = currentIndex * slidePercent;
-        const dragPercent = (diff / galleryEl.offsetWidth) * slidePercent;
-        inner.style.transform = `translateX(-${baseTranslate - dragPercent}%)`;
-      }
-
-      function handleDragEnd() {
-        if (!isDragging) return;
+      if (dragAxis === 'y') {
         isDragging = false;
-
-        const diff = currentX - startX;
-        inner.style.transition = 'transform 0.4s ease-in-out';
-
-        if (Math.abs(diff) > dragThreshold) {
-          if (diff > 0) {
-            prevSlide();
-          } else {
-            nextSlide();
-          }
-        } else {
-          goToSlide(currentIndex);
-        }
-
-        if (autoplayDelay > 0) {
-          autoplayInterval = setInterval(nextSlide, autoplayDelay);
-        }
+        inner.classList.remove('is-dragging');
+        startAutoplay();
+        return;
       }
 
-      // Eventos touch
-      main.addEventListener('touchstart', handleDragStart, { passive: true });
-      main.addEventListener('touchmove', handleDragMove, { passive: false });
-      main.addEventListener('touchend', handleDragEnd);
-      main.addEventListener('touchcancel', handleDragEnd);
+      if (e.cancelable) e.preventDefault();
+      currentX = coords.x;
 
-      // Eventos mouse
-      main.addEventListener('mousedown', handleDragStart);
-      main.addEventListener('mousemove', handleDragMove);
-      main.addEventListener('mouseup', handleDragEnd);
-      main.addEventListener('mouseleave', handleDragEnd);
-
-      // Prevenir arrastre de imágenes
-      main.addEventListener('dragstart', (e) => e.preventDefault());
+      const slidePercent = 100 / allItems.length;
+      const baseTranslate = currentIndex * slidePercent;
+      const dragPercent = (dx / galleryWidth) * slidePercent;
+      const nextPercent = `-${baseTranslate - dragPercent}%`;
+      const gsapRef = _igGetGsap();
+      if (gsapRef) {
+        gsapRef.set(inner, { x: nextPercent });
+      } else {
+        inner.style.transform = `translateX(${nextPercent})`;
+      }
     }
 
-    // Navegación con teclado
-    galleryEl.setAttribute('tabindex', '0');
-    galleryEl.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft') prevSlide();
-      if (e.key === 'ArrowRight') nextSlide();
-    });
+    function handleDragEnd() {
+      if (!isDragging) return;
+      isDragging = false;
+      inner.classList.remove('is-dragging');
 
-    // Inicializar
-    goToSlide(isContinuousMode ? 1 : 0, true);
+      const diff = dragAxis === 'x' ? currentX - startX : 0;
+      dragAxis = null;
 
-    // Mostrar gallery después de que todo esté construido
-    // Usamos doble rAF + setTimeout para evitar FOUC
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        // Pequeño delay para asegurar que los estilos se aplicaron
-        setTimeout(() => {
-          galleryEl.style.transition = 'opacity 0.3s ease';
-          galleryEl.dataset.galleryReady = 'true';
-        }, 100);
-      });
+      if (Math.abs(diff) > dragThreshold) {
+        if (diff > 0) prevSlide();
+        else nextSlide();
+      } else {
+        goToSlide(currentIndex);
+      }
+
+      startAutoplay();
+    }
+
+    const onDragStartPrevent = (e) => e.preventDefault();
+
+    main.addEventListener('touchstart', handleDragStart, { passive: true });
+    main.addEventListener('touchmove', handleDragMove, { passive: false });
+    main.addEventListener('touchend', handleDragEnd);
+    main.addEventListener('touchcancel', handleDragEnd);
+    main.addEventListener('mousedown', handleDragStart);
+    main.addEventListener('mousemove', handleDragMove);
+    main.addEventListener('mouseup', handleDragEnd);
+    main.addEventListener('mouseleave', handleDragEnd);
+    main.addEventListener('dragstart', onDragStartPrevent);
+
+    dragCleanup = () => {
+      main.removeEventListener('touchstart', handleDragStart);
+      main.removeEventListener('touchmove', handleDragMove);
+      main.removeEventListener('touchend', handleDragEnd);
+      main.removeEventListener('touchcancel', handleDragEnd);
+      main.removeEventListener('mousedown', handleDragStart);
+      main.removeEventListener('mousemove', handleDragMove);
+      main.removeEventListener('mouseup', handleDragEnd);
+      main.removeEventListener('mouseleave', handleDragEnd);
+      main.removeEventListener('dragstart', onDragStartPrevent);
+    };
+  }
+
+  goToSlide(isContinuousMode && totalItems > 1 ? 1 : 0, true);
+
+  let readyRaf1 = null;
+  let readyRaf2 = null;
+  readyRaf1 = window.requestAnimationFrame(() => {
+    readyRaf2 = window.requestAnimationFrame(() => {
+      galleryEl.dataset.galleryReady = 'true';
     });
   });
+
+  _igCleanups.push(() => {
+    stopAutoplay();
+    clearSnapTimer();
+    if (readyRaf1 !== null) window.cancelAnimationFrame(readyRaf1);
+    if (readyRaf2 !== null) window.cancelAnimationFrame(readyRaf2);
+    if (visibilityObserver) visibilityObserver.disconnect();
+    if (dragCleanup) dragCleanup();
+    if (nextBtn) nextBtn.removeEventListener('click', onNextClick);
+    if (prevBtn) prevBtn.removeEventListener('click', onPrevClick);
+    if (thumbsContainer) {
+      thumbsContainer.removeEventListener('click', onThumbsClick);
+      thumbsContainer.removeEventListener('keydown', onThumbsKeyDown);
+    }
+    galleryEl.removeEventListener('keydown', onGalleryKeyDown);
+    galleryEl.removeEventListener('mouseenter', onMouseEnter);
+    galleryEl.removeEventListener('mouseleave', onMouseLeave);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    delete galleryEl.dataset.galleryInitialized;
+  });
+}
+
+function _igInitAll() {
+  document.querySelectorAll('.image-gallery').forEach((el) => {
+    _igSetupElement(el);
+  });
+}
+
+export function imageGallery() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { refresh: () => {}, destroy: () => {} };
+  }
+
+  if (window.__fmeImageGalleryBound && window.__fmeImageGalleryController) {
+    window.__fmeImageGalleryController.refresh();
+    return window.__fmeImageGalleryController;
+  }
+
+  const onDynamicContent = () => {
+    _igInitAll();
+  };
+
+  document.addEventListener('contentUpdated', onDynamicContent);
+  document.addEventListener('remoteContentUpdated', onDynamicContent);
+  document.addEventListener('previewUpdated', onDynamicContent);
+
+  const controller = {
+    refresh: _igInitAll,
+    destroy: () => {
+      document.removeEventListener('contentUpdated', onDynamicContent);
+      document.removeEventListener('remoteContentUpdated', onDynamicContent);
+      document.removeEventListener('previewUpdated', onDynamicContent);
+      while (_igCleanups.length) {
+        const fn = _igCleanups.pop();
+        if (typeof fn === 'function') fn();
+      }
+      window.__fmeImageGalleryBound = false;
+      delete window.__fmeImageGalleryController;
+    }
+  };
+
+  window.__fmeImageGalleryBound = true;
+  window.__fmeImageGalleryController = controller;
+
+  _igInitAll();
+
+  return controller;
 }

@@ -18,128 +18,256 @@
  *   <div id="tab-2" class="remote-content hidden">Contenido 2</div>
  * </div>
  *
- * @css .remote-btn      - El botón gatillo
+ * @css .remote-btn       - El botón gatillo
  * @css .remote-container - El contenedor de contenidos
  * @css .remote-content   - El panel de contenido individual
- * @css .active          - Estado activo
- * @css .hidden          - Estado oculto
+ * @css .active           - Estado activo
+ * @css .hidden           - Estado oculto
  *
  * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {void}
+ * @returns {{ show: Function, refresh: Function, destroy: Function }} Controlador de contenido remoto
  */
-export function remoteContent() {
-  const hasGsap = typeof gsap !== 'undefined';
 
-  const animConfig = {
-    duration: 0.25,
-    ease: 'power1.inOut'
-  };
+const _rcAnimConfig = {
+  duration: 0.25,
+  ease: 'power1.inOut'
+};
 
-  /**
-   * Realiza la transición animada entre contenidos usando GSAP.
-   * @param {HTMLElement} outContent - Contenido saliente
-   * @param {HTMLElement} inContent - Contenido entrante
-   */
-  function animateTransition(outContent, inContent) {
-    gsap.to(outContent, {
-      opacity: 0,
-      duration: animConfig.duration * 0.6,
-      ease: animConfig.ease,
-      onComplete: () => {
-        outContent.classList.remove('active');
-        outContent.classList.add('hidden');
-        gsap.set(outContent, { clearProps: 'opacity' });
+let _rcReducedMotionQuery = null;
 
-        inContent.classList.remove('hidden');
-        inContent.classList.add('active');
+function _rcGetGsap() {
+  return typeof gsap !== 'undefined' ? gsap : null;
+}
 
-        gsap.fromTo(inContent,
-          { opacity: 0 },
-          {
-            opacity: 1,
-            duration: animConfig.duration,
-            ease: animConfig.ease
-          }
-        );
-      }
-    });
+function _rcPrefersReducedMotion() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
   }
+  if (!_rcReducedMotionQuery) {
+    _rcReducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  }
+  return _rcReducedMotionQuery.matches;
+}
 
-  // Delegación del click para los botones remotos (.remote-btn)
-  document.addEventListener('click', (e) => {
-    const btn = e.target.closest('.remote-btn');
-    if (!btn) return;
+function _rcOwnContents(container) {
+  return Array.from(container.querySelectorAll('.remote-content')).filter(
+    (panel) => panel.closest('.remote-container') === container
+  );
+}
 
-    const targetId = btn.dataset.remote;
-    if (!targetId) return;
+function _rcStopContainerTweens(container, gsapRef) {
+  if (!gsapRef) return;
+  _rcOwnContents(container).forEach((panel) => {
+    gsapRef.killTweensOf(panel);
+  });
+}
 
-    const targetContent = document.getElementById(targetId);
-    if (!targetContent) return;
+function _rcSyncButtons(container, targetId) {
+  const contentIds = new Set(
+    _rcOwnContents(container)
+      .map((el) => el.id)
+      .filter(Boolean)
+  );
 
-    const container = targetContent.closest('.remote-container');
-    if (!container) return;
+  document.querySelectorAll('.remote-btn').forEach((btn) => {
+    const remote = btn.dataset ? btn.dataset.remote : '';
+    if (!remote) return;
+    if (remote === targetId) {
+      btn.classList.add('active');
+    } else if (contentIds.has(remote)) {
+      btn.classList.remove('active');
+    }
+  });
+}
 
-    const currentActiveContent = container.querySelector('.remote-content.active');
-    
-    // Si el contenido ya está activo actualmente en el contenedor, no repetir transición
-    if (currentActiveContent === targetContent) return;
+function _rcSwitchInstant(container, targetContent) {
+  const gsapRef = _rcGetGsap();
+  _rcStopContainerTweens(container, gsapRef);
 
-    // 1. Gestionar el estado de los botones (desacoplados)
-    const contentIds = Array.from(container.querySelectorAll('.remote-content')).map(el => el.id);
-
-    // Remover la clase active de todos los botones que apunten a este contenedor
-    document.querySelectorAll('.remote-btn').forEach(b => {
-      if (contentIds.includes(b.dataset.remote)) {
-        b.classList.remove('active');
-      }
-    });
-
-    // Agregar la clase active a todos los botones que apunten al mismo targetId
-    document.querySelectorAll(`.remote-btn[data-remote="${targetId}"]`).forEach(b => {
-      b.classList.add('active');
-    });
-
-    // 2. Transición del contenido
-    const useAnimation = hasGsap && container.classList.contains('animated') && container.hasAttribute('data-container-ready');
-
-    if (useAnimation && currentActiveContent && currentActiveContent !== targetContent) {
-      animateTransition(currentActiveContent, targetContent);
+  _rcOwnContents(container).forEach((content) => {
+    content.style.removeProperty('opacity');
+    if (content === targetContent) {
+      content.classList.remove('hidden');
+      content.classList.add('active');
     } else {
-      // Cambio inmediato (sin animación)
-      container.querySelectorAll('.remote-content').forEach(content => {
-        content.classList.remove('active');
-        content.classList.add('hidden');
-      });
+      content.classList.remove('active');
+      content.classList.add('hidden');
+    }
+  });
+}
 
-      targetContent.classList.remove('hidden');
-      targetContent.classList.add('active');
+function _rcAnimateTransition(container, outContent, inContent, gsapRef) {
+  _rcStopContainerTweens(container, gsapRef);
+
+  _rcOwnContents(container).forEach((content) => {
+    if (content !== outContent && content !== inContent) {
+      content.classList.remove('active');
+      content.classList.add('hidden');
+      content.style.removeProperty('opacity');
     }
   });
 
-  // Inicialización: sincronizar botones y contenidos activos
-  document.querySelectorAll('.remote-container').forEach(container => {
-    const activeContent = container.querySelector('.remote-content.active');
-    
-    // Ocultar los contenidos no activos
-    container.querySelectorAll('.remote-content').forEach(content => {
+  gsapRef.to(outContent, {
+    opacity: 0,
+    duration: _rcAnimConfig.duration * 0.6,
+    ease: _rcAnimConfig.ease,
+    onComplete: () => {
+      outContent.classList.remove('active');
+      outContent.classList.add('hidden');
+      gsapRef.set(outContent, { clearProps: 'opacity' });
+
+      inContent.classList.remove('hidden');
+      inContent.classList.add('active');
+
+      gsapRef.fromTo(
+        inContent,
+        { opacity: 0 },
+        {
+          opacity: 1,
+          duration: _rcAnimConfig.duration,
+          ease: _rcAnimConfig.ease,
+          onComplete: () => {
+            gsapRef.set(inContent, { clearProps: 'opacity' });
+          }
+        }
+      );
+    }
+  });
+}
+
+function _rcShowTarget(targetId, triggerBtn = null, animate = true) {
+  if (!targetId) return false;
+
+  const targetContent = document.getElementById(targetId);
+  if (!targetContent) return false;
+
+  const container = targetContent.closest('.remote-container');
+  if (!container) return false;
+
+  const ownContents = _rcOwnContents(container);
+  const currentActiveContent = ownContents.find((el) => el.classList.contains('active'));
+
+  if (currentActiveContent === targetContent && !targetContent.classList.contains('hidden')) {
+    return false;
+  }
+
+  _rcSyncButtons(container, targetId);
+
+  const gsapRef = _rcGetGsap();
+  const useAnimation =
+    animate &&
+    Boolean(gsapRef) &&
+    container.classList.contains('animated') &&
+    container.hasAttribute('data-container-ready') &&
+    !_rcPrefersReducedMotion();
+
+  if (useAnimation && currentActiveContent) {
+    _rcAnimateTransition(container, currentActiveContent, targetContent, gsapRef);
+  } else {
+    _rcSwitchInstant(container, targetContent);
+  }
+
+  container.dispatchEvent(
+    new CustomEvent('fme:remoteContentChanged', {
+      bubbles: true,
+      detail: {
+        targetId,
+        container,
+        button: triggerBtn,
+        content: targetContent
+      }
+    })
+  );
+
+  return true;
+}
+
+function _rcInitContainers() {
+  const buttonsByRemote = new Map();
+  document.querySelectorAll('.remote-btn').forEach((btn) => {
+    const remote = btn.dataset ? btn.dataset.remote : '';
+    if (!remote) return;
+    if (!buttonsByRemote.has(remote)) {
+      buttonsByRemote.set(remote, []);
+    }
+    buttonsByRemote.get(remote).push(btn);
+  });
+
+  document.querySelectorAll('.remote-container').forEach((container) => {
+    const ownContents = _rcOwnContents(container);
+    const activeContent = ownContents.find((el) => el.classList.contains('active')) || null;
+
+    ownContents.forEach((content) => {
+      content.style.removeProperty('opacity');
       if (content !== activeContent) {
         content.classList.add('hidden');
         content.classList.remove('active');
+      } else {
+        content.classList.remove('hidden');
+        content.classList.add('active');
       }
     });
 
-    if (activeContent) {
-      // Activar los botones correspondientes al contenido activo por defecto
-      document.querySelectorAll('.remote-btn').forEach(btn => {
-        if (btn.dataset.remote === activeContent.id) {
-          btn.classList.add('active');
-        }
-      });
+    if (activeContent && activeContent.id) {
+      const matchingBtns = buttonsByRemote.get(activeContent.id);
+      if (matchingBtns) {
+        matchingBtns.forEach((btn) => btn.classList.add('active'));
+      }
     }
 
-    // Si NO hay un menú vertical en la página, marcar el contenedor como listo de inmediato para evitar FOUC
-    if (!document.querySelector('.vertical-menu')) {
-      container.setAttribute('data-container-ready', 'true');
-    }
+    container.setAttribute('data-container-ready', 'true');
   });
+}
+
+export function remoteContent() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { show: () => false, refresh: () => {}, destroy: () => {} };
+  }
+
+  if (window.__fmeRemoteContentBound && window.__fmeRemoteContentController) {
+    window.__fmeRemoteContentController.refresh();
+    return window.__fmeRemoteContentController;
+  }
+
+  const onClick = (e) => {
+    const target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+
+    const btn = target.closest('.remote-btn');
+    if (!btn) return;
+
+    const targetId = btn.dataset ? btn.dataset.remote : '';
+    if (!targetId) return;
+
+    _rcShowTarget(targetId, btn, true);
+  };
+
+  const onDynamicContent = () => {
+    _rcInitContainers();
+  };
+
+  document.addEventListener('click', onClick);
+  document.addEventListener('contentUpdated', onDynamicContent);
+  document.addEventListener('remoteContentUpdated', onDynamicContent);
+  document.addEventListener('previewUpdated', onDynamicContent);
+
+  const controller = {
+    show: (targetId, animate = true) => _rcShowTarget(targetId, null, animate),
+    refresh: _rcInitContainers,
+    destroy: () => {
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('contentUpdated', onDynamicContent);
+      document.removeEventListener('remoteContentUpdated', onDynamicContent);
+      document.removeEventListener('previewUpdated', onDynamicContent);
+      window.__fmeRemoteContentBound = false;
+      delete window.__fmeRemoteContentController;
+    }
+  };
+
+  window.__fmeRemoteContentBound = true;
+  window.__fmeRemoteContentController = controller;
+
+  _rcInitContainers();
+
+  return controller;
 }

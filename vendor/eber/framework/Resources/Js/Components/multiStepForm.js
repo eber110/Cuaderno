@@ -3,7 +3,8 @@
  *
  * Convierte cualquier <form data-multi-step="true"> con paneles .ui-form-step
  * en un asistente paso a paso con navegación por puntos, barra de progreso,
- * validación por paso en cliente y soporte opcional de validación remota AJAX.
+ * validación por paso en cliente y validación remota AJAX (incluyendo último paso)
+ * integrada con `httpRequest` e i18n `t()`.
  *
  * @function multiStepForm
  * @description Inicializa formularios multi-paso dinámicos de Eber Framework.
@@ -18,19 +19,59 @@
  *
  * @returns {void}
  */
+
+function _msfTr(key, params = {}, fallback = '') {
+  const ui = typeof window !== 'undefined' ? window.FmeUi : null;
+  if (ui && typeof ui.t === 'function') return ui.t(key, params, fallback);
+  if (typeof window !== 'undefined' && typeof window.t === 'function') return window.t(key, params, fallback);
+  let text = String(fallback || key);
+  if (params && typeof params === 'object') {
+    Object.keys(params).forEach((k) => {
+      text = text.split(`:${k}`).join(String(params[k]));
+    });
+  }
+  return text;
+}
+
+function _msfEscapeAttr(val) {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(val);
+  }
+  return String(val).replace(/([^\w-])/g, '\\$1');
+}
+
+function _msfFocusTarget(ctrl) {
+  if (!ctrl) return;
+  if (ctrl.classList && ctrl.classList.contains('checkbox-switch')) {
+    const sw = ctrl.closest('.checkbox-switch-container');
+    if (sw && typeof sw.focus === 'function') {
+      sw.focus({ preventScroll: true });
+      return;
+    }
+  }
+  if (ctrl.type === 'hidden' || (ctrl.style && ctrl.style.display === 'none') || ctrl.classList?.contains('tags-input') || ctrl.classList?.contains('date-picker') || ctrl.classList?.contains('time-picker')) {
+    const wrap = ctrl.closest('.ui-field-group, .ui-field-card') || ctrl.parentElement;
+    const visible = wrap
+      ? wrap.querySelector('.dropdown-selected, .ui-dp-input-display, .ui-tags-entry, .ui-stepper-field, .ui-range-thumb')
+      : null;
+    if (visible && typeof visible.focus === 'function') {
+      visible.focus({ preventScroll: true });
+      return;
+    }
+  }
+  if (typeof ctrl.focus === 'function') {
+    ctrl.focus({ preventScroll: true });
+  }
+}
+
 export function multiStepForm() {
   initMultiStepForms();
 }
 
-/**
- * Busca e inicializa formularios multi-paso presentes y futuros en el DOM.
- *
- * @returns {void}
- */
 export function initMultiStepForms() {
   const scanAll = () => {
     document.querySelectorAll('form[data-multi-step="true"]').forEach((form) => {
-      bindMultiStepForm(form);
+      _msfBindMultiStepForm(form);
     });
   };
 
@@ -44,12 +85,7 @@ export function initMultiStepForms() {
   scanAll();
 }
 
-/**
- * Conecta eventos, estado y validaciones a una instancia de formulario multi-paso.
- *
- * @param {HTMLFormElement} form Formulario multi-paso
- */
-function bindMultiStepForm(form) {
+function _msfBindMultiStepForm(form) {
   if (!form || form.dataset.fmeMultiStepBound === '1') return;
   const steps = Array.from(form.querySelectorAll('.ui-form-step'));
   if (steps.length === 0) return;
@@ -62,16 +98,16 @@ function bindMultiStepForm(form) {
   let currentIndex = steps.findIndex((s) => s.classList.contains('is-active') && !s.hasAttribute('hidden'));
   if (currentIndex < 0) currentIndex = 0;
 
-  /**
-   * Comprueba si un elemento está dentro de un bloque oculto por data-show-when.
-   *
-   * @param {HTMLElement} el Elemento a evaluar
-   * @returns {boolean}
-   */
+  let isValidating = false;
+
   function isHiddenByCondition(el) {
     let cursor = el;
     while (cursor && cursor !== form) {
-      if (cursor.hasAttribute && cursor.hasAttribute('data-show-when') && cursor.style.display === 'none') {
+      if (
+        cursor.hasAttribute &&
+        cursor.hasAttribute('data-show-when') &&
+        (cursor.hidden || cursor.hasAttribute('hidden') || cursor.classList.contains('hidden') || cursor.style.display === 'none')
+      ) {
         return true;
       }
       cursor = cursor.parentElement;
@@ -79,13 +115,6 @@ function bindMultiStepForm(form) {
     return false;
   }
 
-  /**
-   * Pinta un mensaje de error debajo del campo correspondiente.
-   *
-   * @param {HTMLElement} stepEl Paso actual
-   * @param {HTMLElement|null} control Control con error
-   * @param {string} message Mensaje descriptivo
-   */
   function renderFieldError(stepEl, control, message) {
     const container =
       (control && (control.closest('.ui-field-group') || control.closest('.ui-field-card') || control.parentElement)) ||
@@ -105,12 +134,6 @@ function bindMultiStepForm(form) {
     container.appendChild(msgEl);
   }
 
-  /**
-   * Muestra un banner general de error dentro del paso actual.
-   *
-   * @param {HTMLElement} stepEl Paso actual
-   * @param {string} message Mensaje de error
-   */
   function renderStepBanner(stepEl, message) {
     if (!stepEl || !message) return;
     let banner = stepEl.querySelector('.ui-step-error-banner');
@@ -128,11 +151,6 @@ function bindMultiStepForm(form) {
     banner.textContent = message;
   }
 
-  /**
-   * Limpia mensajes de error previos del paso indicado.
-   *
-   * @param {HTMLElement} stepEl Paso objetivo
-   */
   function clearStepErrors(stepEl) {
     if (!stepEl) return;
     stepEl.querySelectorAll('.ui-field-error[data-step-error-msg="1"]').forEach((el) => el.remove());
@@ -142,18 +160,11 @@ function bindMultiStepForm(form) {
     }
   }
 
-  /**
-   * Valida en cliente únicamente los controles activos y visibles del paso actual.
-   *
-   * @param {HTMLElement} stepEl Paso a validar
-   * @returns {boolean}
-   */
   function validateStepClient(stepEl) {
     clearStepErrors(stepEl);
     let firstInvalid = null;
     const checkedRadioGroups = new Set();
 
-    // 1. Validación específica de grupos OTP si el input oculto es obligatorio
     stepEl.querySelectorAll('.ui-otp-group').forEach((group) => {
       if (isHiddenByCondition(group)) return;
       const hidden = group.querySelector('input[type="hidden"]');
@@ -166,12 +177,15 @@ function bindMultiStepForm(form) {
 
       const val = hidden ? String(hidden.value || '') : cells.map((c) => c.value).join('');
       if (val.length < cells.length) {
-        renderFieldError(stepEl, hidden || group, `Completa los ${cells.length} dígitos requeridos.`);
+        renderFieldError(
+          stepEl,
+          hidden || group,
+          _msfTr('otp_digits_required', { count: cells.length }, `Completa los ${cells.length} dígitos requeridos.`)
+        );
         if (!firstInvalid) firstInvalid = cells[0] || group;
       }
     });
 
-    // 2. Controles nativos y campos ocultos con data-ui-required="true"
     const controls = Array.from(stepEl.querySelectorAll('input, select, textarea'));
     for (const ctrl of controls) {
       if (ctrl.disabled || isHiddenByCondition(ctrl)) continue;
@@ -182,7 +196,7 @@ function bindMultiStepForm(form) {
         const isRequiredCustom = ctrl.getAttribute('data-ui-required') === 'true' || ctrl.hasAttribute('required');
         if (isRequiredCustom && String(ctrl.value || '').trim() === '') {
           const trigger = ctrl.closest('.ui-dropdown-wrap')?.querySelector('.dropdown-selected') || ctrl;
-          renderFieldError(stepEl, ctrl, 'Selecciona una opción obligatoria.');
+          renderFieldError(stepEl, ctrl, _msfTr('select_required', {}, 'Selecciona una opción obligatoria.'));
           if (!firstInvalid) firstInvalid = trigger;
         }
         continue;
@@ -191,19 +205,20 @@ function bindMultiStepForm(form) {
       if (ctrl.type === 'radio') {
         const rName = ctrl.name || '';
         if (!rName || checkedRadioGroups.has(rName)) continue;
-        const groupRadios = Array.from(stepEl.querySelectorAll(`input[type="radio"][name="${CSS.escape(rName)}"]`))
-          .filter((r) => !r.disabled && !isHiddenByCondition(r));
+        const groupRadios = Array.from(
+          stepEl.querySelectorAll(`input[type="radio"][name="${_msfEscapeAttr(rName)}"]`)
+        ).filter((r) => !r.disabled && !isHiddenByCondition(r));
         const needsOne = groupRadios.some((r) => r.hasAttribute('required') || r.getAttribute('data-ui-required') === 'true');
         checkedRadioGroups.add(rName);
         if (needsOne && !groupRadios.some((r) => r.checked)) {
-          renderFieldError(stepEl, groupRadios[0], 'Selecciona una opción.');
+          renderFieldError(stepEl, groupRadios[0], _msfTr('select_option', {}, 'Selecciona una opción.'));
           if (!firstInvalid) firstInvalid = groupRadios[0];
         }
         continue;
       }
 
       if (typeof ctrl.checkValidity === 'function' && !ctrl.checkValidity()) {
-        renderFieldError(stepEl, ctrl, ctrl.validationMessage || 'Revisa este campo.');
+        renderFieldError(stepEl, ctrl, ctrl.validationMessage || _msfTr('check_field', {}, 'Revisa este campo.'));
         if (!firstInvalid) firstInvalid = ctrl;
       }
     }
@@ -212,23 +227,14 @@ function bindMultiStepForm(form) {
       if (dots[currentIndex]) {
         dots[currentIndex].classList.add('is-error');
       }
-      if (typeof firstInvalid.focus === 'function') {
-        firstInvalid.focus({ preventScroll: true });
-      }
+      _msfFocusTarget(firstInvalid);
       return false;
     }
 
     return true;
   }
 
-  /**
-   * Ejecuta validación remota por AJAX si el paso define data-validate-url.
-   *
-   * @param {HTMLElement} stepEl Paso actual
-   * @param {HTMLButtonElement|null} nextBtn Botón siguiente para estado de carga
-   * @returns {Promise<boolean>}
-   */
-  async function validateStepRemote(stepEl, nextBtn) {
+  async function validateStepRemote(stepEl, actionBtn) {
     const url = (stepEl.getAttribute('data-validate-url') || '').trim();
     if (!url) return true;
 
@@ -243,7 +249,7 @@ function bindMultiStepForm(form) {
 
     const fd = new FormData();
     stepEl.querySelectorAll('input, select, textarea').forEach((ctrl) => {
-      if (!ctrl.name || ctrl.disabled) return;
+      if (!ctrl.name || ctrl.disabled || isHiddenByCondition(ctrl)) return;
       if (ctrl.type === 'checkbox' || ctrl.type === 'radio') {
         if (ctrl.checked) fd.append(ctrl.name, ctrl.value || '1');
         return;
@@ -258,67 +264,86 @@ function bindMultiStepForm(form) {
     });
 
     const csrfInput = form.querySelector('input[name="csrf_token"], input[name="_token"]');
-    const csrfMeta = document.querySelector('meta[name="csrf-token"]');
-    const csrfToken = csrfInput?.value || csrfMeta?.getAttribute('content') || '';
-    if (csrfInput?.name && !fd.has(csrfInput.name)) {
+    if (csrfInput && csrfInput.name && !fd.has(csrfInput.name)) {
       fd.append(csrfInput.name, csrfInput.value);
     }
 
-    if (nextBtn) {
-      nextBtn.classList.add('is-loading');
-      nextBtn.disabled = true;
+    if (actionBtn) {
+      actionBtn.classList.add('is-loading');
+      actionBtn.disabled = true;
     }
 
-    try {
-      const headers = { 'X-Requested-With': 'XMLHttpRequest' };
-      if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
-
-      const res = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: fd
-      });
-
-      let payload = null;
-      const contentType = res.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        payload = await res.json();
-      }
-
-      const isValid = res.ok && (!payload || (payload.valid !== false && payload.ok !== false && payload.success !== false));
-      if (isValid) {
-        return true;
-      }
-
+    const applyRemoteErrors = (payload) => {
       if (payload && payload.errors && typeof payload.errors === 'object') {
         Object.entries(payload.errors).forEach(([fieldName, errMsg]) => {
-          const targetCtrl = stepEl.querySelector(`[name="${CSS.escape(fieldName)}"]`);
-          renderFieldError(stepEl, targetCtrl, String(errMsg || 'Valor inválido'));
+          const targetCtrl = stepEl.querySelector(`[name="${_msfEscapeAttr(fieldName)}"]`);
+          renderFieldError(stepEl, targetCtrl, String(errMsg || _msfTr('invalid_value', {}, 'Valor inválido')));
         });
       }
-      const fallbackMsg = (payload && (payload.message || payload.error)) || 'No se pudo validar este paso. Revisa los datos.';
+      const fallbackMsg =
+        (payload && (payload.message || payload.error)) ||
+        _msfTr('step_validation_failed', {}, 'No se pudo validar este paso. Revisa los datos.');
       renderStepBanner(stepEl, String(fallbackMsg));
       if (dots[currentIndex]) dots[currentIndex].classList.add('is-error');
+    };
+
+    try {
+      let payload = null;
+
+      if (typeof window !== 'undefined' && typeof window.httpRequest === 'function') {
+        const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+        const csrfToken = (csrfInput && csrfInput.value) || (csrfMeta && csrfMeta.getAttribute('content')) || '';
+        const extraHeaders = csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {};
+
+        try {
+          payload = await window.httpRequest(url, { method: 'POST', body: fd, headers: extraHeaders });
+        } catch (httpErr) {
+          if (httpErr && httpErr.status > 0) {
+            applyRemoteErrors(httpErr.data || null);
+            return false;
+          }
+          throw httpErr;
+        }
+      } else {
+        const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+        const csrfToken = (csrfInput && csrfInput.value) || (csrfMeta && csrfMeta.getAttribute('content')) || '';
+        const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+        if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
+
+        const res = await fetch(url, { method: 'POST', headers, body: fd });
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          payload = await res.json();
+        }
+        if (!res.ok) {
+          applyRemoteErrors(payload);
+          return false;
+        }
+      }
+
+      const isValid = !payload || (payload.valid !== false && payload.ok !== false && payload.success !== false);
+      if (isValid) return true;
+
+      applyRemoteErrors(payload);
       return false;
     } catch (err) {
-      console.error('Error al validar paso vía AJAX:', err);
-      renderStepBanner(stepEl, 'Error de conexión al validar el paso. Intenta nuevamente.');
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('Error al validar paso vía AJAX:', err);
+      }
+      renderStepBanner(
+        stepEl,
+        _msfTr('step_connection_error', {}, 'Error de conexión al validar el paso. Intenta nuevamente.')
+      );
       if (dots[currentIndex]) dots[currentIndex].classList.add('is-error');
       return false;
     } finally {
-      if (nextBtn) {
-        nextBtn.classList.remove('is-loading');
-        nextBtn.disabled = false;
+      if (actionBtn) {
+        actionBtn.classList.remove('is-loading');
+        actionBtn.disabled = false;
       }
     }
   }
 
-  /**
-   * Activa visualmente un paso por su índice y actualiza navegación y progreso.
-   *
-   * @param {number} nextIndex Índice de destino
-   * @param {boolean} [emitEvent=true] Si debe emitir evento ui:stepChanged
-   */
   function goToStep(nextIndex, emitEvent = true) {
     const bounded = Math.max(0, Math.min(steps.length - 1, nextIndex));
     const prevIndex = currentIndex;
@@ -370,34 +395,33 @@ function bindMultiStepForm(form) {
     }
   }
 
-  /**
-   * Avanza al siguiente paso validando cliente y servidor.
-   *
-   * @param {HTMLButtonElement|null} [triggerBtn=null] Botón activador
-   */
   async function handleNext(triggerBtn = null) {
+    if (isValidating) return;
     const activeStep = steps[currentIndex];
     if (!activeStep) return;
 
     if (!validateStepClient(activeStep)) return;
 
-    const remoteOk = await validateStepRemote(activeStep, triggerBtn);
-    if (!remoteOk) return;
+    isValidating = true;
+    try {
+      const remoteOk = await validateStepRemote(activeStep, triggerBtn);
+      if (!remoteOk) return;
 
-    if (dots[currentIndex]) {
-      dots[currentIndex].classList.add('is-done');
-      dots[currentIndex].classList.remove('is-error');
-    }
+      if (dots[currentIndex]) {
+        dots[currentIndex].classList.add('is-done');
+        dots[currentIndex].classList.remove('is-error');
+      }
 
-    if (currentIndex < steps.length - 1) {
-      goToStep(currentIndex + 1, true);
+      if (currentIndex < steps.length - 1) {
+        goToStep(currentIndex + 1, true);
+      }
+    } finally {
+      isValidating = false;
     }
   }
 
-  // Inicializar estado visual inicial sin disparar transición duplicada
   goToStep(currentIndex, false);
 
-  // Limpiar errores del campo en tiempo real cuando el usuario corrige su valor
   const clearControlError = (e) => {
     const ctrl = e.target;
     if (!ctrl || !form.contains(ctrl)) return;
@@ -408,29 +432,32 @@ function bindMultiStepForm(form) {
   form.addEventListener('input', clearControlError);
   form.addEventListener('change', clearControlError);
 
-  // Delegación de botones Siguiente / Anterior / Dots
   form.addEventListener('click', async (e) => {
-    const nextBtn = e.target.closest('.js-step-next');
+    const target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+
+    const nextBtn = target.closest('.js-step-next');
     if (nextBtn && form.contains(nextBtn)) {
       e.preventDefault();
       await handleNext(nextBtn);
       return;
     }
 
-    const prevBtn = e.target.closest('.js-step-prev');
+    const prevBtn = target.closest('.js-step-prev');
     if (prevBtn && form.contains(prevBtn)) {
       e.preventDefault();
-      if (currentIndex > 0) {
+      if (!isValidating && currentIndex > 0) {
         goToStep(currentIndex - 1, true);
       }
       return;
     }
 
-    const dotBtn = e.target.closest('.ui-step-dot');
+    const dotBtn = target.closest('.ui-step-dot');
     if (dotBtn && form.contains(dotBtn)) {
       e.preventDefault();
+      if (isValidating) return;
       const targetAttr = dotBtn.getAttribute('data-step-target');
-      const targetIdx = targetAttr !== null ? parseInt(targetAttr, 10) : dots.indexOf(dotBtn);
+      const targetIdx = targetAttr !== null ? Number.parseInt(targetAttr, 10) : dots.indexOf(dotBtn);
       if (Number.isNaN(targetIdx) || targetIdx === currentIndex) return;
 
       const canJump =
@@ -446,13 +473,12 @@ function bindMultiStepForm(form) {
     }
   });
 
-  // Tecla Enter en pasos intermedios avanza en vez de enviar el formulario incompleto
   form.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     const target = e.target;
     if (!target) return;
     if (target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON') return;
-    if (target.type === 'submit' || target.classList.contains('ui-tags-entry')) return;
+    if (target.type === 'submit' || (target.classList && target.classList.contains('ui-tags-entry'))) return;
 
     if (currentIndex < steps.length - 1) {
       e.preventDefault();
@@ -461,22 +487,62 @@ function bindMultiStepForm(form) {
     }
   });
 
-  // Prevenir submit final hasta estar en el último paso válido
-  form.addEventListener('submit', async (e) => {
-    const activeStep = steps[currentIndex];
-    if (!activeStep) return;
+  form.addEventListener(
+    'submit',
+    async (e) => {
+      if (form.dataset.fmeStepValidatedSubmit === '1') {
+        delete form.dataset.fmeStepValidatedSubmit;
+        return;
+      }
 
-    if (currentIndex < steps.length - 1) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      const nextBtn = activeStep.querySelector('.js-step-next') || null;
-      await handleNext(nextBtn);
-      return;
-    }
+      const activeStep = steps[currentIndex];
+      if (!activeStep) return;
 
-    if (!validateStepClient(activeStep)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
-  }, true);
+      if (currentIndex < steps.length - 1) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const nextBtn = activeStep.querySelector('.js-step-next') || null;
+        await handleNext(nextBtn);
+        return;
+      }
+
+      if (isValidating) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+
+      if (!validateStepClient(activeStep)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+
+      const validateUrl = (activeStep.getAttribute('data-validate-url') || '').trim();
+      if (validateUrl) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+
+        isValidating = true;
+        const submitBtn = form.querySelector('[type="submit"]');
+        try {
+          const remoteOk = await validateStepRemote(activeStep, submitBtn);
+          if (!remoteOk) return;
+
+          form.dataset.fmeStepValidatedSubmit = '1';
+          if (typeof form.requestSubmit === 'function') {
+            form.requestSubmit();
+          } else {
+            const evt = new Event('submit', { bubbles: true, cancelable: true });
+            if (form.dispatchEvent(evt)) {
+              HTMLFormElement.prototype.submit.call(form);
+            }
+          }
+        } finally {
+          isValidating = false;
+        }
+      }
+    },
+    true
+  );
 }

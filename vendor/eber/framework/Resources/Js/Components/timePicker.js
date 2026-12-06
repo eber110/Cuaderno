@@ -1,5 +1,7 @@
 /**
  * Selector de Hora Táctil (12h/24h, pasos configurables, Bottom-Sheet en móvil y tokens `--ui-*`).
+ * Incluye soporte seguro para medianoche (`00:xx`), formateo inicial `12h` AM/PM,
+ * delegación única en columnas, exclusividad entre pickers y cierre por `focusin`.
  *
  * @function timePicker
  * @description Convierte inputs `.time-picker` en selectores interactivos de hora y minuto con formato 12h o 24h.
@@ -17,20 +19,62 @@
  * @attribute data-format - Formato horario: `'24h'` (defecto) o `'12h'` (opcional)
  * @attribute data-step - Intervalo de minutos entre `1` y `30` (defecto `'15'`, opcional)
  *
- * @returns {void}
+ * @returns {{ close: Function, refresh: Function, destroy: Function }} Controlador del selector de hora
  */
+
+const _tpClockSvgFallback =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+
+function _tpTr(key, params = {}, fallback = '') {
+  const ui = typeof window !== 'undefined' ? window.FmeUi : null;
+  if (ui && typeof ui.t === 'function') return ui.t(key, params, fallback);
+  if (typeof window !== 'undefined' && typeof window.t === 'function') return window.t(key, params, fallback);
+  return fallback;
+}
+
+function _tpPad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function _tpParseTime(rawValue) {
+  const parts = String(rawValue || '09:00').trim().split(':');
+  const rawHour = Number.parseInt(parts[0], 10);
+  const rawMin = Number.parseInt(parts[1], 10);
+
+  const hour24 = Number.isFinite(rawHour) ? Math.max(0, Math.min(23, rawHour)) : 9;
+  const min = Number.isFinite(rawMin) ? Math.max(0, Math.min(59, rawMin)) : 0;
+  return { hour24, min };
+}
+
+function _tpFormatDisplay(rawValue, is12h) {
+  if (!rawValue || !String(rawValue).trim()) return '';
+  const { hour24, min } = _tpParseTime(rawValue);
+  if (!is12h) {
+    return `${_tpPad2(hour24)}:${_tpPad2(min)}`;
+  }
+  const ampm = hour24 >= 12 ? 'PM' : 'AM';
+  const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${_tpPad2(h12)}:${_tpPad2(min)} ${ampm}`;
+}
+
 export function timePicker() {
-  if (window.__fmeTimePickerBound) return;
-  window.__fmeTimePickerBound = true;
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { close: () => {}, refresh: () => {}, destroy: () => {} };
+  }
+
+  if (window.__fmeTimePickerBound && window.__fmeTimePickerController) {
+    window.__fmeTimePickerController.refresh();
+    return window.__fmeTimePickerController;
+  }
 
   const ui = window.FmeUi || null;
-  const tr = (k, p, f) => (ui ? ui.t(k, p, f) : (typeof window.t === 'function' ? window.t(k, p, f) : f));
-  const icon = (name, fb) => (ui && ui.ICONS && ui.ICONS[name]) ? ui.ICONS[name] : fb;
-  const pad2 = (n) => String(n).padStart(2, '0');
+  const clockIcon = () => (ui && ui.ICONS && ui.ICONS.clock ? ui.ICONS.clock : _tpClockSvgFallback);
 
   let activePopover = null;
   let activeBackdrop = null;
   let activeInput = null;
+  let activeWrap = null;
 
   function closePopover() {
     if (!activePopover) return;
@@ -43,11 +87,14 @@ export function timePicker() {
     activePopover = null;
     activeBackdrop = null;
     activeInput = null;
+    activeWrap = null;
   }
 
   function openPopover(input, displayInput, options = {}) {
+    if (input.disabled || input.readOnly) return;
+
     const inlineHost = options.inlineHost || null;
-    const isInline = !!inlineHost;
+    const isInline = Boolean(inlineHost);
 
     if (!isInline && activePopover && activeInput === input) {
       closePopover();
@@ -55,20 +102,25 @@ export function timePicker() {
     }
     if (!isInline) {
       closePopover();
+      document.dispatchEvent(new CustomEvent('fme:floatingOpen', { detail: { owner: 'timePicker', input } }));
       activeInput = input;
+      activeWrap = displayInput.closest('.ui-dp-trigger-wrap');
     }
 
     const is12h = (input.getAttribute('data-format') || '24h').toLowerCase() === '12h';
-    const step = Math.max(1, Math.min(30, parseInt(input.getAttribute('data-step') || '15', 10) || 15));
+    const step = Math.max(1, Math.min(30, Number.parseInt(input.getAttribute('data-step') || '15', 10) || 15));
 
-    const parts = (input.value || '09:00').split(':');
-    let selHour24 = Math.max(0, Math.min(23, parseInt(parts[0], 10) || 9));
-    let selMin = Math.max(0, Math.min(59, parseInt(parts[1], 10) || 0));
+    const parsed = _tpParseTime(input.value || '09:00');
+    let selHour24 = parsed.hour24;
+    let selMin = parsed.min;
     let selAmPm = selHour24 >= 12 ? 'PM' : 'AM';
 
     const popover = document.createElement('div');
-    popover.className = isInline ? 'ui-dp-popover ui-popover is-inline-preview' : 'ui-dp-popover ui-popover';
-    popover.style.width = '248px';
+    popover.className = isInline
+      ? 'ui-dp-popover ui-tp-popover ui-popover is-inline-preview'
+      : 'ui-dp-popover ui-tp-popover ui-popover';
+    popover.setAttribute('role', 'dialog');
+    popover.setAttribute('aria-label', _tpTr('select_time', {}, 'Seleccionar hora'));
     if (ui) ui.copyUiVars(input, popover);
     const uiSurface = input.getAttribute('ui-surface') || '';
     if (uiSurface && ui) ui.applyClasses(popover, uiSurface);
@@ -80,13 +132,18 @@ export function timePicker() {
     const colsWrap = document.createElement('div');
     colsWrap.className = `ui-tp-columns ${is12h ? 'has-ampm' : ''}`;
 
-    const maxColHeight = parseInt(input.getAttribute('data-max-height') || '', 10);
+    const maxColHeight = Number.parseInt(input.getAttribute('data-max-height') || '', 10);
     const hrCol = document.createElement('div');
     hrCol.className = 'ui-tp-col';
+    hrCol.dataset.tpCol = 'hour';
     const minCol = document.createElement('div');
     minCol.className = 'ui-tp-col';
+    minCol.dataset.tpCol = 'minute';
     const ampmCol = is12h ? document.createElement('div') : null;
-    if (ampmCol) ampmCol.className = 'ui-tp-col';
+    if (ampmCol) {
+      ampmCol.className = 'ui-tp-col';
+      ampmCol.dataset.tpCol = 'ampm';
+    }
 
     if (Number.isFinite(maxColHeight) && maxColHeight >= 80) {
       hrCol.style.maxHeight = `${maxColHeight}px`;
@@ -97,11 +154,11 @@ export function timePicker() {
     const syncButtons = () => {
       const displayHour12 = selHour24 % 12 === 0 ? 12 : selHour24 % 12;
       hrCol.querySelectorAll('.ui-tp-item').forEach((btn) => {
-        const val = parseInt(btn.dataset.val, 10);
+        const val = Number.parseInt(btn.dataset.val, 10);
         btn.classList.toggle('active', is12h ? val === displayHour12 : val === selHour24);
       });
       minCol.querySelectorAll('.ui-tp-item').forEach((btn) => {
-        btn.classList.toggle('active', parseInt(btn.dataset.val, 10) === selMin);
+        btn.classList.toggle('active', Number.parseInt(btn.dataset.val, 10) === selMin);
       });
       if (ampmCol) {
         ampmCol.querySelectorAll('.ui-tp-item').forEach((btn) => {
@@ -116,15 +173,7 @@ export function timePicker() {
       btn.type = 'button';
       btn.className = 'ui-tp-item';
       btn.dataset.val = String(h);
-      btn.textContent = pad2(h);
-      btn.addEventListener('click', () => {
-        if (is12h) {
-          selHour24 = selAmPm === 'PM' ? (h === 12 ? 12 : h + 12) : (h === 12 ? 0 : h);
-        } else {
-          selHour24 = h;
-        }
-        syncButtons();
-      });
+      btn.textContent = _tpPad2(h);
       hrCol.appendChild(btn);
     });
 
@@ -133,11 +182,7 @@ export function timePicker() {
       btn.type = 'button';
       btn.className = 'ui-tp-item';
       btn.dataset.val = String(m);
-      btn.textContent = pad2(m);
-      btn.addEventListener('click', () => {
-        selMin = m;
-        syncButtons();
-      });
+      btn.textContent = _tpPad2(m);
       minCol.appendChild(btn);
     }
 
@@ -151,16 +196,42 @@ export function timePicker() {
         btn.className = 'ui-tp-item';
         btn.dataset.val = ap;
         btn.textContent = ap;
-        btn.addEventListener('click', () => {
-          selAmPm = ap;
-          if (ap === 'PM' && selHour24 < 12) selHour24 += 12;
-          if (ap === 'AM' && selHour24 >= 12) selHour24 -= 12;
-          syncButtons();
-        });
         ampmCol.appendChild(btn);
       });
       colsWrap.appendChild(ampmCol);
     }
+
+    // Delegación única sobre las columnas de hora/minuto/AM-PM
+    colsWrap.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const btn = target.closest('.ui-tp-item');
+      const col = target.closest('.ui-tp-col');
+      if (!btn || !col) return;
+
+      const kind = col.dataset.tpCol;
+      if (kind === 'hour') {
+        const h = Number.parseInt(btn.dataset.val, 10);
+        if (!Number.isFinite(h)) return;
+        if (is12h) {
+          selHour24 = selAmPm === 'PM' ? (h === 12 ? 12 : h + 12) : (h === 12 ? 0 : h);
+        } else {
+          selHour24 = h;
+        }
+        syncButtons();
+      } else if (kind === 'minute') {
+        const m = Number.parseInt(btn.dataset.val, 10);
+        if (!Number.isFinite(m)) return;
+        selMin = m;
+        syncButtons();
+      } else if (kind === 'ampm') {
+        const ap = btn.dataset.val;
+        selAmPm = ap;
+        if (ap === 'PM' && selHour24 < 12) selHour24 += 12;
+        if (ap === 'AM' && selHour24 >= 12) selHour24 -= 12;
+        syncButtons();
+      }
+    });
 
     popover.appendChild(colsWrap);
 
@@ -170,9 +241,7 @@ export function timePicker() {
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
     clearBtn.className = 'ui-btn ui-btn-secondary';
-    clearBtn.style.minHeight = '36px';
-    clearBtn.style.padding = '6px 12px';
-    clearBtn.textContent = tr('clear', {}, 'Limpiar');
+    clearBtn.textContent = _tpTr('clear', {}, 'Limpiar');
     const customSec = input.getAttribute('ui-btn-secondary') || '';
     if (customSec && ui) ui.applyClasses(clearBtn, customSec);
     clearBtn.addEventListener('click', () => {
@@ -185,15 +254,12 @@ export function timePicker() {
     const acceptBtn = document.createElement('button');
     acceptBtn.type = 'button';
     acceptBtn.className = 'ui-btn ui-btn-primary';
-    acceptBtn.style.minHeight = '36px';
-    acceptBtn.style.padding = '6px 12px';
-    acceptBtn.textContent = tr('accept', {}, 'Aceptar');
+    acceptBtn.textContent = _tpTr('accept', {}, 'Aceptar');
     const customPrim = input.getAttribute('ui-btn-primary') || '';
     if (customPrim && ui) ui.applyClasses(acceptBtn, customPrim);
     acceptBtn.addEventListener('click', () => {
-      const isoTime = `${pad2(selHour24)}:${pad2(selMin)}`;
-      const h12 = selHour24 % 12 === 0 ? 12 : selHour24 % 12;
-      const disp = is12h ? `${pad2(h12)}:${pad2(selMin)} ${selAmPm}` : isoTime;
+      const isoTime = `${_tpPad2(selHour24)}:${_tpPad2(selMin)}`;
+      const disp = _tpFormatDisplay(isoTime, is12h);
       input.value = isoTime;
       displayInput.value = disp;
       input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -206,6 +272,7 @@ export function timePicker() {
     popover.appendChild(footer);
 
     syncButtons();
+
     const attachColsScroll = () => {
       if (ui && typeof ui.attachFloatingScroll === 'function') {
         ui.attachFloatingScroll(hrCol, input);
@@ -215,6 +282,13 @@ export function timePicker() {
     };
 
     if (isInline) {
+      if (ui && typeof ui.detachFloatingScroll === 'function') {
+        const prevInline = inlineHost.querySelector('.ui-dp-popover.is-inline-preview');
+        if (prevInline) {
+          prevInline.querySelectorAll('.ui-tp-col').forEach((c) => ui.detachFloatingScroll(c));
+          ui.detachFloatingScroll(prevInline);
+        }
+      }
       inlineHost.innerHTML = '';
       inlineHost.appendChild(popover);
       attachColsScroll();
@@ -243,9 +317,11 @@ export function timePicker() {
 
   function initTimePickers() {
     document.querySelectorAll('.time-picker:not([data-tp-initialized])').forEach((input) => {
+      if (!input.parentNode) return;
       input.dataset.tpInitialized = 'true';
       if (input.type === 'time') input.type = 'text';
-      input.style.display = 'none';
+
+      const is12h = (input.getAttribute('data-format') || '24h').toLowerCase() === '12h';
 
       const wrap = document.createElement('div');
       wrap.className = 'ui-dp-trigger-wrap';
@@ -254,9 +330,14 @@ export function timePicker() {
       const displayInput = document.createElement('input');
       displayInput.type = 'text';
       displayInput.readOnly = true;
+      displayInput.disabled = input.disabled;
       displayInput.className = 'ui-dp-input-display';
-      displayInput.placeholder = input.getAttribute('placeholder') || tr('select_time', {}, 'Seleccionar hora');
-      displayInput.value = input.value || '';
+      displayInput.placeholder = input.getAttribute('placeholder') || _tpTr('select_time', {}, 'Seleccionar hora');
+      displayInput.value = input.value ? _tpFormatDisplay(input.value, is12h) : '';
+
+      if (ui && typeof ui.forwardInputClasses === 'function') {
+        ui.forwardInputClasses(input, displayInput);
+      }
       if (ui) ui.copyUiVars(input, displayInput);
 
       const uiTrigger = input.getAttribute('ui-trigger') || '';
@@ -264,15 +345,17 @@ export function timePicker() {
 
       const clockBtn = document.createElement('button');
       clockBtn.type = 'button';
+      clockBtn.disabled = input.disabled || input.readOnly;
       clockBtn.className = 'ui-dp-trigger-btn';
-      clockBtn.setAttribute('aria-label', tr('select_time', {}, 'Seleccionar hora'));
-      clockBtn.innerHTML = icon('clock', '🕒');
+      clockBtn.setAttribute('aria-label', _tpTr('select_time', {}, 'Seleccionar hora'));
+      clockBtn.innerHTML = clockIcon();
 
       input.insertAdjacentElement('beforebegin', wrap);
       wrap.appendChild(displayInput);
       wrap.appendChild(clockBtn);
 
       const triggerOpen = (e) => {
+        if (input.disabled || input.readOnly) return;
         e.preventDefault();
         e.stopPropagation();
         openPopover(input, displayInput);
@@ -280,20 +363,42 @@ export function timePicker() {
       displayInput.addEventListener('click', triggerOpen);
       clockBtn.addEventListener('click', triggerOpen);
       input.addEventListener('fme:renderInlinePreview', (ev) => {
-        if (ev.detail?.host) openPopover(input, displayInput, { inlineHost: ev.detail.host });
+        if (ev.detail && ev.detail.host) {
+          openPopover(input, displayInput, { inlineHost: ev.detail.host });
+        }
       });
     });
   }
 
-  document.addEventListener('click', (e) => {
-    if (activePopover && !e.target.closest('.ui-dp-popover') && !e.target.closest('.ui-dp-trigger-wrap')) {
+  const onClick = (e) => {
+    const target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+    if (activePopover && !target.closest('.ui-dp-popover') && !target.closest('.ui-dp-trigger-wrap')) {
       closePopover();
     }
-  });
+  };
 
-  document.addEventListener('keydown', (e) => {
+  const onFocusIn = (e) => {
+    if (!activePopover) return;
+    const target = e.target;
+    if (activePopover.contains(target) || (activeWrap && activeWrap.contains(target))) return;
+    closePopover();
+  };
+
+  const onFloatingOpen = (e) => {
+    if (e.detail && e.detail.owner !== 'timePicker' && activePopover) {
+      closePopover();
+    }
+  };
+
+  const onKeyDown = (e) => {
     if (e.key === 'Escape' && activePopover) closePopover();
-  });
+  };
+
+  document.addEventListener('click', onClick);
+  document.addEventListener('focusin', onFocusIn);
+  document.addEventListener('fme:floatingOpen', onFloatingOpen);
+  document.addEventListener('keydown', onKeyDown);
 
   if (ui && typeof ui.observeDynamic === 'function') {
     ui.observeDynamic(initTimePickers);
@@ -301,4 +406,23 @@ export function timePicker() {
     initTimePickers();
     document.addEventListener('previewUpdated', initTimePickers);
   }
+
+  const controller = {
+    close: closePopover,
+    refresh: initTimePickers,
+    destroy: () => {
+      closePopover();
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('fme:floatingOpen', onFloatingOpen);
+      document.removeEventListener('keydown', onKeyDown);
+      window.__fmeTimePickerBound = false;
+      delete window.__fmeTimePickerController;
+    }
+  };
+
+  window.__fmeTimePickerBound = true;
+  window.__fmeTimePickerController = controller;
+
+  return controller;
 }

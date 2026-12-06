@@ -224,6 +224,7 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
 .font28 { font-family: var(--font) !important; }
 .font32 { font-family: var(--font) !important; }
 .indent-p, .indent { text-indent: 1.5em; }
+.ita, .italic { font-style: italic !important; }
 .font-light, .light { font-weight: 300 !important; }
 .line-h1 { line-height: 1em !important; }
 .line-h10 { line-height: 1.0em !important; }
@@ -231,6 +232,7 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
 .line-h12 { line-height: 1.2em !important; }
 .line-through, .strike { text-decoration: line-through !important; }
 .lower { text-transform: lowercase !important; }
+.lowercase { text-transform: lowercase !important; }
 .font-medium, .medium { font-weight: 500 !important; }
 .font-normal, .normal { font-weight: 400 !important; }
 .text-nowrap, .nowrap { white-space: nowrap !important; }
@@ -320,6 +322,7 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
 .hpx80 { height: 80px; }
 .m-1 { margin: 1px; }
 .m0 { margin: 0px; }
+.m10 { margin: 10px; }
 .m20 { margin: 20px; }
 .mb10 { margin-bottom: 10px; }
 .mb12 { margin-bottom: 12px; }
@@ -489,7 +492,6 @@ html:not(.gsap-loaded) .hover-tilt:hover { transform: rotateZ(var(--hover-rotate
 .logo { height: 40px; width: auto; margin-right: 10px; padding: 5px 0px; object-fit: cover; }
 .overflow { overflow: clip; }
 .overflow-hidden { overflow: hidden; }
-.overflowX { overflow-x: clip; }
 .pointer { cursor: pointer !important; }
 .scroll { overflow: scroll; }
 .transition { transition: var(--transition, all 0.15s ease-in-out) !important; }

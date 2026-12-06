@@ -52,7 +52,7 @@
  * @returns {FloatingScroll}
  */
 
-const RESPONSIVE_CLASSES = [
+const _fsResponsiveSet = new Set([
   "no-desk",
   "no-tablet",
   "no-phone",
@@ -61,44 +61,47 @@ const RESPONSIVE_CLASSES = [
   "no-phone-css",
   "no-dark-mode",
   "no-light-mode"
-];
+]);
+
+const _fsContainerInstances = new Set();
+let _fsGlobalCaptureWin = null;
+let _fsGlobalCaptureHandler = null;
+let _fsBoxIdCounter = 0;
 
 /**
- * Resuelve una clase de color del framework (`color1`, `color2`, `back1`, etc.)
- * a su variable CSS correspondiente en `_configTheme.css` como respaldo directo.
+ * Resuelve un token de color reutilizando `window.FmeUi.resolveColorValue` cuando está disponible.
+ * Distingue entre clases utilitarias (`color2`, `texto`, ...) y valores CSS directos (`#hex`, `rgb(...)`, `var(...)`).
  *
  * @param {string} token Clase o valor de color.
  * @returns {{ className: string, cssColor: string }}
  */
-function resolveColorToken(token) {
+function _fsResolveColorToken(token) {
   if (!token || typeof token !== "string") {
-    return { className: "color2", cssColor: "var(--back-color2, var(--text-primary, #888))" };
+    return { className: "color2", cssColor: "" };
   }
 
   const trimmed = token.trim();
-
-  const matchColor = trimmed.match(/^(?:color|back)(\d+)(?:-hover)?$/i);
-  if (matchColor) {
-    const idx = parseInt(matchColor[1], 10);
-    const varName = idx === 1 ? "--back-color" : `--back-color${idx}`;
-    return {
-      className: `color${idx}`,
-      cssColor: `var(${varName}, #d3d3d3)`
-    };
+  if (!trimmed) {
+    return { className: "color2", cssColor: "" };
   }
 
   const semanticMap = {
-    texto: { className: "texto", cssColor: "var(--text-primary, #00124D)" },
-    textc: { className: "textc", cssColor: "var(--text-secondary, #FFF9E5)" },
-    textw: { className: "textw", cssColor: "#ffffff" },
-    textb: { className: "textb", cssColor: "#000000" },
-    "color-success": { className: "color-success", cssColor: "var(--success, #00b900)" },
-    "color-caution": { className: "color-caution", cssColor: "var(--caution, #ff8c00)" },
-    "color-danger": { className: "color-danger", cssColor: "var(--danger, #ff0000)" }
+    texto: "texto",
+    textc: "textc",
+    textw: "textw",
+    textb: "textb",
+    "color-success": "color-success",
+    "color-caution": "color-caution",
+    "color-danger": "color-danger"
   };
 
   if (semanticMap[trimmed]) {
-    return semanticMap[trimmed];
+    return { className: semanticMap[trimmed], cssColor: "" };
+  }
+
+  const matchColor = trimmed.match(/^(?:color|back)(\d+)(?:-hover)?$/i);
+  if (matchColor) {
+    return { className: `color${parseInt(matchColor[1], 10)}`, cssColor: "" };
   }
 
   if (
@@ -113,21 +116,35 @@ function resolveColorToken(token) {
     return { className: "", cssColor: trimmed };
   }
 
-  return { className: trimmed, cssColor: "currentColor" };
-}
+  const uiUtils = typeof window !== "undefined" ? window.FmeUi : null;
+  if (uiUtils && typeof uiUtils.resolveColorValue === "function") {
+    const resolved = uiUtils.resolveColorValue(trimmed);
+    if (resolved && resolved !== trimmed) {
+      return { className: trimmed, cssColor: "" };
+    }
+  }
 
-function isResponsiveOrThemeClass(token) {
-  return RESPONSIVE_CLASSES.includes(token) || /^no-[a-z0-9_-]+(-css)?$/.test(token);
+  return { className: trimmed, cssColor: "" };
 }
 
 /**
- * Extrae y separa las clases de color y las clases responsivas.
+ * Determina si un token corresponde a una clase responsiva o de tema del framework.
+ *
+ * @param {string} token Token de clase CSS.
+ * @returns {boolean}
+ */
+function _fsIsResponsiveOrThemeClass(token) {
+  return _fsResponsiveSet.has(token) || /^no-[a-z0-9_-]+(-css)?$/.test(token);
+}
+
+/**
+ * Extrae y separa la clase/valor de color y las clases responsivas.
  *
  * @param {string} colorArg Segundo parámetro (`color`).
  * @param {string|string[]} responsiveArg Tercer parámetro (`responsive`).
  * @returns {{ colorInfo: { className: string, cssColor: string }, responsiveList: string[] }}
  */
-function parseColorAndResponsive(colorArg, responsiveArg) {
+function _fsParseColorAndResponsive(colorArg, responsiveArg) {
   const tokens = [];
 
   if (typeof colorArg === "string" && colorArg.trim() !== "") {
@@ -147,18 +164,64 @@ function parseColorAndResponsive(colorArg, responsiveArg) {
   const responsiveSet = new Set();
   let chosenColorToken = "";
 
-  for (const t of tokens) {
-    if (isResponsiveOrThemeClass(t)) {
-      responsiveSet.add(t);
+  for (const tk of tokens) {
+    if (_fsIsResponsiveOrThemeClass(tk)) {
+      responsiveSet.add(tk);
     } else if (!chosenColorToken) {
-      chosenColorToken = t;
+      chosenColorToken = tk;
     }
   }
 
   return {
-    colorInfo: resolveColorToken(chosenColorToken || "color2"),
+    colorInfo: _fsResolveColorToken(chosenColorToken || "color2"),
     responsiveList: Array.from(responsiveSet)
   };
+}
+
+/**
+ * Registra una instancia en modo contenedor y comparte un único listener `scroll` en captura
+ * sobre `window` para evitar N listeners globales simultáneos.
+ *
+ * @param {FloatingScroll} instance Instancia activa en modo contenedor.
+ */
+function _fsRegisterContainerInstance(instance) {
+  _fsContainerInstances.add(instance);
+  const win = instance.win || (typeof window !== "undefined" ? window : null);
+  if (!win || _fsGlobalCaptureHandler) return;
+
+  _fsGlobalCaptureWin = win;
+  _fsGlobalCaptureHandler = (e) => {
+    const scrollTarget = e ? e.target : null;
+    for (const inst of _fsContainerInstances) {
+      if (inst.isDestroyed || !inst.container) continue;
+      if (scrollTarget === inst.container) continue;
+      if (
+        !scrollTarget ||
+        scrollTarget === inst.doc ||
+        scrollTarget === inst.doc?.documentElement ||
+        scrollTarget === inst.win ||
+        (typeof scrollTarget.contains === "function" && scrollTarget.contains(inst.container))
+      ) {
+        inst._scheduleUpdate();
+      }
+    }
+  };
+  win.addEventListener("scroll", _fsGlobalCaptureHandler, { passive: true, capture: true });
+}
+
+/**
+ * Elimina una instancia en modo contenedor del registro compartido y libera el listener
+ * global si no quedan contenedores activos.
+ *
+ * @param {FloatingScroll} instance Instancia a desregistrar.
+ */
+function _fsUnregisterContainerInstance(instance) {
+  _fsContainerInstances.delete(instance);
+  if (_fsContainerInstances.size === 0 && _fsGlobalCaptureWin && _fsGlobalCaptureHandler) {
+    _fsGlobalCaptureWin.removeEventListener("scroll", _fsGlobalCaptureHandler, { capture: true });
+    _fsGlobalCaptureWin = null;
+    _fsGlobalCaptureHandler = null;
+  }
 }
 
 /**
@@ -198,7 +261,7 @@ export class FloatingScroll {
     const parsedWidth = parseFloat(width);
     this.width = Number.isFinite(parsedWidth) && parsedWidth > 0 ? parsedWidth : (this.isContainerMode ? 6 : 8);
 
-    const { colorInfo, responsiveList } = parseColorAndResponsive(color, responsive);
+    const { colorInfo, responsiveList } = _fsParseColorAndResponsive(color, responsive);
     this.colorInfo = colorInfo;
     this.responsiveClasses = responsiveList;
 
@@ -214,7 +277,7 @@ export class FloatingScroll {
       offsetY: rawOpts.offsetY !== undefined ? Number(rawOpts.offsetY) : 4,
       opacity: rawOpts.opacity !== undefined ? Number(rawOpts.opacity) : 0.65,
       autoHide: Boolean(rawOpts.autoHide),
-      zIndex: rawOpts.zIndex !== undefined ? rawOpts.zIndex : (this.isContainerMode ? 1000600 : 2147483647)
+      zIndex: rawOpts.zIndex !== undefined ? rawOpts.zIndex : undefined
     };
 
     this.hidden = Boolean(rawOpts.hidden);
@@ -244,6 +307,10 @@ export class FloatingScroll {
     this.rafId = null;
     this.hideTimer = null;
     this.isDestroyed = false;
+    this._isUpdatingTrack = false;
+    this._managedClasses = [];
+    this._lastTrackBox = null;
+    this._hitAreaWidth = Math.max(12, this.width + this.options.hoverExpand + this.options.offsetRight * 2);
 
     this._initDOM();
     this._bindEvents();
@@ -294,77 +361,83 @@ export class FloatingScroll {
   }
 
   /**
-   * Asegura las reglas CSS base para ocultar barras nativas sin reservar espacio.
+   * Inicializa declarativamente todos los contenedores marcados con `.floating-scroll`
+   * dentro del subárbol indicado.
    *
-   * @private
+   * @param {ParentNode} [root=document] Nodo raíz de búsqueda.
+   * @returns {FloatingScroll[]} Instancias creadas.
    */
-  _ensureBaseStyles() {
-    if (!this.doc || !this.doc.documentElement) return;
-    if (this.doc.getElementById("floating-scroll-base-styles")) return;
+  static initAll(root = typeof document !== "undefined" ? document : null) {
+    if (!root || typeof root.querySelectorAll !== "function") return [];
+    const created = [];
+    const targets = [];
+    if (typeof HTMLElement !== "undefined" && root instanceof HTMLElement && root.classList.contains("floating-scroll")) {
+      targets.push(root);
+    }
+    root.querySelectorAll(".floating-scroll").forEach((el) => targets.push(el));
 
-    const style = this.doc.createElement("style");
-    style.id = "floating-scroll-base-styles";
-    style.textContent = `
-      html.has-floating-scroll,
-      html.has-floating-scroll body,
-      .has-floating-scroll-box {
-        scrollbar-width: none !important;
-        -ms-overflow-style: none !important;
-        scrollbar-gutter: auto !important;
-      }
-      html.has-floating-scroll::-webkit-scrollbar,
-      html.has-floating-scroll body::-webkit-scrollbar,
-      .has-floating-scroll-box::-webkit-scrollbar {
-        display: none !important;
-        width: 0 !important;
-        height: 0 !important;
-        background: transparent !important;
-      }
-      .floating-scroll-track {
-        position: fixed;
-        right: 0;
-        z-index: 2147483647;
-        background: transparent;
-        user-select: none;
-        -webkit-user-select: none;
-        touch-action: none;
-      }
-      .floating-scroll-track.is-container-scroll {
-        right: auto;
-        bottom: auto;
-      }
-      .floating-scroll-thumb {
-        background-color: currentColor;
-        border-radius: 999px;
-        touch-action: none;
-      }
-    `;
-    (this.doc.head || this.doc.documentElement).appendChild(style);
+    targets.forEach((el) => {
+      if (el.__floatingScrollInstance && !el.__floatingScrollInstance.isDestroyed) return;
+      const ds = el.dataset || {};
+      const opts = {};
+      if (ds.fsWidth !== undefined) opts.width = parseFloat(ds.fsWidth);
+      if (ds.fsColor !== undefined) opts.color = ds.fsColor;
+      if (ds.fsResponsive !== undefined) opts.responsive = ds.fsResponsive;
+      if (ds.fsAutohide !== undefined) opts.autoHide = ds.fsAutohide === "true" || ds.fsAutohide === "1";
+      if (ds.fsHidden !== undefined) opts.hidden = ds.fsHidden === "true" || ds.fsHidden === "1";
+      const instance = FloatingScroll.attach(el, opts);
+      if (instance) created.push(instance);
+    });
+
+    return created;
   }
 
   /**
-   * Construye la estructura DOM flotante e inyecta la clase correspondiente para ocultar
+   * Ejecuta una mutación interna del track evitando reentrancias en `_trackObserver`.
+   *
+   * @param {Function} fn Callback de actualización.
+   * @private
+   */
+  _withTrackUpdate(fn) {
+    this._isUpdatingTrack = true;
+    try {
+      fn();
+    } finally {
+      this._isUpdatingTrack = false;
+    }
+  }
+
+  /**
+   * Construye la estructura DOM flotante y aplica la clase correspondiente para ocultar
    * la barra nativa sin alterar el `width` del viewport o contenedor.
    *
    * @private
    */
   _initDOM() {
     if (!this.doc || !this.doc.documentElement) return;
-    this._ensureBaseStyles();
 
     if (this.isContainerMode) {
       this.container.classList.add("has-floating-scroll-box");
+      if (!this.container.id) {
+        _fsBoxIdCounter += 1;
+        this.container.id = `fme-fs-box-${_fsBoxIdCounter}`;
+      }
     } else {
       this.doc.documentElement.classList.add("has-floating-scroll");
     }
 
     this.track = this.doc.createElement("div");
-    if (!this.isContainerMode) {
+    if (this.isContainerMode) {
+      this.track.setAttribute("aria-controls", this.container.id);
+    } else {
       this.track.id = "floating-scroll-track";
-      this.track.setAttribute("aria-controls", "body");
+      this.track.setAttribute("aria-controls", (this.doc.body && this.doc.body.id) ? this.doc.body.id : "body");
     }
     this.track.setAttribute("role", "scrollbar");
     this.track.setAttribute("aria-orientation", "vertical");
+    this.track.setAttribute("aria-valuemin", "0");
+    this.track.setAttribute("aria-valuemax", "100");
+    this.track.setAttribute("aria-valuenow", "0");
 
     this._applyClassesAndStyles();
     this._ensureThumbElement();
@@ -384,98 +457,133 @@ export class FloatingScroll {
   _ensureThumbElement() {
     if (!this.track) return;
 
-    let thumb = this.track.querySelector(".floating-scroll-thumb");
+    let thumb = (this.thumb && this.thumb.parentNode === this.track)
+      ? this.thumb
+      : this.track.querySelector(".floating-scroll-thumb");
+
     if (!thumb) {
       thumb = this.doc.createElement("div");
       thumb.className = "floating-scroll-thumb";
-      this.track.appendChild(thumb);
+      this._withTrackUpdate(() => {
+        this.track.appendChild(thumb);
+      });
     }
 
     this.thumb = thumb;
-    this._styleThumb();
   }
 
   /**
-   * Aplica las clases de color, responsivas y dimensiones base al track.
+   * Aplica las clases de color, responsivas y variables CSS mínimas al track
+   * preservando clases personalizadas añadidas por el usuario.
    *
    * @private
    */
   _applyClassesAndStyles() {
     if (!this.track) return;
 
-    const classes = ["floating-scroll-track"];
-    if (this.isContainerMode) {
-      classes.push("is-container-scroll");
-    }
-    if (this.colorInfo.className) {
-      classes.push(this.colorInfo.className);
-    }
-    for (const rc of this.responsiveClasses) {
-      classes.push(rc);
-    }
+    this._hitAreaWidth = Math.max(12, this.width + this.options.hoverExpand + this.options.offsetRight * 2);
 
-    this.track.className = classes.join(" ");
+    this._withTrackUpdate(() => {
+      if (this._managedClasses.length > 0) {
+        this.track.classList.remove(...this._managedClasses);
+      }
 
-    const hitAreaWidth = Math.max(12, this.width + this.options.hoverExpand + this.options.offsetRight * 2);
-    const s = this.track.style;
-    s.position = "fixed";
-    s.width = `${hitAreaWidth}px`;
-    s.zIndex = String(this.options.zIndex);
-    s.pointerEvents = "auto";
-    s.userSelect = "none";
-    s.webkitUserSelect = "none";
-    s.background = "transparent";
+      const nextClasses = ["floating-scroll-track"];
+      if (this.isContainerMode) {
+        nextClasses.push("is-container-scroll");
+      }
+      if (this.colorInfo.className) {
+        nextClasses.push(this.colorInfo.className);
+      }
+      for (const rc of this.responsiveClasses) {
+        nextClasses.push(rc);
+      }
 
-    if (this.isContainerMode) {
-      s.right = "auto";
-      s.bottom = "auto";
-    } else {
-      s.top = `${this.options.offsetY}px`;
-      s.right = "0px";
-      s.bottom = `${this.options.offsetY}px`;
-      s.left = "auto";
-      s.height = "auto";
-    }
+      this.track.classList.add(...nextClasses);
+      this._managedClasses = nextClasses;
 
-    if (this.hidden) {
-      s.display = "none";
-    } else {
-      s.removeProperty("display");
-    }
+      const s = this.track.style;
+      s.setProperty("--fs-width", `${this.width}px`);
+      s.setProperty("--fs-hover-expand", `${this.options.hoverExpand}px`);
+      s.setProperty("--fs-offset-right", `${this.options.offsetRight}px`);
+      s.setProperty("--fs-opacity", String(this.options.opacity));
 
-    if (this.colorInfo.cssColor && this.colorInfo.cssColor !== "currentColor") {
-      s.color = this.colorInfo.cssColor;
-    } else {
-      s.removeProperty("color");
-    }
+      if (this.options.zIndex !== undefined) {
+        s.zIndex = String(this.options.zIndex);
+      } else {
+        s.removeProperty("z-index");
+      }
+
+      if (!this.isContainerMode) {
+        s.top = `${this.options.offsetY}px`;
+        s.bottom = `${this.options.offsetY}px`;
+        s.left = "auto";
+        s.height = "auto";
+      }
+
+      this.track.hidden = this.hidden;
+
+      if (this.colorInfo.cssColor) {
+        s.color = this.colorInfo.cssColor;
+      } else {
+        s.removeProperty("color");
+      }
+
+      this._lastTrackBox = null;
+    });
   }
 
   /**
-   * Aplica los estilos visuales del thumb flotante.
+   * Actualiza las clases de estado visual del track (`is-hovered`, `is-dragging`).
    *
    * @private
    */
-  _styleThumb() {
-    if (!this.thumb) return;
-    const activeWidth = (this.isHovered || this.isDragging)
-      ? this.width + this.options.hoverExpand
-      : this.width;
+  _syncTrackStateClasses() {
+    if (!this.track) return;
+    this._withTrackUpdate(() => {
+      this.track.classList.toggle("is-hovered", this.isHovered);
+      this.track.classList.toggle("is-dragging", this.isDragging);
+      if (this.isHovered || this.isDragging) {
+        this.track.classList.remove("is-idle-hidden");
+      }
+    });
+  }
 
-    const ts = this.thumb.style;
-    ts.position = "absolute";
-    ts.top = "0px";
-    ts.right = `${this.options.offsetRight}px`;
-    ts.width = `${activeWidth}px`;
-    ts.height = `${Math.max(this.options.minThumbHeight, this.thumbHeight)}px`;
-    ts.borderRadius = "999px";
-    ts.backgroundColor = "currentColor";
-    ts.opacity = (this.isHovered || this.isDragging) ? "1" : String(this.options.opacity);
-    ts.transform = `translate3d(0, ${this.thumbTop}px, 0)`;
-    ts.transition = this.isDragging
-      ? "width 0.15s ease, opacity 0.15s ease"
-      : "width 0.15s ease, opacity 0.2s ease";
-    ts.cursor = this.isDragging ? "grabbing" : "grab";
-    ts.willChange = "transform, width, opacity";
+  /**
+   * Restaura propiedades modificadas al iniciar el arrastre del thumb.
+   *
+   * @param {PointerEvent} [e] Evento opcional de cierre.
+   * @private
+   */
+  _endDrag(e) {
+    if (!this.isDragging) return;
+    this.isDragging = false;
+
+    if (this.isContainerMode && this.container) {
+      this.container.style.scrollBehavior = this._prevContainerScrollBehavior || "";
+    } else if (this.doc) {
+      if (this.doc.documentElement) {
+        this.doc.documentElement.style.scrollBehavior = this._prevHtmlScrollBehavior || "";
+      }
+      if (this.doc.body) {
+        this.doc.body.style.scrollBehavior = this._prevBodyScrollBehavior || "";
+        this.doc.body.classList.remove("floating-scroll-dragging");
+      }
+    }
+
+    if (this.track && this.track.releasePointerCapture && e && e.pointerId !== undefined) {
+      try {
+        this.track.releasePointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+
+    if (typeof window !== "undefined" && window !== this.win) {
+      window.removeEventListener("pointermove", this._onPointerMove);
+      window.removeEventListener("pointerup", this._onPointerUp);
+      window.removeEventListener("pointercancel", this._onPointerUp);
+    }
+
+    this._syncTrackStateClasses();
   }
 
   /**
@@ -488,12 +596,12 @@ export class FloatingScroll {
 
     this._onScroll = () => {
       if (this.isDestroyed) return;
-      if (this.options.autoHide && this.thumb && !this.isDragging && !this.isHovered) {
-        this.thumb.style.opacity = String(this.options.opacity);
+      if (this.options.autoHide && this.track && !this.isDragging && !this.isHovered) {
+        this._withTrackUpdate(() => this.track.classList.remove("is-idle-hidden"));
         clearTimeout(this.hideTimer);
         this.hideTimer = setTimeout(() => {
-          if (!this.isDragging && !this.isHovered && this.thumb) {
-            this.thumb.style.opacity = "0";
+          if (!this.isDestroyed && !this.isDragging && !this.isHovered && this.track) {
+            this._withTrackUpdate(() => this.track.classList.add("is-idle-hidden"));
           }
         }, 1200);
       }
@@ -511,10 +619,7 @@ export class FloatingScroll {
         this._onTextareaInput = () => this._scheduleUpdate();
         this.container.addEventListener("input", this._onTextareaInput, { passive: true });
       }
-      this._onParentScroll = () => {
-        if (!this.isDestroyed) this._scheduleUpdate();
-      };
-      this.win.addEventListener("scroll", this._onParentScroll, { passive: true, capture: true });
+      _fsRegisterContainerInstance(this);
     } else {
       this.win.addEventListener("scroll", this._onScroll, { passive: true });
     }
@@ -554,24 +659,29 @@ export class FloatingScroll {
       });
     }
 
-    this.track.addEventListener("mouseenter", () => {
+    this._onMouseEnter = () => {
       this.isHovered = true;
       clearTimeout(this.hideTimer);
-      this._styleThumb();
-    });
+      this._syncTrackStateClasses();
+    };
 
-    this.track.addEventListener("mouseleave", () => {
+    this._onMouseLeave = () => {
       this.isHovered = false;
       if (!this.isDragging) {
-        this._styleThumb();
+        this._syncTrackStateClasses();
       }
-    });
+    };
+
+    this.track.addEventListener("mouseenter", this._onMouseEnter);
+    this.track.addEventListener("mouseleave", this._onMouseLeave);
 
     this._onPointerDown = (e) => {
       if (e.button !== undefined && e.button !== 0) return;
       this._ensureThumbElement();
 
-      const clickedThumb = e.target.closest(".floating-scroll-thumb");
+      const clickedThumb = e.target && typeof e.target.closest === "function"
+        ? e.target.closest(".floating-scroll-thumb")
+        : null;
 
       if (!clickedThumb) {
         const trackRect = this.track.getBoundingClientRect();
@@ -627,7 +737,7 @@ export class FloatingScroll {
         window.addEventListener("pointercancel", this._onPointerUp);
       }
 
-      this._styleThumb();
+      this._syncTrackStateClasses();
     };
 
     this._onPointerMove = (e) => {
@@ -646,36 +756,19 @@ export class FloatingScroll {
       } else {
         this.win.scrollTo(0, nextScrollTop);
       }
-      this._updateMetricsAndPosition();
+
+      if (this.thumb) {
+        const progress = this.maxScrollTop > 0 ? nextScrollTop / this.maxScrollTop : 0;
+        this.thumbTop = Math.round(progress * this.maxThumbTop);
+        this.thumb.style.transform = `translate3d(0, ${this.thumbTop}px, 0)`;
+        this._withTrackUpdate(() => {
+          this.track.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+        });
+      }
     };
 
     this._onPointerUp = (e) => {
-      if (!this.isDragging) return;
-      this.isDragging = false;
-
-      if (this.isContainerMode) {
-        this.container.style.scrollBehavior = this._prevContainerScrollBehavior || "";
-      } else {
-        this.doc.documentElement.style.scrollBehavior = this._prevHtmlScrollBehavior || "";
-        if (this.doc.body) {
-          this.doc.body.style.scrollBehavior = this._prevBodyScrollBehavior || "";
-          this.doc.body.classList.remove("floating-scroll-dragging");
-        }
-      }
-
-      if (this.track && this.track.releasePointerCapture && e && e.pointerId !== undefined) {
-        try {
-          this.track.releasePointerCapture(e.pointerId);
-        } catch (_) {}
-      }
-
-      if (typeof window !== "undefined" && window !== this.win) {
-        window.removeEventListener("pointermove", this._onPointerMove);
-        window.removeEventListener("pointerup", this._onPointerUp);
-        window.removeEventListener("pointercancel", this._onPointerUp);
-      }
-
-      this._styleThumb();
+      this._endDrag(e);
     };
 
     this.track.addEventListener("pointerdown", this._onPointerDown);
@@ -685,21 +778,23 @@ export class FloatingScroll {
 
     if (typeof MutationObserver !== "undefined") {
       this._trackObserver = new MutationObserver(() => {
-        if (this.isDestroyed) return;
+        if (this.isDestroyed || this._isUpdatingTrack) return;
         const isHiddenByResponsive =
           this.hidden ||
+          this.track.hidden ||
           this.track.style.display === "none" ||
           this.track.getAttribute("aria-hidden") === "true";
 
-        if (!isHiddenByResponsive && !this.track.querySelector(".floating-scroll-thumb")) {
+        if (!isHiddenByResponsive) {
           this._ensureThumbElement();
-          this._updateMetricsAndPosition();
-        } else if (!isHiddenByResponsive) {
-          this.thumb = this.track.querySelector(".floating-scroll-thumb");
-          this._updateMetricsAndPosition();
+          this._scheduleUpdate();
         }
       });
-      this._trackObserver.observe(this.track, { childList: true, attributes: true, attributeFilter: ["style", "aria-hidden"] });
+      this._trackObserver.observe(this.track, {
+        childList: true,
+        attributes: true,
+        attributeFilter: ["style", "aria-hidden", "hidden"]
+      });
     }
   }
 
@@ -718,7 +813,8 @@ export class FloatingScroll {
   }
 
   /**
-   * Calcula las dimensiones proporcionales y posiciona el track/thumb con aceleración GPU.
+   * Calcula dimensiones proporcionales leyendo todo el layout primero y escribiendo
+   * cambios de estilo agrupados para evitar reflujos múltiples.
    *
    * @private
    */
@@ -730,69 +826,51 @@ export class FloatingScroll {
       return;
     }
 
-    if (
-      this.hidden ||
+    const trackHiddenByAttr = this.hidden ||
+      this.track.hidden ||
       this.track.style.display === "none" ||
-      this.track.getAttribute("aria-hidden") === "true" ||
-      (this.win.getComputedStyle && this.win.getComputedStyle(this.track).display === "none")
-    ) {
-      return;
-    }
+      this.track.getAttribute("aria-hidden") === "true";
 
-    this._ensureThumbElement();
+    if (trackHiddenByAttr) return;
+
+    const getCS = this.win.getComputedStyle;
+    const trackCS = getCS ? getCS(this.track) : null;
+    if (trackCS && trackCS.display === "none") return;
+
+    if (!this.thumb || this.thumb.parentNode !== this.track) {
+      this._ensureThumbElement();
+    }
     if (!this.thumb) return;
 
+    // 1) FASE DE LECTURA DE LAYOUT
     let viewportHeight = 0;
     let scrollHeight = 0;
     let currentScrollTop = 0;
+    let nextTrackBox = null;
+    let trackHeight = 0;
+    let shouldHide = false;
 
     if (this.isContainerMode) {
       const rect = this.container.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) {
-        this.track.style.visibility = "hidden";
-        this.track.style.pointerEvents = "none";
-        return;
+      const cs = getCS ? getCS(this.container) : null;
+      if (rect.width <= 0 || rect.height <= 0 || (cs && (cs.display === "none" || cs.visibility === "hidden"))) {
+        shouldHide = true;
+      } else {
+        viewportHeight = this.container.clientHeight || rect.height;
+        scrollHeight = this.container.scrollHeight;
+        currentScrollTop = this.container.scrollTop || 0;
+
+        const safeOffsetY = Math.min(this.options.offsetY, Math.floor(rect.height / 6));
+        trackHeight = Math.max(1, Math.round(rect.height - safeOffsetY * 2));
+        nextTrackBox = {
+          top: Math.round(rect.top + safeOffsetY),
+          left: Math.round(rect.right - this._hitAreaWidth),
+          height: trackHeight
+        };
       }
-
-      const cs = this.win.getComputedStyle ? this.win.getComputedStyle(this.container) : null;
-      if (cs && (cs.display === "none" || cs.visibility === "hidden")) {
-        this.track.style.visibility = "hidden";
-        this.track.style.pointerEvents = "none";
-        return;
-      }
-
-      const hitAreaWidth = Math.max(12, this.width + this.options.hoverExpand + this.options.offsetRight * 2);
-      const safeOffsetY = Math.min(this.options.offsetY, Math.floor(rect.height / 6));
-      const trackBoxHeight = Math.max(1, Math.round(rect.height - safeOffsetY * 2));
-
-      this.track.style.top = `${Math.round(rect.top + safeOffsetY)}px`;
-      this.track.style.left = `${Math.round(rect.right - hitAreaWidth)}px`;
-      this.track.style.height = `${trackBoxHeight}px`;
-
-      viewportHeight = this.container.clientHeight || rect.height;
-      scrollHeight = this.container.scrollHeight;
-      this.maxScrollTop = Math.max(0, scrollHeight - viewportHeight);
-
-      if (this.maxScrollTop <= 1) {
-        this.track.style.visibility = "hidden";
-        this.track.style.pointerEvents = "none";
-        return;
-      }
-
-      this.track.style.visibility = "visible";
-      this.track.style.pointerEvents = "auto";
-
-      const proportionalHeight = (viewportHeight / Math.max(1, scrollHeight)) * trackBoxHeight;
-      this.thumbHeight = Math.max(
-        Math.min(this.options.minThumbHeight, trackBoxHeight),
-        Math.min(trackBoxHeight, Math.round(proportionalHeight))
-      );
-      this.maxThumbTop = Math.max(0, trackBoxHeight - this.thumbHeight);
-      currentScrollTop = Math.max(0, Math.min(this.maxScrollTop, this.container.scrollTop || 0));
     } else {
       const docEl = this.doc.documentElement;
       const body = this.doc.body;
-
       viewportHeight = this.win.innerHeight || docEl.clientHeight;
       scrollHeight = Math.max(
         docEl.scrollHeight,
@@ -800,36 +878,57 @@ export class FloatingScroll {
         docEl.offsetHeight,
         body ? body.offsetHeight : 0
       );
+      currentScrollTop = this.win.scrollY || docEl.scrollTop || 0;
+      trackHeight = Math.max(1, viewportHeight - this.options.offsetY * 2);
+    }
 
-      this.maxScrollTop = Math.max(0, scrollHeight - viewportHeight);
-
-      if (this.maxScrollTop <= 1) {
+    // 2) FASE DE CÁLCULO
+    if (shouldHide) {
+      this._withTrackUpdate(() => {
         this.track.style.visibility = "hidden";
         this.track.style.pointerEvents = "none";
-        return;
+      });
+      return;
+    }
+
+    this.maxScrollTop = Math.max(0, scrollHeight - viewportHeight);
+    if (this.maxScrollTop <= 1) {
+      this._withTrackUpdate(() => {
+        this.track.style.visibility = "hidden";
+        this.track.style.pointerEvents = "none";
+      });
+      return;
+    }
+
+    const proportionalHeight = (viewportHeight / Math.max(1, scrollHeight)) * trackHeight;
+    const clampedMinThumb = Math.min(this.options.minThumbHeight, trackHeight);
+    this.thumbHeight = Math.max(clampedMinThumb, Math.min(trackHeight, Math.round(proportionalHeight)));
+    this.maxThumbTop = Math.max(0, trackHeight - this.thumbHeight);
+
+    const clampedScroll = Math.max(0, Math.min(this.maxScrollTop, currentScrollTop));
+    const scrollProgress = this.maxScrollTop > 0 ? clampedScroll / this.maxScrollTop : 0;
+    this.thumbTop = Math.round(scrollProgress * this.maxThumbTop);
+    const progressPct = String(Math.round(scrollProgress * 100));
+
+    // 3) FASE DE ESCRITURA AGRUPADA
+    this._withTrackUpdate(() => {
+      if (this.isContainerMode && nextTrackBox) {
+        const prev = this._lastTrackBox;
+        if (!prev || prev.top !== nextTrackBox.top || prev.left !== nextTrackBox.left || prev.height !== nextTrackBox.height) {
+          this.track.style.top = `${nextTrackBox.top}px`;
+          this.track.style.left = `${nextTrackBox.left}px`;
+          this.track.style.height = `${nextTrackBox.height}px`;
+          this._lastTrackBox = nextTrackBox;
+        }
       }
 
       this.track.style.visibility = "visible";
       this.track.style.pointerEvents = "auto";
-
-      const trackHeight = Math.max(1, viewportHeight - this.options.offsetY * 2);
-      const proportionalHeight = (viewportHeight / scrollHeight) * trackHeight;
-      this.thumbHeight = Math.max(
-        this.options.minThumbHeight,
-        Math.min(trackHeight, Math.round(proportionalHeight))
-      );
-      this.maxThumbTop = Math.max(0, trackHeight - this.thumbHeight);
-      currentScrollTop = Math.max(0, Math.min(this.maxScrollTop, this.win.scrollY || docEl.scrollTop || 0));
-    }
-
-    const scrollProgress = this.maxScrollTop > 0 ? currentScrollTop / this.maxScrollTop : 0;
-    this.thumbTop = Math.round(scrollProgress * this.maxThumbTop);
+      this.track.setAttribute("aria-valuenow", progressPct);
+    });
 
     this.thumb.style.height = `${this.thumbHeight}px`;
     this.thumb.style.transform = `translate3d(0, ${this.thumbTop}px, 0)`;
-
-    const progressPct = Math.round(scrollProgress * 100);
-    this.track.setAttribute("aria-valuenow", String(progressPct));
   }
 
   /**
@@ -841,11 +940,9 @@ export class FloatingScroll {
   setHidden(hidden) {
     this.hidden = Boolean(hidden);
     if (this.track) {
-      if (this.hidden) {
-        this.track.style.display = "none";
-      } else {
-        this.track.style.removeProperty("display");
-      }
+      this._withTrackUpdate(() => {
+        this.track.hidden = this.hidden;
+      });
     }
     if (!this.hidden) {
       this.refresh();
@@ -864,7 +961,7 @@ export class FloatingScroll {
     if (Number.isFinite(parsed) && parsed > 0) {
       this.width = parsed;
       this._applyClassesAndStyles();
-      this._styleThumb();
+      this.refresh();
     }
     return this;
   }
@@ -876,9 +973,8 @@ export class FloatingScroll {
    * @returns {this}
    */
   setColor(color) {
-    this.colorInfo = resolveColorToken(color);
+    this.colorInfo = _fsResolveColorToken(color);
     this._applyClassesAndStyles();
-    this._styleThumb();
     return this;
   }
 
@@ -889,7 +985,7 @@ export class FloatingScroll {
    * @returns {this}
    */
   setResponsive(responsive) {
-    const { responsiveList } = parseColorAndResponsive("", responsive);
+    const { responsiveList } = _fsParseColorAndResponsive("", responsive);
     this.responsiveClasses = responsiveList;
     this._applyClassesAndStyles();
     this.refresh();
@@ -911,6 +1007,9 @@ export class FloatingScroll {
    */
   destroy() {
     if (this.isDestroyed) return;
+    if (this.isDragging) {
+      this._endDrag();
+    }
     this.isDestroyed = true;
     clearTimeout(this.hideTimer);
 
@@ -929,12 +1028,17 @@ export class FloatingScroll {
       if (this.container.__floatingScrollInstance === this) {
         delete this.container.__floatingScrollInstance;
       }
+      _fsUnregisterContainerInstance(this);
+    }
+
+    if (this.track) {
+      this.track.removeEventListener("mouseenter", this._onMouseEnter);
+      this.track.removeEventListener("mouseleave", this._onMouseLeave);
+      this.track.removeEventListener("pointerdown", this._onPointerDown);
     }
 
     if (this.win) {
-      if (this.isContainerMode && this._onParentScroll) {
-        this.win.removeEventListener("scroll", this._onParentScroll, { capture: true });
-      } else {
+      if (!this.isContainerMode) {
         this.win.removeEventListener("scroll", this._onScroll);
       }
       this.win.removeEventListener("resize", this._onResize);
@@ -992,10 +1096,38 @@ export class FloatingScroll {
  * @returns {FloatingScroll}
  */
 export function floatingScroll(width = 8, color = "color2", responsive = "", options = {}) {
+  if (typeof window !== "undefined" && !window.__fmeFloatingScrollBound) {
+    window.__fmeFloatingScrollBound = true;
+    const uiUtils = window.FmeUi;
+    if (uiUtils && typeof uiUtils.observeDynamic === "function") {
+      uiUtils.observeDynamic((root) => FloatingScroll.initAll(root));
+    } else if (typeof document !== "undefined") {
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => FloatingScroll.initAll(document), { once: true });
+      } else {
+        FloatingScroll.initAll(document);
+      }
+    }
+  }
   return new FloatingScroll(width, color, responsive, options);
 }
 
 if (typeof window !== "undefined") {
   window.FloatingScroll = FloatingScroll;
   window.floatingScroll = floatingScroll;
+  if (!window.__fmeFloatingScrollBound) {
+    window.__fmeFloatingScrollBound = true;
+    const _fsAutoBoot = () => {
+      if (window.FmeUi && typeof window.FmeUi.observeDynamic === "function") {
+        window.FmeUi.observeDynamic((root) => FloatingScroll.initAll(root));
+      } else if (typeof document !== "undefined") {
+        FloatingScroll.initAll(document);
+      }
+    };
+    if (typeof document !== "undefined" && document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", _fsAutoBoot, { once: true });
+    } else if (typeof document !== "undefined") {
+      _fsAutoBoot();
+    }
+  }
 }

@@ -1,7 +1,8 @@
 /**
  * Input de Calificación Interactiva con Estrellas / Corazones (.rating-input).
  * Soporta calificaciones enteras o medias (data-half="true"), arrastre táctil fluido
- * con Pointer Events, tokens CSS (--ui-accent, --ui-track-bg) y navegación por teclado.
+ * con Pointer Events sin *layout thrashing*, limpieza dinámica de `ui-accent`,
+ * reenvío de clases y estilos base en `:where(...)` `(0,0,0)`.
  *
  * @function ratingInput
  * @description Transforma un input `.rating-input` en un selector visual de puntuación.
@@ -9,29 +10,44 @@
  * @example
  * <input type="hidden" name="rating" class="rating-input" value="4" data-max="5" data-half="true" data-icon="star">
  *
- * @css .ui-rating, .ui-rating-item, .is-filled
+ * @css .ui-rating, .ui-rating-item, .is-filled, .is-half
  * @requires window.FmeUi (opcional, con respaldo integrado)
- * @returns {void}
+ * @returns {{ refresh: Function, destroy: Function }} Controlador del selector de calificación
  */
+
+const _rtFallbackIcons = {
+  star: '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 2.5l2.93 5.94 6.56.95-4.74 4.62 1.12 6.53L12 17.46l-5.87 3.08 1.12-6.53L2.51 9.39l6.56-.95L12 2.5z"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>'
+};
+
 export function ratingInput() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { refresh: () => {}, destroy: () => {} };
+  }
+
+  if (window.__fmeRatingBound && window.__fmeRatingController) {
+    window.__fmeRatingController.refresh();
+    return window.__fmeRatingController;
+  }
+
   const ui = window.FmeUi || null;
-  const fallbackIcons = {
-    star: '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 2.5l2.93 5.94 6.56.95-4.74 4.62 1.12 6.53L12 17.46l-5.87 3.08 1.12-6.53L2.51 9.39l6.56-.95L12 2.5z"/></svg>',
-    heart: '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>'
-  };
 
   function initRatings() {
     document.querySelectorAll('.rating-input:not([data-rating-initialized])').forEach((input) => {
+      if (!input.parentNode) return;
       input.dataset.ratingInitialized = 'true';
 
-      const max = Math.max(3, Math.min(10, parseInt(input.getAttribute('data-max') || '5', 10) || 5));
+      const max = Math.max(3, Math.min(10, Number.parseInt(input.getAttribute('data-max') || '5', 10) || 5));
       const allowHalf = input.getAttribute('data-half') === 'true';
       const clearable = input.getAttribute('data-clearable') === 'true';
       const iconType = (input.getAttribute('data-icon') || 'star').toLowerCase() === 'heart' ? 'heart' : 'star';
       const showValue = input.getAttribute('data-show-value') === 'true';
       const isReadonly = input.disabled || input.readOnly || input.getAttribute('data-readonly') === 'true';
-      const svgMarkup = (ui && ui.ICONS && ui.ICONS[iconType]) ? ui.ICONS[iconType] : fallbackIcons[iconType];
-      const uiAccent = input.getAttribute('ui-accent') || '';
+      const svgMarkup = (ui && ui.ICONS && ui.ICONS[iconType]) ? ui.ICONS[iconType] : _rtFallbackIcons[iconType];
+      const uiAccentRaw = input.getAttribute('ui-accent') || '';
+      const uiAccentClasses = ui && typeof ui.sanitizeClassList === 'function'
+        ? ui.sanitizeClassList(uiAccentRaw)
+        : uiAccentRaw.split(/\s+/).filter(Boolean);
       const uiTrack = input.getAttribute('ui-track') || '';
 
       input.type = 'hidden';
@@ -43,6 +59,12 @@ export function ratingInput() {
       container.setAttribute('aria-valuemax', String(max));
       container.setAttribute('tabindex', isReadonly ? '-1' : '0');
       if (isReadonly) container.setAttribute('aria-readonly', 'true');
+      if (input.getAttribute('aria-label')) container.setAttribute('aria-label', input.getAttribute('aria-label'));
+      if (input.getAttribute('aria-labelledby')) container.setAttribute('aria-labelledby', input.getAttribute('aria-labelledby'));
+
+      if (ui && typeof ui.forwardInputClasses === 'function') {
+        ui.forwardInputClasses(input, container);
+      }
       if (ui) ui.copyUiVars(input, container);
 
       const items = [];
@@ -57,30 +79,17 @@ export function ratingInput() {
 
         const wrapper = document.createElement('span');
         wrapper.className = 'ui-rating-icon-box';
-        wrapper.style.position = 'relative';
-        wrapper.style.display = 'inline-flex';
-        wrapper.style.width = 'var(--ui-star-size, 24px)';
-        wrapper.style.height = 'var(--ui-star-size, 24px)';
-        wrapper.style.pointerEvents = 'none';
 
         const baseIcon = document.createElement('span');
+        baseIcon.className = 'ui-rating-icon-base';
         baseIcon.innerHTML = svgMarkup;
-        baseIcon.style.display = 'inline-flex';
-        baseIcon.style.width = '100%';
-        baseIcon.style.height = '100%';
 
         const halfOverlay = document.createElement('span');
         halfOverlay.className = 'ui-rating-half';
         halfOverlay.innerHTML = svgMarkup;
-        halfOverlay.style.position = 'absolute';
-        halfOverlay.style.left = '0';
-        halfOverlay.style.top = '0';
-        halfOverlay.style.width = '50%';
-        halfOverlay.style.height = '100%';
-        halfOverlay.style.overflow = 'hidden';
-        halfOverlay.style.display = 'none';
-        halfOverlay.style.color = 'var(--ui-accent, #f59e0b)';
-        if (uiAccent && ui) ui.applyClasses(halfOverlay, uiAccent);
+        if (uiAccentClasses.length) {
+          halfOverlay.classList.add(...uiAccentClasses);
+        }
 
         wrapper.appendChild(baseIcon);
         wrapper.appendChild(halfOverlay);
@@ -98,19 +107,23 @@ export function ratingInput() {
 
       input.insertAdjacentElement('afterend', container);
 
-      let currentValue = Math.max(0, Math.min(max, parseFloat(input.value || '0') || 0));
+      let currentValue = Math.max(0, Math.min(max, Number.parseFloat(input.value || '0') || 0));
       let hoverValue = null;
 
       const applyVisual = (displayVal) => {
-        items.forEach(({ btn, halfOverlay, index }) => {
+        items.forEach(({ btn, index }) => {
           btn.classList.remove('is-filled', 'is-half');
-          halfOverlay.style.display = 'none';
+          if (uiAccentClasses.length) {
+            btn.classList.remove(...uiAccentClasses);
+          }
+
           if (displayVal >= index) {
             btn.classList.add('is-filled');
-            if (uiAccent && ui) ui.applyClasses(btn, uiAccent);
+            if (uiAccentClasses.length) {
+              btn.classList.add(...uiAccentClasses);
+            }
           } else if (allowHalf && displayVal >= index - 0.5) {
             btn.classList.add('is-half');
-            halfOverlay.style.display = 'inline-flex';
           }
         });
         if (valBadge) {
@@ -131,17 +144,27 @@ export function ratingInput() {
         }
       };
 
+      let cachedBounds = null;
+      const snapshotBounds = () => {
+        cachedBounds = items.map(({ btn, index }) => ({
+          index,
+          rect: btn.getBoundingClientRect()
+        }));
+        return cachedBounds;
+      };
+
       const computeValueFromX = (clientX) => {
-        for (let i = 0; i < items.length; i++) {
-          const rect = items[i].btn.getBoundingClientRect();
-          if (clientX <= rect.right || i === items.length - 1) {
-            if (allowHalf && clientX < rect.left + rect.width / 2 && clientX >= rect.left - 8) {
-              return Math.max(0.5, items[i].index - 0.5);
+        const bounds = cachedBounds || snapshotBounds();
+        if (!bounds.length) return currentValue;
+        if (clientX < bounds[0].rect.left) return 0;
+
+        for (let i = 0; i < bounds.length; i++) {
+          const { index, rect } = bounds[i];
+          if (clientX <= rect.right || i === bounds.length - 1) {
+            if (allowHalf && clientX < rect.left + rect.width / 2) {
+              return Math.max(0.5, index - 0.5);
             }
-            if (clientX < items[0].btn.getBoundingClientRect().left) {
-              return 0;
-            }
-            return items[i].index;
+            return index;
           }
         }
         return currentValue;
@@ -153,24 +176,31 @@ export function ratingInput() {
         let isDragging = false;
         let pointerStartVal = currentValue;
 
+        container.addEventListener('pointerenter', () => {
+          snapshotBounds();
+        });
+
         container.addEventListener('pointerdown', (e) => {
           if (e.pointerType === 'mouse' && e.button !== 0) return;
           isDragging = true;
           pointerStartVal = currentValue;
-          if (container.setPointerCapture) {
-            try { container.setPointerCapture(e.pointerId); } catch (_) {}
+          snapshotBounds();
+          if (container.setPointerCapture && e.pointerId !== undefined) {
+            try {
+              container.setPointerCapture(e.pointerId);
+            } catch {}
           }
           const nextVal = computeValueFromX(e.clientX);
-          hoverValue = nextVal;
-          applyVisual(nextVal);
+          if (nextVal !== hoverValue) {
+            hoverValue = nextVal;
+            applyVisual(nextVal);
+          }
         });
 
         container.addEventListener('pointermove', (e) => {
+          if (!isDragging && e.pointerType !== 'mouse') return;
           const nextVal = computeValueFromX(e.clientX);
-          if (isDragging) {
-            hoverValue = nextVal;
-            applyVisual(nextVal);
-          } else if (e.pointerType === 'mouse') {
+          if (nextVal !== hoverValue) {
             hoverValue = nextVal;
             applyVisual(nextVal);
           }
@@ -179,10 +209,13 @@ export function ratingInput() {
         const endPointer = (e) => {
           if (!isDragging) return;
           isDragging = false;
-          if (container.hasPointerCapture && container.hasPointerCapture(e.pointerId)) {
-            try { container.releasePointerCapture(e.pointerId); } catch (_) {}
+          if (container.hasPointerCapture && e.pointerId !== undefined && container.hasPointerCapture(e.pointerId)) {
+            try {
+              container.releasePointerCapture(e.pointerId);
+            } catch {}
           }
           let finalVal = hoverValue !== null ? hoverValue : computeValueFromX(e.clientX);
+          cachedBounds = null;
           if (clearable && finalVal === pointerStartVal) {
             finalVal = 0;
           }
@@ -193,12 +226,14 @@ export function ratingInput() {
         container.addEventListener('pointerup', endPointer);
         container.addEventListener('pointercancel', () => {
           isDragging = false;
+          cachedBounds = null;
           hoverValue = null;
           applyVisual(currentValue);
         });
 
         container.addEventListener('pointerleave', () => {
           if (!isDragging) {
+            cachedBounds = null;
             hoverValue = null;
             applyVisual(currentValue);
           }
@@ -224,16 +259,23 @@ export function ratingInput() {
     });
   }
 
-  if (window.__fmeRatingBound) {
-    initRatings();
-    return;
-  }
-  window.__fmeRatingBound = true;
-
   if (ui && typeof ui.observeDynamic === 'function') {
     ui.observeDynamic(initRatings);
   } else {
     initRatings();
     document.addEventListener('previewUpdated', initRatings);
   }
+
+  const controller = {
+    refresh: initRatings,
+    destroy: () => {
+      window.__fmeRatingBound = false;
+      delete window.__fmeRatingController;
+    }
+  };
+
+  window.__fmeRatingBound = true;
+  window.__fmeRatingController = controller;
+
+  return controller;
 }

@@ -1,6 +1,7 @@
 /**
  * Selector de Fechas Interactivo (fecha única, rango de fechas, hora opcional y presets rápidos).
- * Soporta swipe táctil entre meses, Bottom-Sheet en móvil, tokens CSS (`--ui-*`) y modo oscuro.
+ * Soporta swipe táctil entre meses, Bottom-Sheet en móvil, delegación de eventos,
+ * validación de `min`/`max`, `disabled`/`readOnly`, exclusividad entre pickers y tokens CSS `:where(...)`.
  *
  * @function datePicker
  * @description Transforma inputs `.date-picker` en selectores interactivos de fecha única o rango con soporte táctil y presets.
@@ -28,58 +29,77 @@
  * @css .date-picker - Clase requerida en el `<input>` para activar el selector de fechas
  * @attribute data-mode - Modo de selección: `'single'` (defecto) o `'range'` (opcional)
  * @attribute data-format - Formato visual: `'YYYY-MM-DD'`, `'DD/MM/YYYY'` o `'MM-DD'` (opcional)
- * @attribute data-time - Muestra selector de hora cuando vale `'true'` (opcional)
+ * @attribute data-time - Muestra selector de hora cuando vale `'true'` en modo único (opcional)
  * @attribute data-presets - Muestra botones rápidos (Hoy, Ayer, Últimos 7 días) si vale `'true'` (opcional)
  *
- * @returns {void}
+ * @returns {{ close: Function, refresh: Function, destroy: Function }} Controlador del selector de fechas
  */
+
+function _dpTr(key, params = {}, fallback = '') {
+  const ui = typeof window !== 'undefined' ? window.FmeUi : null;
+  if (ui && typeof ui.t === 'function') return ui.t(key, params, fallback);
+  if (typeof window !== 'undefined' && typeof window.t === 'function') return window.t(key, params, fallback);
+  return fallback;
+}
+
+function _dpIcon(name, fb) {
+  const ui = typeof window !== 'undefined' ? window.FmeUi : null;
+  return ui && ui.ICONS && ui.ICONS[name] ? ui.ICONS[name] : fb;
+}
+
+function _dpPad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function _dpToIsoDate(d) {
+  return `${d.getFullYear()}-${_dpPad2(d.getMonth() + 1)}-${_dpPad2(d.getDate())}`;
+}
+
+function _dpParseIsoDate(str) {
+  const m = String(str || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  return new Date(Number.parseInt(m[1], 10), Number.parseInt(m[2], 10) - 1, Number.parseInt(m[3], 10));
+}
+
+function _dpFormatDisplay(isoStr, format, timeStr = '') {
+  if (!isoStr) return '';
+  const d = _dpParseIsoDate(isoStr);
+  if (!d) return isoStr;
+  const yyyy = d.getFullYear();
+  const mm = _dpPad2(d.getMonth() + 1);
+  const dd = _dpPad2(d.getDate());
+  let base = `${yyyy}-${mm}-${dd}`;
+  if (format === 'DD/MM/YYYY') base = `${dd}/${mm}/${yyyy}`;
+  else if (format === 'MM-DD') base = `${mm}-${dd}`;
+  return timeStr ? `${base} ${timeStr}` : base;
+}
+
+function _dpIsInBounds(iso, minStr, maxStr) {
+  if (!iso) return false;
+  if (minStr && iso < minStr) return false;
+  if (maxStr && iso > maxStr) return false;
+  return true;
+}
+
 export function datePicker() {
-  if (window.__fmeDatePickerBound) return;
-  window.__fmeDatePickerBound = true;
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { close: () => {}, refresh: () => {}, destroy: () => {} };
+  }
+
+  if (window.__fmeDatePickerBound && window.__fmeDatePickerController) {
+    window.__fmeDatePickerController.refresh();
+    return window.__fmeDatePickerController;
+  }
 
   const ui = window.FmeUi || null;
-  const tr = (k, p, f) => (ui ? ui.t(k, p, f) : (typeof window.t === 'function' ? window.t(k, p, f) : f));
-  const icon = (name, fb) => (ui && ui.ICONS && ui.ICONS[name]) ? ui.ICONS[name] : fb;
-
-  const monthsList = () => tr(
-    'months',
-    {},
-    'Enero,Febrero,Marzo,Abril,Mayo,Junio,Julio,Agosto,Septiembre,Octubre,Noviembre,Diciembre'
-  ).split(',');
-  const weekdaysList = () => tr('weekdays_short', {}, 'Lu,Ma,Mi,Ju,Vi,Sá,Do').split(',');
-
-  function pad2(n) {
-    return String(n).padStart(2, '0');
-  }
-
-  function toIsoDate(d) {
-    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  }
-
-  function parseIsoDate(str) {
-    const m = String(str || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return null;
-    return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-  }
-
-  function formatDisplay(isoStr, format, timeStr = '') {
-    if (!isoStr) return '';
-    const d = parseIsoDate(isoStr);
-    if (!d) return isoStr;
-    const yyyy = d.getFullYear();
-    const mm = pad2(d.getMonth() + 1);
-    const dd = pad2(d.getDate());
-    let base = isoStr;
-    if (format === 'DD/MM/YYYY') base = `${dd}/${mm}/${yyyy}`;
-    else if (format === 'MM-DD') base = `${mm}-${dd}`;
-    else base = `${yyyy}-${mm}-${dd}`;
-    return timeStr ? `${base} ${timeStr}` : base;
-  }
+  const monthsList = () =>
+    _dpTr('months', {}, 'Enero,Febrero,Marzo,Abril,Mayo,Junio,Julio,Agosto,Septiembre,Octubre,Noviembre,Diciembre').split(',');
+  const weekdaysList = () => _dpTr('weekdays_short', {}, 'Lu,Ma,Mi,Ju,Vi,Sá,Do').split(',');
 
   let activePopover = null;
   let activeBackdrop = null;
   let activeInput = null;
-  let activeDisplay = null;
+  let activeWrap = null;
 
   function closePopover() {
     if (!activePopover) return;
@@ -88,7 +108,8 @@ export function datePicker() {
     activePopover = null;
     activeBackdrop = null;
     activeInput = null;
-    activeDisplay = null;
+    activeWrap = null;
+
     if (ui && typeof ui.detachFloatingScroll === 'function') {
       ui.detachFloatingScroll(pop);
     }
@@ -97,8 +118,10 @@ export function datePicker() {
   }
 
   function openPopover(input, displayEl, options = {}) {
+    if (input.disabled || input.readOnly) return;
+
     const inlineHost = options.inlineHost || null;
-    const isInline = !!inlineHost;
+    const isInline = Boolean(inlineHost);
 
     if (!isInline && activePopover && activeInput === input) {
       closePopover();
@@ -106,13 +129,14 @@ export function datePicker() {
     }
     if (!isInline) {
       closePopover();
+      document.dispatchEvent(new CustomEvent('fme:floatingOpen', { detail: { owner: 'datePicker', input } }));
       activeInput = input;
-      activeDisplay = displayEl;
+      activeWrap = displayEl.closest('.ui-dp-trigger-wrap');
     }
 
     const mode = (input.getAttribute('data-mode') || 'single').toLowerCase();
     const format = input.getAttribute('data-format') || 'YYYY-MM-DD';
-    const showTime = input.getAttribute('data-time') === 'true';
+    const showTime = input.getAttribute('data-time') === 'true' && mode !== 'range';
     const showPresets = input.getAttribute('data-presets') === 'true';
     const minStr = input.getAttribute('min') || '';
     const maxStr = input.getAttribute('max') || '';
@@ -133,7 +157,7 @@ export function datePicker() {
       }
     }
 
-    const baseDate = parseIsoDate(startIso) || new Date();
+    const baseDate = _dpParseIsoDate(startIso) || new Date();
     let viewYear = baseDate.getFullYear();
     let viewMonth = baseDate.getMonth();
     let pickingEnd = false;
@@ -141,6 +165,8 @@ export function datePicker() {
 
     const popover = document.createElement('div');
     popover.className = isInline ? 'ui-dp-popover ui-popover is-inline-preview' : 'ui-dp-popover ui-popover';
+    popover.setAttribute('role', 'dialog');
+    popover.setAttribute('aria-label', _dpTr('select_date', {}, 'Seleccionar fecha'));
     if (ui) ui.copyUiVars(input, popover);
 
     const uiSurface = input.getAttribute('ui-surface') || '';
@@ -157,14 +183,14 @@ export function datePicker() {
         if (startIso && endIso) {
           if (startIso > endIso) [startIso, endIso] = [endIso, startIso];
           outVal = `${startIso} - ${endIso}`;
-          dispVal = `${formatDisplay(startIso, format)} - ${formatDisplay(endIso, format)}`;
+          dispVal = `${_dpFormatDisplay(startIso, format)} - ${_dpFormatDisplay(endIso, format)}`;
         } else if (startIso) {
           outVal = startIso;
-          dispVal = formatDisplay(startIso, format);
+          dispVal = _dpFormatDisplay(startIso, format);
         }
       } else if (startIso) {
         outVal = showTime ? `${startIso} ${timePart}` : startIso;
-        dispVal = formatDisplay(startIso, format, showTime ? timePart : '');
+        dispVal = _dpFormatDisplay(startIso, format, showTime ? timePart : '');
       }
 
       input.value = outVal;
@@ -175,14 +201,14 @@ export function datePicker() {
       if (shouldClose && !isInline) closePopover();
     };
 
-    // Cabecera
     const header = document.createElement('div');
     header.className = 'ui-dp-header';
 
     const prevBtn = document.createElement('button');
     prevBtn.type = 'button';
     prevBtn.className = 'ui-dp-nav-btn';
-    prevBtn.innerHTML = icon('chevronLeft', '‹');
+    prevBtn.setAttribute('aria-label', _dpTr('prev', {}, 'Anterior'));
+    prevBtn.innerHTML = _dpIcon('chevronLeft', '‹');
 
     const titleBtn = document.createElement('button');
     titleBtn.type = 'button';
@@ -191,14 +217,14 @@ export function datePicker() {
     const nextBtn = document.createElement('button');
     nextBtn.type = 'button';
     nextBtn.className = 'ui-dp-nav-btn';
-    nextBtn.innerHTML = icon('chevronRight', '›');
+    nextBtn.setAttribute('aria-label', _dpTr('next', {}, 'Siguiente'));
+    nextBtn.innerHTML = _dpIcon('chevronRight', '›');
 
     header.appendChild(prevBtn);
     header.appendChild(titleBtn);
     header.appendChild(nextBtn);
     popover.appendChild(header);
 
-    // Presets opcionales
     if (showPresets) {
       const presetsWrap = document.createElement('div');
       presetsWrap.className = 'ui-dp-presets';
@@ -210,12 +236,12 @@ export function datePicker() {
       const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
 
       const presetItems = [
-        { label: tr('preset_today', {}, 'Hoy'), s: toIsoDate(today), e: toIsoDate(today) },
-        { label: tr('preset_yesterday', {}, 'Ayer'), s: toIsoDate(yesterday), e: toIsoDate(yesterday) },
+        { label: _dpTr('preset_today', {}, 'Hoy'), s: _dpToIsoDate(today), e: _dpToIsoDate(today) },
+        { label: _dpTr('preset_yesterday', {}, 'Ayer'), s: _dpToIsoDate(yesterday), e: _dpToIsoDate(yesterday) },
         ...(mode === 'range'
           ? [
-              { label: tr('preset_last_7', {}, 'Últimos 7 días'), s: toIsoDate(last7), e: toIsoDate(today) },
-              { label: tr('preset_this_month', {}, 'Este mes'), s: toIsoDate(monthStart), e: toIsoDate(today) }
+              { label: _dpTr('preset_last_7', {}, 'Últimos 7 días'), s: _dpToIsoDate(last7), e: _dpToIsoDate(today) },
+              { label: _dpTr('preset_this_month', {}, 'Este mes'), s: _dpToIsoDate(monthStart), e: _dpToIsoDate(today) }
             ]
           : [])
       ];
@@ -225,11 +251,20 @@ export function datePicker() {
         chip.type = 'button';
         chip.className = 'ui-dp-chip';
         chip.textContent = p.label;
-        chip.addEventListener('click', () => {
-          startIso = p.s;
-          endIso = mode === 'range' ? p.e : '';
-          commitValue(true);
-        });
+
+        const isValid =
+          _dpIsInBounds(p.s, minStr, maxStr) &&
+          (mode !== 'range' || _dpIsInBounds(p.e, minStr, maxStr));
+
+        if (!isValid) {
+          chip.disabled = true;
+        } else {
+          chip.addEventListener('click', () => {
+            startIso = p.s;
+            endIso = mode === 'range' ? p.e : '';
+            commitValue(true);
+          });
+        }
         presetsWrap.appendChild(chip);
       });
       popover.appendChild(presetsWrap);
@@ -238,22 +273,55 @@ export function datePicker() {
     const bodyContainer = document.createElement('div');
     popover.appendChild(bodyContainer);
 
-    // Hora opcional integrada
+    // Delegación única para días y meses dentro de bodyContainer
+    bodyContainer.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') return;
+
+      const monthBtn = target.closest('[data-dp-month]');
+      if (monthBtn) {
+        viewMonth = Number.parseInt(monthBtn.dataset.dpMonth, 10);
+        monthSelectView = false;
+        renderBody();
+        return;
+      }
+
+      const dayBtn = target.closest('.ui-dp-day[data-dp-iso]');
+      if (!dayBtn || dayBtn.disabled) return;
+      const iso = dayBtn.dataset.dpIso;
+
+      if (mode === 'range') {
+        if (!pickingEnd || !startIso) {
+          startIso = iso;
+          endIso = '';
+          pickingEnd = true;
+          renderBody();
+        } else {
+          endIso = iso;
+          if (startIso > endIso) [startIso, endIso] = [endIso, startIso];
+          pickingEnd = false;
+          renderBody();
+          commitValue(true);
+        }
+      } else {
+        startIso = iso;
+        renderBody();
+        if (!showTime) commitValue(true);
+      }
+    });
+
     if (showTime) {
       const timeRow = document.createElement('div');
-      timeRow.className = 'ui-dp-time-row flex row-direction center-between gap10';
-      timeRow.style.paddingTop = '6px';
+      timeRow.className = 'ui-dp-time-row';
 
       const timeLbl = document.createElement('span');
-      timeLbl.style.fontSize = 'calc(var(--ui-font-size, 14px) * 0.85)';
-      timeLbl.style.fontWeight = '600';
-      timeLbl.textContent = tr('select_time', {}, 'Hora');
+      timeLbl.className = 'ui-dp-time-label';
+      timeLbl.textContent = _dpTr('select_time', {}, 'Hora');
 
       const timeInput = document.createElement('input');
       timeInput.type = 'time';
       timeInput.value = timePart;
-      timeInput.className = 'ui-hex-input';
-      timeInput.style.maxWidth = '125px';
+      timeInput.className = 'ui-dp-time-input';
       timeInput.addEventListener('input', () => {
         timePart = timeInput.value || '12:00';
       });
@@ -263,16 +331,13 @@ export function datePicker() {
       popover.appendChild(timeRow);
     }
 
-    // Footer con acciones claras
     const footer = document.createElement('div');
     footer.className = 'ui-dp-footer';
 
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
     clearBtn.className = 'ui-btn ui-btn-secondary';
-    clearBtn.style.minHeight = '36px';
-    clearBtn.style.padding = '6px 12px';
-    clearBtn.textContent = tr('clear', {}, 'Limpiar');
+    clearBtn.textContent = _dpTr('clear', {}, 'Limpiar');
     const customSec = input.getAttribute('ui-btn-secondary') || '';
     if (customSec && ui) ui.applyClasses(clearBtn, customSec);
     clearBtn.addEventListener('click', () => {
@@ -284,17 +349,24 @@ export function datePicker() {
     const todayBtn = document.createElement('button');
     todayBtn.type = 'button';
     todayBtn.className = 'ui-btn ui-btn-primary';
-    todayBtn.style.minHeight = '36px';
-    todayBtn.style.padding = '6px 12px';
-    todayBtn.textContent = (showTime || mode === 'range') ? tr('accept', {}, 'Aceptar') : tr('today', {}, 'Hoy');
+    todayBtn.textContent = showTime || mode === 'range' ? _dpTr('accept', {}, 'Aceptar') : _dpTr('today', {}, 'Hoy');
     const customPrim = input.getAttribute('ui-btn-primary') || '';
     if (customPrim && ui) ui.applyClasses(todayBtn, customPrim);
+
+    const todayDefaultIso = _dpToIsoDate(new Date());
+    if (!showTime && mode !== 'range' && !_dpIsInBounds(todayDefaultIso, minStr, maxStr)) {
+      todayBtn.disabled = true;
+    }
+
     todayBtn.addEventListener('click', () => {
+      if (todayBtn.disabled) return;
       if (showTime || mode === 'range') {
-        if (!startIso) startIso = toIsoDate(new Date());
+        if (!startIso && _dpIsInBounds(todayDefaultIso, minStr, maxStr)) {
+          startIso = todayDefaultIso;
+        }
         commitValue(true);
       } else {
-        startIso = toIsoDate(new Date());
+        startIso = todayDefaultIso;
         commitValue(true);
       }
     });
@@ -315,12 +387,8 @@ export function datePicker() {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = `ui-dp-day ${mIdx === viewMonth ? 'selected' : ''}`;
+          btn.dataset.dpMonth = String(mIdx);
           btn.textContent = mLabel.slice(0, 3);
-          btn.addEventListener('click', () => {
-            viewMonth = mIdx;
-            monthSelectView = false;
-            renderBody();
-          });
           mGrid.appendChild(btn);
         });
         bodyContainer.appendChild(mGrid);
@@ -343,7 +411,7 @@ export function datePicker() {
       const firstDay = new Date(viewYear, viewMonth, 1).getDay();
       const offset = firstDay === 0 ? 6 : firstDay - 1;
       const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-      const todayIso = toIsoDate(new Date());
+      const todayIso = _dpToIsoDate(new Date());
 
       for (let i = 0; i < offset; i++) {
         const empty = document.createElement('div');
@@ -352,10 +420,11 @@ export function datePicker() {
       }
 
       for (let d = 1; d <= daysInMonth; d++) {
-        const iso = `${viewYear}-${pad2(viewMonth + 1)}-${pad2(d)}`;
+        const iso = `${viewYear}-${_dpPad2(viewMonth + 1)}-${_dpPad2(d)}`;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'ui-dp-day';
+        btn.dataset.dpIso = iso;
         btn.textContent = String(d);
 
         if (iso === todayIso) btn.classList.add('today');
@@ -365,30 +434,9 @@ export function datePicker() {
           btn.classList.add('in-range');
         }
 
-        if ((minStr && iso < minStr) || (maxStr && iso > maxStr)) {
+        if (!_dpIsInBounds(iso, minStr, maxStr)) {
           btn.disabled = true;
         }
-
-        btn.addEventListener('click', () => {
-          if (mode === 'range') {
-            if (!pickingEnd || !startIso) {
-              startIso = iso;
-              endIso = '';
-              pickingEnd = true;
-              renderBody();
-            } else {
-              endIso = iso;
-              if (startIso > endIso) [startIso, endIso] = [endIso, startIso];
-              pickingEnd = false;
-              renderBody();
-              commitValue(!showTime);
-            }
-          } else {
-            startIso = iso;
-            renderBody();
-            if (!showTime) commitValue(true);
-          }
-        });
 
         daysGrid.appendChild(btn);
       }
@@ -438,6 +486,10 @@ export function datePicker() {
 
     renderBody();
     if (isInline) {
+      if (ui && typeof ui.detachFloatingScroll === 'function') {
+        const prevInline = inlineHost.querySelector('.ui-dp-popover.is-inline-preview');
+        if (prevInline) ui.detachFloatingScroll(prevInline);
+      }
       inlineHost.innerHTML = '';
       inlineHost.appendChild(popover);
       if (ui && typeof ui.attachFloatingScroll === 'function') {
@@ -470,9 +522,9 @@ export function datePicker() {
 
   function initDatePickers() {
     document.querySelectorAll('.date-picker:not([data-dp-initialized])').forEach((input) => {
+      if (!input.parentNode) return;
       input.dataset.dpInitialized = 'true';
       if (input.type === 'date') input.type = 'text';
-      input.style.display = 'none';
 
       const format = input.getAttribute('data-format') || 'YYYY-MM-DD';
       const showTime = input.getAttribute('data-time') === 'true';
@@ -484,8 +536,13 @@ export function datePicker() {
       const displayInput = document.createElement('input');
       displayInput.type = 'text';
       displayInput.readOnly = true;
+      displayInput.disabled = input.disabled;
       displayInput.className = 'ui-dp-input-display';
-      displayInput.placeholder = input.getAttribute('placeholder') || tr('select_date', {}, 'Seleccionar fecha');
+      displayInput.placeholder = input.getAttribute('placeholder') || _dpTr('select_date', {}, 'Seleccionar fecha');
+
+      if (ui && typeof ui.forwardInputClasses === 'function') {
+        ui.forwardInputClasses(input, displayInput);
+      }
       if (ui) ui.copyUiVars(input, displayInput);
 
       const uiTrigger = input.getAttribute('ui-trigger') || '';
@@ -494,23 +551,25 @@ export function datePicker() {
       if (input.value) {
         if (input.value.includes(' - ')) {
           const [s, e] = input.value.split(' - ');
-          displayInput.value = `${formatDisplay(s, format)} - ${formatDisplay(e, format)}`;
+          displayInput.value = `${_dpFormatDisplay(s, format)} - ${_dpFormatDisplay(e, format)}`;
         } else {
-          displayInput.value = formatDisplay(input.value.slice(0, 10), format, showTime ? input.value.slice(11, 16) : '');
+          displayInput.value = _dpFormatDisplay(input.value.slice(0, 10), format, showTime ? input.value.slice(11, 16) : '');
         }
       }
 
       const calBtn = document.createElement('button');
       calBtn.type = 'button';
+      calBtn.disabled = input.disabled || input.readOnly;
       calBtn.className = 'ui-dp-trigger-btn';
-      calBtn.setAttribute('aria-label', tr('select_date', {}, 'Seleccionar fecha'));
-      calBtn.innerHTML = icon('calendar', '📅');
+      calBtn.setAttribute('aria-label', _dpTr('select_date', {}, 'Seleccionar fecha'));
+      calBtn.innerHTML = _dpIcon('calendar', 'Cal');
 
       input.insertAdjacentElement('beforebegin', wrap);
       wrap.appendChild(displayInput);
       wrap.appendChild(calBtn);
 
       const triggerOpen = (e) => {
+        if (input.disabled || input.readOnly) return;
         e.preventDefault();
         e.stopPropagation();
         openPopover(input, displayInput);
@@ -519,20 +578,42 @@ export function datePicker() {
       displayInput.addEventListener('click', triggerOpen);
       calBtn.addEventListener('click', triggerOpen);
       input.addEventListener('fme:renderInlinePreview', (ev) => {
-        if (ev.detail?.host) openPopover(input, displayInput, { inlineHost: ev.detail.host });
+        if (ev.detail && ev.detail.host) {
+          openPopover(input, displayInput, { inlineHost: ev.detail.host });
+        }
       });
     });
   }
 
-  document.addEventListener('click', (e) => {
-    if (activePopover && !e.target.closest('.ui-dp-popover') && !e.target.closest('.ui-dp-trigger-wrap')) {
+  const onClick = (e) => {
+    const target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+    if (activePopover && !target.closest('.ui-dp-popover') && !target.closest('.ui-dp-trigger-wrap')) {
       closePopover();
     }
-  });
+  };
 
-  document.addEventListener('keydown', (e) => {
+  const onFocusIn = (e) => {
+    if (!activePopover) return;
+    const target = e.target;
+    if (activePopover.contains(target) || (activeWrap && activeWrap.contains(target))) return;
+    closePopover();
+  };
+
+  const onFloatingOpen = (e) => {
+    if (e.detail && e.detail.owner !== 'datePicker' && activePopover) {
+      closePopover();
+    }
+  };
+
+  const onKeyDown = (e) => {
     if (e.key === 'Escape' && activePopover) closePopover();
-  });
+  };
+
+  document.addEventListener('click', onClick);
+  document.addEventListener('focusin', onFocusIn);
+  document.addEventListener('fme:floatingOpen', onFloatingOpen);
+  document.addEventListener('keydown', onKeyDown);
 
   if (ui && typeof ui.observeDynamic === 'function') {
     ui.observeDynamic(initDatePickers);
@@ -540,4 +621,23 @@ export function datePicker() {
     initDatePickers();
     document.addEventListener('previewUpdated', initDatePickers);
   }
+
+  const controller = {
+    close: closePopover,
+    refresh: initDatePickers,
+    destroy: () => {
+      closePopover();
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('fme:floatingOpen', onFloatingOpen);
+      document.removeEventListener('keydown', onKeyDown);
+      window.__fmeDatePickerBound = false;
+      delete window.__fmeDatePickerController;
+    }
+  };
+
+  window.__fmeDatePickerBound = true;
+  window.__fmeDatePickerController = controller;
+
+  return controller;
 }

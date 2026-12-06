@@ -1,13 +1,14 @@
 /**
  * Componentes de Formulario HTML (Color Picker, Checkbox Switch y Textarea Estándar).
- * Soporta eventos táctiles, Bottom-Sheet móvil, tokens CSS (`--ui-*`) y modo oscuro `[data-theme="dark"]`.
+ * Soporta eventos táctiles, Bottom-Sheet móvil, tokens CSS (`--ui-*`), modo oscuro
+ * `[data-theme="dark"]` y un único observador dinámico compartido.
  *
  * @function formComponents
  * @description Inicializa selectores de color `.color-picker`, interruptores `.checkbox-switch` y áreas `.ui-textarea` con scroll flotante.
  *
  * @example
  * // HTML - Color Picker y Checkbox Switch
- * <input type="color" name="accent" class="color-picker" value="#38bdf8" data-alpha="true">
+ * <input type="color" name="accent" class="color-picker" value="#38bdf8" data-alpha="true" data-live-target=".preview-box" data-live-prop="backgroundColor">
  * <input type="checkbox"
  *        name="notificaciones"
  *        class="checkbox-switch"
@@ -20,6 +21,8 @@
  * @css .checkbox-switch - Convierte un checkbox en interruptor visual animado
  * @css .ui-textarea - Aplica scroll flotante integrado en `<textarea>`
  * @attribute data-alpha - Habilita canal alfa en `.color-picker` cuando vale `'true'` (opcional)
+ * @attribute data-live-target - Selector CSS destino para previsualización de color en vivo (opcional)
+ * @attribute data-live-prop - Propiedad CSS destino para previsualización en vivo (defecto `'backgroundColor'`)
  * @attribute data-swatches - Lista separada por comas de colores predefinidos (opcional)
  * @attribute data-option - Valores on/off separados por coma en `.checkbox-switch` (opcional)
  * @attribute ui-size - Tamaño del switch: `'sm'`, `'md'` o `'lg'` (opcional)
@@ -27,108 +30,160 @@
  * @returns {void}
  */
 
+const _fcDynamicCallbacks = new Set();
+let _fcObserverAttached = false;
+
+const _fcDefaultPresets = [
+  '#FF4B4B', '#FF8E53', '#FFD369', '#4E9F3D', '#17B978',
+  '#3F72AF', '#3D84B8', '#3F51B5', '#8A39E1', '#D1345B',
+  '#111111', '#555555', '#888888', '#CCCCCC', '#FFFFFF'
+];
+
+const _fcLegacyPreviewTargets = {
+  back_perfil: { selector: '.back-card, .back-card-container', prop: 'backgroundColor' },
+  colorText: { selector: '.desc-hero-regular, .desc-hero-big, .desc-hero-mini, p, .color-text', prop: 'color', excludeClosest: '.theme-button' },
+  titleColor: { selector: '.title-hero-regular, .title-hero-big, .title-hero-mini, h1, h2, h3', prop: 'color' },
+  back: { selector: '.theme-button', prop: 'backgroundColor' },
+  color: { selector: '.theme-button', prop: 'color' }
+};
+
+function _fcTr(key, params = {}, fallback = '') {
+  const ui = typeof window !== 'undefined' ? window.FmeUi : null;
+  if (ui && typeof ui.t === 'function') {
+    return ui.t(key, params, fallback);
+  }
+  if (typeof window !== 'undefined' && typeof window.t === 'function') {
+    return window.t(key, params, fallback);
+  }
+  return fallback;
+}
+
+function _fcSanitizeClasses(raw) {
+  const ui = typeof window !== 'undefined' ? window.FmeUi : null;
+  if (ui && typeof ui.sanitizeClassList === 'function') {
+    return ui.sanitizeClassList(raw);
+  }
+  return String(raw || '')
+    .split(/\s+/)
+    .map((c) => c.trim())
+    .filter((c) => c !== '' && /^[a-zA-Z0-9_:\[\].-]+$/.test(c));
+}
+
+function _fcRegisterDynamic(fn) {
+  _fcDynamicCallbacks.add(fn);
+  fn();
+
+  if (_fcObserverAttached || typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+  _fcObserverAttached = true;
+
+  const runAll = () => {
+    _fcDynamicCallbacks.forEach((cb) => {
+      try {
+        cb();
+      } catch (err) {
+        if (typeof console !== 'undefined' && console.warn) {
+          console.warn('FormComponents init error:', err);
+        }
+      }
+    });
+  };
+
+  const ui = window.FmeUi || null;
+  if (ui && typeof ui.observeDynamic === 'function') {
+    ui.observeDynamic(runAll);
+  } else {
+    ['previewUpdated', 'remoteContentUpdated', 'contentUpdated', 'functionalityReconnect'].forEach((ev) => {
+      document.addEventListener(ev, runAll);
+    });
+  }
+}
+
+function _fcHslToHex(h, s, l) {
+  const ln = l / 100;
+  const a = (s * Math.min(ln, 1 - ln)) / 100;
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    const color = ln - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
+}
+
+function _fcHexToHsl(hex) {
+  const clean = String(hex || '#3B82F6').replace('#', '').slice(0, 6);
+  const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(clean.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(clean.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      case b:
+        h = (r - g) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+function _fcUpdateLivePreviewColor(name, hex, inputElement = null) {
+  if (!hex) return;
+
+  if (inputElement) {
+    inputElement.dispatchEvent(
+      new CustomEvent('fme:colorPreview', {
+        bubbles: true,
+        detail: { name: name || '', hex, input: inputElement }
+      })
+    );
+
+    const liveTargetSel = inputElement.getAttribute('data-live-target');
+    if (liveTargetSel) {
+      const prop = inputElement.getAttribute('data-live-prop') || 'backgroundColor';
+      try {
+        document.querySelectorAll(liveTargetSel).forEach((el) => {
+          el.style[prop] = hex;
+        });
+      } catch {
+        // Selector inválido en atributo del usuario
+      }
+    }
+  }
+
+  if (!name) return;
+  const legacyCfg = _fcLegacyPreviewTargets[name];
+  if (!legacyCfg) return;
+
+  const preview = document.querySelector('.user-profile-preview');
+  if (!preview) return;
+
+  preview.querySelectorAll(legacyCfg.selector).forEach((el) => {
+    if (legacyCfg.excludeClosest && el.closest(legacyCfg.excludeClosest)) return;
+    el.style[legacyCfg.prop] = hex;
+  });
+}
+
 export function colorPicker() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
   if (window.__fmeColorPickerBound) return;
   window.__fmeColorPickerBound = true;
 
   const ui = window.FmeUi || null;
-  const tr = (k, p, f) => (ui ? ui.t(k, p, f) : (typeof window.t === 'function' ? window.t(k, p, f) : f));
-
-  const defaultPresets = [
-    '#FF4B4B', '#FF8E53', '#FFD369', '#4E9F3D', '#17B978',
-    '#3F72AF', '#3D84B8', '#3F51B5', '#8A39E1', '#D1345B',
-    '#111111', '#555555', '#888888', '#CCCCCC', '#FFFFFF'
-  ];
-
-  function hslToHex(h, s, l) {
-    l /= 100;
-    const a = (s * Math.min(l, 1 - l)) / 100;
-    const f = (n) => {
-      const k = (n + h / 30) % 12;
-      const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-      return Math.round(255 * color).toString(16).padStart(2, '0');
-    };
-    return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
-  }
-
-  function hexToHsl(hex) {
-    const clean = hex.replace('#', '').slice(0, 6);
-    const r = parseInt(clean.slice(0, 2), 16) / 255;
-    const g = parseInt(clean.slice(2, 4), 16) / 255;
-    const b = parseInt(clean.slice(4, 6), 16) / 255;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    let h = 0;
-    let s = 0;
-    const l = (max + min) / 2;
-
-    if (max !== min) {
-      const d = max - min;
-      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-      switch (max) {
-        case r: h = (g - b) / d + (g < b ? 6 : 0); break;
-        case g: h = (b - r) / d + 2; break;
-        case b: h = (r - g) / d + 4; break;
-      }
-      h /= 6;
-    }
-    return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
-  }
-
-  function styleColorPickers() {
-    document.querySelectorAll('input[type="color"].color-picker:not([data-cp-styled])').forEach((input) => {
-      input.dataset.cpStyled = 'true';
-      const styleClasses = input.getAttribute('style-color') || input.getAttribute('ui-trigger') || input.dataset.styleColor || '';
-      if (styleClasses) {
-        styleClasses.split(/\s+/).filter(Boolean).forEach((cls) => input.classList.add(cls));
-      }
-      if (/^#[0-9a-f]{3,8}$/i.test(input.value || '')) {
-        input.style.backgroundColor = input.value;
-      }
-      input.addEventListener('fme:renderInlinePreview', (ev) => {
-        if (ev.detail?.host) {
-          openCustomColorPicker(input, input, { inlineHost: ev.detail.host });
-        }
-      });
-    });
-  }
-
-  function updateLivePreviewColor(name, hex, inputElement = null) {
-    if (!name || !hex) return;
-
-    const liveTargetSel = inputElement?.getAttribute('data-live-target');
-    if (liveTargetSel) {
-      const prop = inputElement.getAttribute('data-live-prop') || 'backgroundColor';
-      document.querySelectorAll(liveTargetSel).forEach((el) => {
-        el.style[prop] = hex;
-      });
-    }
-
-    const preview = document.querySelector('.user-profile-preview');
-    if (!preview) return;
-
-    if (name === 'back_perfil') {
-      preview.querySelectorAll('.back-card, .back-card-container').forEach((el) => {
-        el.style.backgroundColor = hex;
-      });
-    } else if (name === 'colorText') {
-      preview.querySelectorAll('.desc-hero-regular, .desc-hero-big, .desc-hero-mini, p, .color-text').forEach((el) => {
-        if (!el.closest('.theme-button')) el.style.color = hex;
-      });
-    } else if (name === 'titleColor') {
-      preview.querySelectorAll('.title-hero-regular, .title-hero-big, .title-hero-mini, h1, h2, h3').forEach((el) => {
-        el.style.color = hex;
-      });
-    } else if (name === 'back') {
-      preview.querySelectorAll('.theme-button').forEach((el) => {
-        el.style.backgroundColor = hex;
-      });
-    } else if (name === 'color') {
-      preview.querySelectorAll('.theme-button').forEach((el) => {
-        el.style.color = hex;
-      });
-    }
-  }
 
   let activePopover = null;
   let activeBackdrop = null;
@@ -178,6 +233,7 @@ export function colorPicker() {
     } else {
       track.addEventListener('pointerdown', (e) => {
         const rect = track.getBoundingClientRect();
+        if (rect.width <= 0) return;
         const r = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         setRatio(r);
       });
@@ -188,7 +244,7 @@ export function colorPicker() {
 
   function openCustomColorPicker(input, trigger, options = {}) {
     const inlineHost = options.inlineHost || null;
-    const isInline = !!inlineHost;
+    const isInline = Boolean(inlineHost);
 
     if (!isInline && activePopover && activeInput === input) {
       closeActivePopover(true);
@@ -197,14 +253,16 @@ export function colorPicker() {
 
     if (!isInline) {
       closeActivePopover(true);
+      document.dispatchEvent(new CustomEvent('fme:floatingOpen', { detail: { owner: 'colorPicker', input } }));
       activeInput = input;
     }
+
     const inputId = input.id;
     const showAlpha = input.getAttribute('data-alpha') === 'true';
     const customSwatchesRaw = input.getAttribute('data-swatches') || '';
     const palette = customSwatchesRaw
       ? customSwatchesRaw.split(',').map((c) => c.trim()).filter((c) => /^#[0-9a-f]{3,8}$/i.test(c))
-      : defaultPresets;
+      : _fcDefaultPresets;
 
     function getLiveInput() {
       if (inputId) {
@@ -218,12 +276,13 @@ export function colorPicker() {
     popover.className = isInline
       ? 'custom-color-picker-popover ui-popover is-inline-preview'
       : 'custom-color-picker-popover ui-popover';
+    popover.setAttribute('role', 'dialog');
+    popover.setAttribute('aria-label', _fcTr('select_color', {}, 'Color'));
     if (ui) ui.copyUiVars(input, popover);
 
     const boxClasses = input.getAttribute('ui-surface') || input.getAttribute('style-box') || input.dataset.styleBox || '';
     if (boxClasses) {
-      if (ui) ui.applyClasses(popover, boxClasses);
-      else boxClasses.split(/\s+/).filter(Boolean).forEach((cls) => popover.classList.add(cls));
+      _fcSanitizeClasses(boxClasses).forEach((cls) => popover.classList.add(cls));
     }
 
     popover.addEventListener('click', (e) => e.stopPropagation());
@@ -232,18 +291,27 @@ export function colorPicker() {
 
     let currentValue = (input.value || '#3B82F6').toUpperCase();
     if (!/^#[0-9A-F]{6}$/i.test(currentValue)) currentValue = '#3B82F6';
-    const hslState = hexToHsl(currentValue);
-    let alphaVal = 100;
+    const hslState = _fcHexToHsl(currentValue);
+
+    const parsedAlpha = Number.parseInt(input.dataset ? input.dataset.alphaValue : '', 10);
+    let alphaVal = Number.isFinite(parsedAlpha) ? Math.max(0, Math.min(100, parsedAlpha)) : 100;
 
     const grid = document.createElement('div');
     grid.className = 'ui-color-grid';
+    const swatchEls = [];
+
+    const clearActiveSwatches = () => {
+      swatchEls.forEach((s) => s.classList.remove('active'));
+    };
 
     const syncUiState = (hex, emitLive = true) => {
       const liveInput = getLiveInput();
       const baseHex = hex.slice(0, 7).toUpperCase();
       liveInput.value = baseHex;
       liveInput.style.backgroundColor = baseHex;
-      if (showAlpha) liveInput.dataset.alpha = String(alphaVal);
+      if (showAlpha) {
+        liveInput.dataset.alphaValue = String(alphaVal);
+      }
 
       const displayColor = showAlpha && alphaVal < 100
         ? `color-mix(in srgb, ${baseHex} ${alphaVal}%, transparent)`
@@ -255,17 +323,17 @@ export function colorPicker() {
       const labelText = liveInput.closest('label')?.querySelector('p, span');
       if (labelText) labelText.textContent = baseHex;
 
-      satTrackObj.track.style.background = `linear-gradient(to right, ${hslToHex(hslState.h, 0, hslState.l)}, ${hslToHex(hslState.h, 100, hslState.l)})`;
-      lightTrackObj.track.style.background = `linear-gradient(to right, ${hslToHex(hslState.h, hslState.s, 0)}, ${hslToHex(hslState.h, hslState.s, 50)}, ${hslToHex(hslState.h, hslState.s, 100)})`;
+      satTrackObj.track.style.background = `linear-gradient(to right, ${_fcHslToHex(hslState.h, 0, hslState.l)}, ${_fcHslToHex(hslState.h, 100, hslState.l)})`;
+      lightTrackObj.track.style.background = `linear-gradient(to right, ${_fcHslToHex(hslState.h, hslState.s, 0)}, ${_fcHslToHex(hslState.h, hslState.s, 50)}, ${_fcHslToHex(hslState.h, hslState.s, 100)})`;
       if (alphaTrackObj) {
         alphaTrackObj.track.style.background = `linear-gradient(to right, transparent, ${baseHex})`;
       }
 
-      updateLivePreviewColor(liveInput.name, baseHex, liveInput);
+      _fcUpdateLivePreviewColor(liveInput.name, baseHex, liveInput);
       if (emitLive) liveInput.dispatchEvent(new Event('input', { bubbles: true }));
     };
 
-    (palette.length ? palette : defaultPresets).forEach((color) => {
+    (palette.length ? palette : _fcDefaultPresets).forEach((color) => {
       const swatch = document.createElement('button');
       swatch.type = 'button';
       swatch.className = 'custom-picker-swatch';
@@ -274,9 +342,9 @@ export function colorPicker() {
       if (color.toUpperCase() === currentValue) swatch.classList.add('active');
 
       swatch.addEventListener('click', () => {
-        popover.querySelectorAll('.custom-picker-swatch').forEach((s) => s.classList.remove('active'));
+        clearActiveSwatches();
         swatch.classList.add('active');
-        const parsed = hexToHsl(color);
+        const parsed = _fcHexToHsl(color);
         hslState.h = parsed.h;
         hslState.s = parsed.s;
         hslState.l = parsed.l;
@@ -285,6 +353,7 @@ export function colorPicker() {
         lightTrackObj.thumb.style.left = `${hslState.l}%`;
         syncUiState(color, true);
       });
+      swatchEls.push(swatch);
       grid.appendChild(swatch);
     });
     popover.appendChild(grid);
@@ -294,48 +363,48 @@ export function colorPicker() {
 
     const hueLabel = document.createElement('div');
     hueLabel.className = 'ui-color-label';
-    hueLabel.textContent = tr('hue', {}, 'Tono');
+    hueLabel.textContent = _fcTr('hue', {}, 'Tono');
     slidersContainer.appendChild(hueLabel);
 
     const hueTrackObj = createColorTrack(
       (hslState.h / 360) * 100,
-      'linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)',
+      'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)',
       (r) => {
         hslState.h = Math.round(r * 360);
-        popover.querySelectorAll('.custom-picker-swatch').forEach((s) => s.classList.remove('active'));
-        syncUiState(hslToHex(hslState.h, hslState.s, hslState.l), true);
+        clearActiveSwatches();
+        syncUiState(_fcHslToHex(hslState.h, hslState.s, hslState.l), true);
       }
     );
     slidersContainer.appendChild(hueTrackObj.track);
 
     const satLabel = document.createElement('div');
     satLabel.className = 'ui-color-label';
-    satLabel.textContent = tr('saturation', {}, 'Saturación');
+    satLabel.textContent = _fcTr('saturation', {}, 'Saturación');
     slidersContainer.appendChild(satLabel);
 
     const satTrackObj = createColorTrack(
       hslState.s,
-      `linear-gradient(to right, ${hslToHex(hslState.h, 0, hslState.l)}, ${hslToHex(hslState.h, 100, hslState.l)})`,
+      `linear-gradient(to right, ${_fcHslToHex(hslState.h, 0, hslState.l)}, ${_fcHslToHex(hslState.h, 100, hslState.l)})`,
       (r) => {
         hslState.s = Math.round(r * 100);
-        popover.querySelectorAll('.custom-picker-swatch').forEach((s) => s.classList.remove('active'));
-        syncUiState(hslToHex(hslState.h, hslState.s, hslState.l), true);
+        clearActiveSwatches();
+        syncUiState(_fcHslToHex(hslState.h, hslState.s, hslState.l), true);
       }
     );
     slidersContainer.appendChild(satTrackObj.track);
 
     const lightLabel = document.createElement('div');
     lightLabel.className = 'ui-color-label';
-    lightLabel.textContent = tr('lightness', {}, 'Brillo');
+    lightLabel.textContent = _fcTr('lightness', {}, 'Brillo');
     slidersContainer.appendChild(lightLabel);
 
     const lightTrackObj = createColorTrack(
       hslState.l,
-      `linear-gradient(to right, ${hslToHex(hslState.h, hslState.s, 0)}, ${hslToHex(hslState.h, hslState.s, 50)}, ${hslToHex(hslState.h, hslState.s, 100)})`,
+      `linear-gradient(to right, ${_fcHslToHex(hslState.h, hslState.s, 0)}, ${_fcHslToHex(hslState.h, hslState.s, 50)}, ${_fcHslToHex(hslState.h, hslState.s, 100)})`,
       (r) => {
-        hslState.l = Math.round(5 + r * 90);
-        popover.querySelectorAll('.custom-picker-swatch').forEach((s) => s.classList.remove('active'));
-        syncUiState(hslToHex(hslState.h, hslState.s, hslState.l), true);
+        hslState.l = Math.round(r * 100);
+        clearActiveSwatches();
+        syncUiState(_fcHslToHex(hslState.h, hslState.s, hslState.l), true);
       }
     );
     slidersContainer.appendChild(lightTrackObj.track);
@@ -344,18 +413,17 @@ export function colorPicker() {
     if (showAlpha) {
       const alphaLabel = document.createElement('div');
       alphaLabel.className = 'ui-color-label';
-      alphaLabel.textContent = tr('opacity', {}, 'Opacidad');
+      alphaLabel.textContent = _fcTr('opacity', {}, 'Opacidad');
       slidersContainer.appendChild(alphaLabel);
 
       const alphaChecker = document.createElement('div');
       alphaChecker.className = 'ui-color-alpha-checker';
-      alphaChecker.style.borderRadius = '999px';
       alphaTrackObj = createColorTrack(
         alphaVal,
         `linear-gradient(to right, transparent, ${currentValue})`,
         (r) => {
           alphaVal = Math.round(r * 100);
-          syncUiState(hslToHex(hslState.h, hslState.s, hslState.l), true);
+          syncUiState(_fcHslToHex(hslState.h, hslState.s, hslState.l), true);
         }
       );
       alphaChecker.appendChild(alphaTrackObj.track);
@@ -381,7 +449,7 @@ export function colorPicker() {
       let hex = hexInput.value.trim();
       if (!hex.startsWith('#')) hex = '#' + hex;
       if (/^#[0-9A-F]{6}$/i.test(hex)) {
-        const parsed = hexToHsl(hex);
+        const parsed = _fcHexToHsl(hex);
         hslState.h = parsed.h;
         hslState.s = parsed.s;
         hslState.l = parsed.l;
@@ -394,14 +462,12 @@ export function colorPicker() {
 
     const btnClasses = ['ui-btn', 'ui-btn-primary'];
     const customBtnCls = input.getAttribute('ui-btn-primary') || input.getAttribute('ui-btn-save') || '';
-    if (customBtnCls) btnClasses.push(...customBtnCls.split(/\s+/).filter(Boolean));
+    if (customBtnCls) btnClasses.push(..._fcSanitizeClasses(customBtnCls));
 
     const acceptBtn = document.createElement('button');
     acceptBtn.type = 'button';
     acceptBtn.className = btnClasses.join(' ');
-    acceptBtn.style.minHeight = '38px';
-    acceptBtn.style.padding = '6px 14px';
-    acceptBtn.textContent = tr('accept', {}, 'Aceptar');
+    acceptBtn.textContent = _fcTr('accept', {}, 'Aceptar');
     acceptBtn.addEventListener('click', () => {
       if (isInline) {
         getLiveInput().dispatchEvent(new Event('change', { bubbles: true }));
@@ -418,13 +484,11 @@ export function colorPicker() {
     if (isInline) {
       inlineHost.innerHTML = '';
       inlineHost.appendChild(popover);
-      if (ui && typeof ui.attachFloatingScroll === 'function') {
-        ui.attachFloatingScroll(popover, input);
-      }
       return;
     }
 
     document.body.appendChild(popover);
+    activePopover = popover;
 
     if (ui && typeof ui.positionFloating === 'function') {
       const pos = ui.positionFloating(popover, trigger, {
@@ -436,60 +500,85 @@ export function colorPicker() {
       activeBackdrop = pos.backdrop;
     } else {
       const rect = trigger.getBoundingClientRect();
-      let top = rect.bottom + 8;
-      let left = rect.left;
-      if (left + 272 > window.innerWidth) left = Math.max(10, window.innerWidth - 282);
-      if (top + 350 > window.innerHeight && rect.top - 350 > 10) top = rect.top - 350;
-      popover.style.top = `${top}px`;
-      popover.style.left = `${left}px`;
+      popover.style.top = `${Math.round(rect.bottom + 8)}px`;
+      popover.style.left = `${Math.max(10, Math.round(rect.left))}px`;
     }
 
-    activePopover = popover;
     if (ui && typeof ui.attachFloatingScroll === 'function') {
       ui.attachFloatingScroll(popover, input);
     }
   }
 
-  document.addEventListener('click', (e) => {
-    if (e.target.closest('.custom-color-picker-popover')) return;
+  function styleColorPickers() {
+    document.querySelectorAll('input[type="color"].color-picker:not([data-cp-styled])').forEach((input) => {
+      input.dataset.cpStyled = 'true';
+      const styleClasses = input.getAttribute('style-color') || input.getAttribute('ui-trigger') || input.dataset.styleColor || '';
+      if (styleClasses) {
+        _fcSanitizeClasses(styleClasses).forEach((cls) => input.classList.add(cls));
+      }
+      if (/^#[0-9a-f]{3,8}$/i.test(input.value || '')) {
+        input.style.backgroundColor = input.value;
+      }
+      input.addEventListener('fme:renderInlinePreview', (ev) => {
+        if (ev.detail && ev.detail.host) {
+          openCustomColorPicker(input, input, { inlineHost: ev.detail.host });
+        }
+      });
+    });
+  }
 
-    const trigger = e.target.closest('label, [data-trigger-color], input[type="color"].color-picker');
-    if (!trigger) {
-      if (activePopover) closeActivePopover(true);
+  document.addEventListener('click', (e) => {
+    const target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+
+    const cpInput = target.closest('input[type="color"].color-picker');
+    if (cpInput) {
+      e.preventDefault();
+      e.stopPropagation();
+      openCustomColorPicker(cpInput, cpInput);
       return;
     }
 
-    let colorInput = null;
-    if (trigger.tagName === 'INPUT' && trigger.type === 'color') {
-      colorInput = trigger;
-    } else if (trigger.tagName === 'LABEL') {
-      const forId = trigger.getAttribute('for');
-      colorInput = forId ? document.getElementById(forId) : trigger.querySelector('input[type="color"]');
-    } else {
-      colorInput = document.getElementById(trigger.getAttribute('data-trigger-color'));
+    const colorLabel = target.closest('label');
+    if (colorLabel) {
+      const innerInput = colorLabel.querySelector('input[type="color"].color-picker');
+      if (innerInput && target !== innerInput) {
+        e.preventDefault();
+        e.stopPropagation();
+        openCustomColorPicker(innerInput, innerInput);
+        return;
+      }
     }
 
-    if (colorInput && colorInput.classList.contains('color-picker')) {
-      e.preventDefault();
-      openCustomColorPicker(colorInput, trigger);
-    } else if (activePopover) {
+    if (activePopover && !activePopover.contains(target)) {
+      closeActivePopover(true);
+    }
+  });
+
+  document.addEventListener('focusin', (e) => {
+    if (!activePopover) return;
+    const target = e.target;
+    if (activePopover.contains(target) || (activeInput && target === activeInput)) return;
+    closeActivePopover(true);
+  });
+
+  document.addEventListener('fme:floatingOpen', (e) => {
+    if (e.detail && e.detail.owner !== 'colorPicker' && activePopover) {
       closeActivePopover(true);
     }
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && activePopover) closeActivePopover(false);
+    if (e.key === 'Escape' && activePopover) {
+      closeActivePopover(false);
+    }
   });
 
-  if (ui && typeof ui.observeDynamic === 'function') {
-    ui.observeDynamic(styleColorPickers);
-  } else {
-    styleColorPickers();
-    document.addEventListener('previewUpdated', styleColorPickers);
-  }
+  _fcRegisterDynamic(styleColorPickers);
 }
 
 export function switchInput() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
   if (window.__fmeSwitchInputBound) return;
   window.__fmeSwitchInputBound = true;
 
@@ -498,16 +587,18 @@ export function switchInput() {
   function initCheckboxSwitches() {
     const checkboxes = document.querySelectorAll('input[type="checkbox"].checkbox-switch:not([data-switch-initialized])');
     checkboxes.forEach((input) => {
+      if (!input.parentNode) return;
       input.setAttribute('data-switch-initialized', 'true');
-      input.style.display = 'none';
 
       const optionsAttr = input.getAttribute('data-option') || 'true,false';
       const options = optionsAttr.split(',').map((opt) => opt.trim());
       const valActive = options[0] || 'true';
       const valInactive = options[1] || 'false';
-      const active = input.getAttribute('active') || '1';
 
-      input.checked = active === '1';
+      // Respetar el atributo HTML nativo `checked` cuando NO existe `active` explícito
+      if (input.hasAttribute('active')) {
+        input.checked = input.getAttribute('active') === '1';
+      }
       input.value = valActive;
 
       let hiddenInput = null;
@@ -537,8 +628,13 @@ export function switchInput() {
       wrapper.className = `checkbox-switch-container ${sizeClass}`.trim();
       wrapper.setAttribute('role', 'switch');
       wrapper.setAttribute('aria-checked', input.checked ? 'true' : 'false');
-      wrapper.setAttribute('tabindex', '0');
-      if (ui) ui.copyUiVars(input, wrapper);
+      wrapper.setAttribute('tabindex', input.disabled ? '-1' : '0');
+      if (input.disabled) wrapper.setAttribute('aria-disabled', 'true');
+
+      if (ui && typeof ui.copyUiVars === 'function') ui.copyUiVars(input, wrapper);
+      if (ui && typeof ui.forwardInputClasses === 'function') {
+        ui.forwardInputClasses(input, wrapper);
+      }
 
       const track = document.createElement('span');
       track.className = 'checkbox-switch-track';
@@ -561,7 +657,9 @@ export function switchInput() {
       if (stateLabel) wrapper.appendChild(stateLabel);
 
       const syncState = () => {
-        input.setAttribute('active', input.checked ? '1' : '2');
+        if (input.hasAttribute('active')) {
+          input.setAttribute('active', input.checked ? '1' : '2');
+        }
         wrapper.setAttribute('aria-checked', input.checked ? 'true' : 'false');
         if (hiddenInput) hiddenInput.disabled = input.checked;
         if (stateLabel) stateLabel.textContent = input.checked ? (labelOn || labelOff) : (labelOff || labelOn);
@@ -570,6 +668,7 @@ export function switchInput() {
       input.addEventListener('change', syncState);
 
       wrapper.addEventListener('keydown', (e) => {
+        if (input.disabled) return;
         if (e.key === ' ' || e.key === 'Enter') {
           e.preventDefault();
           input.checked = !input.checked;
@@ -578,33 +677,45 @@ export function switchInput() {
       });
 
       let swipeStartX = null;
-      wrapper.addEventListener('touchstart', (e) => {
-        if (e.touches && e.touches.length === 1) swipeStartX = e.touches[0].clientX;
-      }, { passive: true });
-      wrapper.addEventListener('touchend', (e) => {
-        if (swipeStartX === null || !e.changedTouches || !e.changedTouches.length) return;
-        const dx = e.changedTouches[0].clientX - swipeStartX;
-        swipeStartX = null;
-        if (Math.abs(dx) > 16) {
-          const wantChecked = dx > 0;
-          if (input.checked !== wantChecked) {
-            input.checked = wantChecked;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
+      wrapper.addEventListener(
+        'touchstart',
+        (e) => {
+          if (!input.disabled && e.touches && e.touches.length === 1) {
+            swipeStartX = e.touches[0].clientX;
           }
-        }
-      }, { passive: true });
+        },
+        { passive: true }
+      );
+      wrapper.addEventListener(
+        'touchend',
+        (e) => {
+          if (swipeStartX === null || !e.changedTouches || !e.changedTouches.length) return;
+          const dx = e.changedTouches[0].clientX - swipeStartX;
+          swipeStartX = null;
+          if (!input.disabled && Math.abs(dx) > 16) {
+            const wantChecked = dx > 0;
+            if (input.checked !== wantChecked) {
+              input.checked = wantChecked;
+              input.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
+        },
+        { passive: true }
+      );
     });
   }
 
-  if (ui && typeof ui.observeDynamic === 'function') {
-    ui.observeDynamic(initCheckboxSwitches);
-  } else {
-    initCheckboxSwitches();
-    document.addEventListener('previewUpdated', initCheckboxSwitches);
-  }
+  _fcRegisterDynamic(initCheckboxSwitches);
 }
 
 export function standardTextareas() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  if (window.__fmeStandardTextareaBound) {
+    _fcDynamicCallbacks.forEach((cb) => cb());
+    return;
+  }
+  window.__fmeStandardTextareaBound = true;
+
   const ui = window.FmeUi || null;
 
   function initStandardTextareas() {
@@ -621,18 +732,7 @@ export function standardTextareas() {
     });
   }
 
-  if (window.__fmeStandardTextareaBound) {
-    initStandardTextareas();
-    return;
-  }
-  window.__fmeStandardTextareaBound = true;
-
-  if (ui && typeof ui.observeDynamic === 'function') {
-    ui.observeDynamic(initStandardTextareas);
-  } else {
-    initStandardTextareas();
-    document.addEventListener('previewUpdated', initStandardTextareas);
-  }
+  _fcRegisterDynamic(initStandardTextareas);
 }
 
 export function formComponents() {
