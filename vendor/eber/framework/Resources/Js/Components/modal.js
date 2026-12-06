@@ -115,8 +115,6 @@ const _modalOverlayState = new WeakMap();
 const _modalSourceToOverlay = new WeakMap();
 const _modalTrackedOverlays = new Set();
 
-let _modalPrevBodyOverflow = null;
-let _modalPrevHtmlOverflow = null;
 let _modalScrollLocked = false;
 let _modalReducedMotionMql = null;
 let _modalDomObserver = null;
@@ -145,14 +143,16 @@ function _modalLockBodyScroll() {
   if (typeof document === 'undefined' || !document.body || _modalScrollLocked) {
     return;
   }
+  _modalScrollLocked = true;
+  if (typeof window !== 'undefined' && window.FmeUi && typeof window.FmeUi.acquireScrollLock === 'function') {
+    window.FmeUi.acquireScrollLock('fme-modal');
+    return;
+  }
   const htmlEl = document.documentElement;
   if (htmlEl && htmlEl.style) {
-    _modalPrevHtmlOverflow = htmlEl.style.overflow;
     htmlEl.style.overflow = 'hidden';
   }
-  _modalPrevBodyOverflow = document.body.style.overflow;
   document.body.style.overflow = 'hidden';
-  _modalScrollLocked = true;
 }
 
 function _modalUnlockBodyScrollIfIdle() {
@@ -162,14 +162,16 @@ function _modalUnlockBodyScrollIfIdle() {
   if (document.querySelector('.modal-overlay')) {
     return;
   }
+  _modalScrollLocked = false;
+  if (typeof window !== 'undefined' && window.FmeUi && typeof window.FmeUi.releaseScrollLock === 'function') {
+    window.FmeUi.releaseScrollLock('fme-modal');
+    return;
+  }
   const htmlEl = document.documentElement;
   if (htmlEl && htmlEl.style) {
-    htmlEl.style.overflow = _modalPrevHtmlOverflow !== null ? _modalPrevHtmlOverflow : '';
+    htmlEl.style.overflow = '';
   }
-  document.body.style.overflow = _modalPrevBodyOverflow !== null ? _modalPrevBodyOverflow : '';
-  _modalPrevHtmlOverflow = null;
-  _modalPrevBodyOverflow = null;
-  _modalScrollLocked = false;
+  document.body.style.overflow = '';
 }
 
 function _modalStartRemovalObserver() {

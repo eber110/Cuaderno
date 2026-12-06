@@ -2,6 +2,7 @@
  * Barra de desplazamiento flotante overlay (ventana global o contenedores internos) sin alterar el layout.
  *
  * @function floatingScroll
+ * @scope hybrid
  * @description Sustituye la barra de scroll nativa manteniendo oculto su carril del SO para evitar
  *              saltos horizontales en el ancho (`width`) de la página, modales, selects, popovers o
  *              textareas. Puede ejecutarse de tres formas: activación global desde `jsConfig.json`
@@ -116,6 +117,23 @@ const _fsContainerInstances = new Set();
 let _fsGlobalCaptureWin = null;
 let _fsGlobalCaptureHandler = null;
 let _fsBoxIdCounter = 0;
+
+/**
+ * Convierte valores booleanos o strings (`"false"`, `"0"`, `"true"`, `"1"`) de forma segura.
+ *
+ * @param {*} value Valor de entrada.
+ * @param {boolean} [fallback=false] Valor por defecto si es indefinido o vacío.
+ * @returns {boolean}
+ */
+function _fsParseBool(value, fallback = false) {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  const norm = String(value).trim().toLowerCase();
+  if (norm === "false" || norm === "0" || norm === "no" || norm === "off") return false;
+  if (norm === "true" || norm === "1" || norm === "yes" || norm === "on") return true;
+  return fallback;
+}
 
 /**
  * Resuelve un token de color reutilizando `window.FmeUi.resolveColorValue` cuando está disponible.
@@ -325,11 +343,13 @@ export class FloatingScroll {
       offsetRight: rawOpts.offsetRight !== undefined ? Number(rawOpts.offsetRight) : (this.isContainerMode ? 2 : 3),
       offsetY: rawOpts.offsetY !== undefined ? Number(rawOpts.offsetY) : 4,
       opacity: rawOpts.opacity !== undefined ? Number(rawOpts.opacity) : 0.65,
-      autoHide: Boolean(rawOpts.autoHide),
+      autoHide: _fsParseBool(rawOpts.autoHide, false),
       zIndex: rawOpts.zIndex !== undefined ? rawOpts.zIndex : undefined
     };
 
-    this.hidden = Boolean(rawOpts.hidden);
+    this.hidden = _fsParseBool(rawOpts.hidden, false);
+    this._scrollLocked = false;
+    this._wasTrackHiddenByResponsive = this.hidden;
 
     if (this.isContainerMode) {
       if (this.container.__floatingScrollInstance && this.container.__floatingScrollInstance !== this) {
@@ -452,6 +472,9 @@ export class FloatingScroll {
     try {
       fn();
     } finally {
+      if (this._trackObserver && typeof this._trackObserver.takeRecords === "function") {
+        this._trackObserver.takeRecords();
+      }
       this._isUpdatingTrack = false;
     }
   }
@@ -519,6 +542,15 @@ export class FloatingScroll {
     }
 
     this.thumb = thumb;
+    if (this.win && typeof this.win.getComputedStyle === "function") {
+      const thumbCs = this.win.getComputedStyle(this.thumb);
+      if (thumbCs && thumbCs.position !== "absolute") {
+        this.thumb.style.position = "absolute";
+        this.thumb.style.top = "0px";
+        this.thumb.style.borderRadius = "999px";
+        this.thumb.style.backgroundColor = "currentColor";
+      }
+    }
   }
 
   /**
@@ -568,6 +600,19 @@ export class FloatingScroll {
         s.bottom = `${this.options.offsetY}px`;
         s.left = "auto";
         s.height = "auto";
+      }
+
+      if (this.win && typeof this.win.getComputedStyle === "function") {
+        const trackCs = this.win.getComputedStyle(this.track);
+        if (trackCs && trackCs.position !== "fixed") {
+          s.position = "fixed";
+          if (this.isContainerMode) {
+            s.right = "auto";
+            s.bottom = "auto";
+          } else {
+            s.right = "0px";
+          }
+        }
       }
 
       this.track.hidden = this.hidden;
@@ -671,6 +716,23 @@ export class FloatingScroll {
       _fsRegisterContainerInstance(this);
     } else {
       this.win.addEventListener("scroll", this._onScroll, { passive: true });
+      this._onScrollLock = () => {
+        if (this.isDestroyed) return;
+        this._scrollLocked = true;
+        if (this.track) {
+          this._withTrackUpdate(() => {
+            this.track.style.visibility = "hidden";
+            this.track.style.pointerEvents = "none";
+          });
+        }
+      };
+      this._onScrollUnlock = () => {
+        if (this.isDestroyed) return;
+        this._scrollLocked = false;
+        this._scheduleUpdate();
+      };
+      this.doc.addEventListener("fme:scroll-lock", this._onScrollLock);
+      this.doc.addEventListener("fme:scroll-unlock", this._onScrollUnlock);
     }
 
     this.win.addEventListener("resize", this._onResize, { passive: true });
@@ -834,13 +896,15 @@ export class FloatingScroll {
           this.track.style.display === "none" ||
           this.track.getAttribute("aria-hidden") === "true";
 
-        if (!isHiddenByResponsive) {
+        const wasHidden = this._wasTrackHiddenByResponsive;
+        this._wasTrackHiddenByResponsive = isHiddenByResponsive;
+
+        if (!isHiddenByResponsive && wasHidden) {
           this._ensureThumbElement();
           this._scheduleUpdate();
         }
       });
       this._trackObserver.observe(this.track, {
-        childList: true,
         attributes: true,
         attributeFilter: ["style", "aria-hidden", "hidden"]
       });
@@ -920,32 +984,47 @@ export class FloatingScroll {
     } else {
       const docEl = this.doc.documentElement;
       const body = this.doc.body;
-      viewportHeight = this.win.innerHeight || docEl.clientHeight;
-      scrollHeight = Math.max(
-        docEl.scrollHeight,
-        body ? body.scrollHeight : 0,
-        docEl.offsetHeight,
-        body ? body.offsetHeight : 0
-      );
-      currentScrollTop = this.win.scrollY || docEl.scrollTop || 0;
-      trackHeight = Math.max(1, viewportHeight - this.options.offsetY * 2);
+      const htmlCs = getCS ? getCS(docEl) : null;
+      const bodyCs = (getCS && body) ? getCS(body) : null;
+      const isDocLocked = this._scrollLocked
+        || docEl.style.overflow === "hidden"
+        || (body && body.style.overflow === "hidden")
+        || (htmlCs && htmlCs.overflowY === "hidden")
+        || (bodyCs && bodyCs.overflowY === "hidden");
+      if (isDocLocked) {
+        shouldHide = true;
+      } else {
+        viewportHeight = this.win.innerHeight || docEl.clientHeight;
+        scrollHeight = Math.max(
+          docEl.scrollHeight,
+          body ? body.scrollHeight : 0,
+          docEl.offsetHeight,
+          body ? body.offsetHeight : 0
+        );
+        currentScrollTop = this.win.scrollY || docEl.scrollTop || 0;
+        trackHeight = Math.max(1, viewportHeight - this.options.offsetY * 2);
+      }
     }
 
     // 2) FASE DE CÁLCULO
     if (shouldHide) {
-      this._withTrackUpdate(() => {
-        this.track.style.visibility = "hidden";
-        this.track.style.pointerEvents = "none";
-      });
+      if (this.track.style.visibility !== "hidden" || this.track.style.pointerEvents !== "none") {
+        this._withTrackUpdate(() => {
+          this.track.style.visibility = "hidden";
+          this.track.style.pointerEvents = "none";
+        });
+      }
       return;
     }
 
     this.maxScrollTop = Math.max(0, scrollHeight - viewportHeight);
     if (this.maxScrollTop <= 1) {
-      this._withTrackUpdate(() => {
-        this.track.style.visibility = "hidden";
-        this.track.style.pointerEvents = "none";
-      });
+      if (this.track.style.visibility !== "hidden" || this.track.style.pointerEvents !== "none") {
+        this._withTrackUpdate(() => {
+          this.track.style.visibility = "hidden";
+          this.track.style.pointerEvents = "none";
+        });
+      }
       return;
     }
 
@@ -971,9 +1050,15 @@ export class FloatingScroll {
         }
       }
 
-      this.track.style.visibility = "visible";
-      this.track.style.pointerEvents = "auto";
-      this.track.setAttribute("aria-valuenow", progressPct);
+      if (this.track.style.visibility !== "visible") {
+        this.track.style.visibility = "visible";
+      }
+      if (this.track.style.pointerEvents !== "auto") {
+        this.track.style.pointerEvents = "auto";
+      }
+      if (this.track.getAttribute("aria-valuenow") !== progressPct) {
+        this.track.setAttribute("aria-valuenow", progressPct);
+      }
     });
 
     this.thumb.style.height = `${this.thumbHeight}px`;
@@ -987,7 +1072,7 @@ export class FloatingScroll {
    * @returns {this}
    */
   setHidden(hidden) {
-    this.hidden = Boolean(hidden);
+    this.hidden = _fsParseBool(hidden, false);
     if (this.track) {
       this._withTrackUpdate(() => {
         this.track.hidden = this.hidden;
@@ -1089,6 +1174,12 @@ export class FloatingScroll {
     if (this.win) {
       if (!this.isContainerMode) {
         this.win.removeEventListener("scroll", this._onScroll);
+        if (this.doc && this._onScrollLock) {
+          this.doc.removeEventListener("fme:scroll-lock", this._onScrollLock);
+        }
+        if (this.doc && this._onScrollUnlock) {
+          this.doc.removeEventListener("fme:scroll-unlock", this._onScrollUnlock);
+        }
       }
       this.win.removeEventListener("resize", this._onResize);
       this.win.removeEventListener("pointermove", this._onPointerMove);
@@ -1158,6 +1249,14 @@ export function floatingScroll(width = 8, color = "color2", responsive = "", opt
       }
     }
   }
+
+  const isLocalString = typeof width === "string" && width.trim().toLowerCase() === "local";
+  const isLocalWidthObj = width && typeof width === "object" && !(typeof HTMLElement !== "undefined" && width instanceof HTMLElement) && String(width.mode || "").trim().toLowerCase() === "local";
+  const isLocalOptsObj = options && typeof options === "object" && String(options.mode || "").trim().toLowerCase() === "local";
+  if (isLocalString || isLocalWidthObj || isLocalOptsObj) {
+    return typeof document !== "undefined" ? FloatingScroll.initAll(document) : [];
+  }
+
   return new FloatingScroll(width, color, responsive, options);
 }
 

@@ -1002,6 +1002,7 @@ function _scInitContainer(container) {
   const onMouseDown = (e) => {
     if (e.button !== 0) return;
     if (Date.now() - lastTouchTime < 800) return;
+    if (!(e.target instanceof Element)) return;
 
     const handle = e.target.closest(".drag-handle, [data-drag-handle]");
     if (!handle) return;
@@ -1071,6 +1072,7 @@ function _scInitContainer(container) {
   const onTouchStart = (e) => {
     lastTouchTime = Date.now();
     if (!e.touches || e.touches.length !== 1) return;
+    if (!(e.target instanceof Element)) return;
 
     const handle = e.target.closest(".drag-handle, [data-drag-handle]");
     if (!handle) return;
@@ -1262,6 +1264,7 @@ function _scEnsureInteractiveListeners() {
   };
 
   const onBubbleClick = (e) => {
+    if (!(e.target instanceof Element)) return;
     const addBtn = e.target.closest('button[name="add_content_type"], [data-sortable-add-btn]');
     if (addBtn && typeof sessionStorage !== "undefined") {
       try {

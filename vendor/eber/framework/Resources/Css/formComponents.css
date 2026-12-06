@@ -62,6 +62,7 @@ html[data-theme="dark"],
 }
 
 /* Utilidad base de grupo, tarjeta, etiqueta y notas */
+@layer components {
 .ui-field-group {
   display: flex;
   flex-direction: column;
@@ -150,26 +151,6 @@ html[data-theme="dark"],
   width: 0;
   height: 0;
   background: transparent;
-}
-
-:where(.floating-scroll-track.is-container-scroll) {
-  position: fixed;
-  right: auto;
-  bottom: auto;
-  background: transparent;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: none;
-  z-index: 1000600;
-  --fs-width: 6px;
-  --fs-hover-expand: 2px;
-  --fs-offset-right: 2px;
-}
-
-:where(.floating-scroll-thumb) {
-  background-color: currentColor;
-  border-radius: 999px;
-  touch-action: none;
 }
 
 /* Placeholders globales y estados vacíos */
@@ -311,7 +292,7 @@ textarea.text-limiter.border-none,
   background: rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(var(--ui-overlay-blur, 8px));
   -webkit-backdrop-filter: blur(var(--ui-overlay-blur, 8px));
-  z-index: 1000290;
+  z-index: var(--z-floating-backdrop, 100290);
   opacity: 0;
   transition: opacity var(--ui-transition, 250ms) ease;
 }
@@ -403,7 +384,7 @@ button.ui-btn-secondary:hover,
   justify-content: center;
   align-items: center;
   padding: 16px;
-  z-index: 1000400;
+  z-index: var(--z-crop-modal, 100400);
   opacity: 0;
   transition: opacity var(--ui-transition, 250ms) ease;
   touch-action: none;
@@ -780,7 +761,7 @@ button.js-crop-img-mask {
 
 :where(.ui-sortable-floating) {
   position: fixed;
-  z-index: 1000500;
+  z-index: var(--z-sortable-avatar, 100550);
   pointer-events: none;
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
   border-radius: 10px;
@@ -920,7 +901,7 @@ input[type="color"].color-picker::-moz-color-swatch {
 
 :where(.custom-color-picker-popover) {
   position: fixed;
-  z-index: 1000300;
+  z-index: var(--z-popover, 100300);
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap, 12px);
@@ -1188,7 +1169,7 @@ input[type="checkbox"].checkbox-switch:checked + .checkbox-switch-track .checkbo
 
 :where(.dropdown-options) {
   position: fixed;
-  z-index: 1000300;
+  z-index: var(--z-popover, 100300);
   max-height: 280px;
   overflow-y: auto;
   background: var(--ui-surface-bg);
@@ -1322,7 +1303,7 @@ input[type="checkbox"].checkbox-switch:checked + .checkbox-switch-track .checkbo
 
 :where(.ui-dp-popover) {
   position: fixed;
-  z-index: 1000300;
+  z-index: var(--z-popover, 100300);
   width: 304px;
   max-width: calc(100vw - 20px);
   max-height: 90dvh;
@@ -2361,6 +2342,18 @@ textarea.ui-textarea::placeholder {
   color: var(--danger, #ef4444);
   font-size: var(--ui-secondary-font-size, 12px);
   font-weight: 600;
+}
+} /* fin @layer components */
+
+/* ==========================================================================
+   🛡️ ESTADOS FUNCIONALES CRÍTICOS DE FORMULARIOS (Sobre @layer y JIT)
+   ========================================================================== */
+.js-crop-img-preview-area.is-empty,
+.js-load-img-preview-area.is-empty,
+.ui-dropzone-list.is-empty,
+.dropdown-options.hidden,
+.dropdown-option.is-filtered-out {
+  display: none !important;
 }
 
 /* ==========================================================================

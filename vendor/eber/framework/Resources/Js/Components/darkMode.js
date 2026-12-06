@@ -1,5 +1,6 @@
 /**
  * @function initDarkMode
+ * @scope hybrid
  * @description Gestor del tema claro/oscuro para el framework (exportado también como `darkMode`). Aplica o remueve `data-theme="dark"` en el elemento raíz `<html>`, persiste la elección en `localStorage` de forma segura (tolerante a modo privado o iframes restringidos) y sincroniza automáticamente todos los botones `.dark-mode-toggle` de la página.
  *
  * Si el usuario aún no guardó preferencia, evalúa `window.fmeDefaultTheme` (`'dark'`, `'light'` o `'system'`) y la media query del sistema `prefers-color-scheme: dark` (cuando `autoDetect` está activo), reaccionando en vivo si el sistema operativo cambia de tema.
@@ -215,6 +216,7 @@ export function initDarkMode(config = {}) {
   document.addEventListener('contentUpdated', onDomReady);
   document.addEventListener('remoteContentUpdated', onDomReady);
   document._hasDarkModeDelegate = true;
+  window.toggleTheme = toggleTheme;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', onDomReady, { once: true });
@@ -247,6 +249,9 @@ export function initDarkMode(config = {}) {
     }
     if (_dmActiveController === controller) {
       _dmActiveController = null;
+    }
+    if (window.toggleTheme === toggleTheme) {
+      delete window.toggleTheme;
     }
   };
 

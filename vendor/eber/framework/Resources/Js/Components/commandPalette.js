@@ -1,5 +1,6 @@
 /**
  * @function commandPalette
+ * @scope hybrid
  * @description Paleta de comandos rápida (`Ctrl+K` / `Cmd+K` o clic en `[data-command-open]`) con búsqueda instantánea multi-campo (`label`, `description`, `group`, `keywords`), navegación por teclado (`ArrowUp`/`ArrowDown`/`Enter`/`Escape`/`Tab` trap) y accesibilidad ARIA (`role="dialog"`, `role="combobox"`, `role="listbox"`).
  *
  * Permite declarar comandos tanto mediante nodos HTML `[data-command-item]` como mediante un bloque JSON embebido `<script type="application/json" data-command-items>`. Al seleccionar un comando con `data-href` seguro (rutas relativas `/` o `http(s)://`), navega automáticamente; si usa `data-action`, dispara el evento `fme:command` en `document`.
@@ -170,14 +171,22 @@ export function commandPalette() {
 
   function acquireScrollLock() {
     if (!document.body || hasScrollLock) return;
+    hasScrollLock = true;
+    if (window.FmeUi && typeof window.FmeUi.acquireScrollLock === 'function') {
+      window.FmeUi.acquireScrollLock('fme-command-palette');
+      return;
+    }
     previousOverflow = document.body.style.overflow || '';
     document.body.style.overflow = 'hidden';
-    hasScrollLock = true;
   }
 
   function releaseScrollLock() {
     if (!document.body || !hasScrollLock) return;
     hasScrollLock = false;
+    if (window.FmeUi && typeof window.FmeUi.releaseScrollLock === 'function') {
+      window.FmeUi.releaseScrollLock('fme-command-palette');
+      return;
+    }
     if (previousOverflow) {
       document.body.style.overflow = previousOverflow;
     } else {

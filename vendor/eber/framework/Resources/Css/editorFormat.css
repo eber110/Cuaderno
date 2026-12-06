@@ -6,6 +6,7 @@
 
 
 /* Contenedor principal del contenido */
+@layer components {
 .post-content {
 
   font-family: var(--font, sans-serif);
@@ -512,3 +513,4 @@
   text-underline-offset: 3px;
 
 }
+} /* fin @layer components */

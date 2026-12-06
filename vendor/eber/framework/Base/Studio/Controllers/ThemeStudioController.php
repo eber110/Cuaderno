@@ -1128,6 +1128,10 @@ class ThemeStudioController extends Control
 
     $cssParts = [
       ".selectAndCropImage, .loadImgModern, .file-dropzone { display: none; }",
+      ":where(.floating-scroll-track) { position: fixed; right: 0; z-index: 100080; width: calc(var(--fs-width, 8px) + var(--fs-hover-expand, 4px) + var(--fs-offset-right, 3px) * 2); color: var(--back-color2, var(--text-primary, #888)); background: transparent; pointer-events: auto; user-select: none; -webkit-user-select: none; touch-action: none; }",
+      ":where(.floating-scroll-track.is-container-scroll) { position: fixed; right: auto; bottom: auto; z-index: 100450; --fs-width: 6px; --fs-hover-expand: 2px; --fs-offset-right: 2px; }",
+      ".floating-scroll-track[hidden] { display: none !important; }",
+      ":where(.floating-scroll-thumb) { position: absolute; top: 0; right: var(--fs-offset-right, 3px); width: var(--fs-width, 8px); border-radius: 999px; background-color: currentColor; opacity: var(--fs-opacity, 0.65); transition: width 0.15s ease, opacity 0.2s ease; cursor: grab; will-change: transform, width, opacity; touch-action: none; }",
       (string)@file_get_contents($resDir . '/Css/formComponents.css'),
     ];
     $css = str_ireplace('</style', '<\/style', implode("\n\n", $cssParts));

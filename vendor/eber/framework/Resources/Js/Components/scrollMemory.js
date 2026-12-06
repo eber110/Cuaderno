@@ -2,6 +2,7 @@
  * Persistencia y restauración instantánea en `sessionStorage` de la posición de scroll en contenedores por ruta.
  *
  * @function scrollMemory
+ * @scope hybrid
  * @description Guarda y restaura la posición `scrollTop` de contenedores marcados con `.scroll-memory` o
  *              `[data-scroll-memory]` usando claves únicas por elemento y `window.location.pathname`.
  *              Evita saltos visuales mediante restauración instantánea (`scroll-behavior: auto`),

@@ -2,6 +2,7 @@
  * Generador de fondos dinámicos en patrón Canvas (texto, símbolos o iconos SVG) acelerado por hardware.
  *
  * @function backgroundMotionText
+ * @scope hybrid
  * @description Renderiza fondos en patrón repetitivo sobre `document.body` o sobre contenedores
  *              declarativos (`.background-motion-text` o `[data-bmt]`) mediante un único Tile Canvas
  *              offscreen y `CanvasPattern` O(1) por cuadro. Soporta rotación continua de 360°,
@@ -946,7 +947,7 @@ export class BackgroundMotionText {
   }
 
   setRotate(rotate) {
-    const next = Boolean(rotate);
+    const next = _bmtParseBool(rotate, false);
     if (this.rotate !== next) {
       this.rotate = next;
       this._rebuildSpriteAndTile();
@@ -957,7 +958,7 @@ export class BackgroundMotionText {
   }
 
   setMoveBg(moveBg) {
-    this.moveBg = Boolean(moveBg);
+    this.moveBg = _bmtParseBool(moveBg, true);
     this._syncAnimationState();
     return this;
   }

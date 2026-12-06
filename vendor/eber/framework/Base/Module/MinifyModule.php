@@ -223,6 +223,25 @@ class MinifyModule
       }
     }
 
+    usort($frameworkCssFiles, static function (string $a, string $b): int {
+      static $priority = [
+        '_config-normalize.css' => 0,
+        'styles.css' => 1,
+        'form.css' => 2,
+        'moduleJsStyle.css' => 3,
+        'formComponents.css' => 4,
+        'sortable.css' => 5,
+        'text-animator.css' => 6,
+        'editorFormat.css' => 7,
+        'skeleton.css' => 8,
+      ];
+      $ba = basename($a);
+      $bb = basename($b);
+      $pa = $priority[$ba] ?? 100;
+      $pb = $priority[$bb] ?? 100;
+      return $pa !== $pb ? ($pa <=> $pb) : strcmp($ba, $bb);
+    });
+
     $new_arch = array_merge(
       $themeConfigFiles,
       $fontProjectFiles,

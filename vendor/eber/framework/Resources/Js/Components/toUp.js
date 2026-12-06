@@ -1,5 +1,6 @@
 /**
  * @function toUp
+ * @scope global
  * @description Genera automáticamente un botón flotante accesible `<button type="button" id="toUp">` para regresar suavemente al inicio de la página (`window.scrollTo`). Permanece oculto mientras el usuario está en la parte superior, aparece al superar una altura de pantalla (`window.scrollY > window.innerHeight`) y se oculta tras 1 segundo de inactividad del ratón manteniendo visibilidad mientras tenga hover o foco de teclado.
  *
  * Sus estilos base en `Resources/Css/moduleJsStyle.css` están envueltos en `:where(#toUp)` con especificidad `(0,0,0)`, de modo que cualquier clase utilitaria pasada en `class_style` (ej. `'back6 textw shadow br50'`) o regla CSS propia de la vista sobrescribe colores, tamaño y posición sin `!important`.
@@ -307,6 +308,7 @@ export function toUp(class_style = '') {
       if (destroyed) return;
       if (isPastThreshold()) {
         show();
+        scheduleInactivityHide();
       } else {
         clearMouseTimeout();
         hide(false);

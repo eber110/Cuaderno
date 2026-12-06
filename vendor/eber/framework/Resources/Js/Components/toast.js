@@ -1,5 +1,6 @@
 /**
  * @function toastTrigger
+ * @scope hybrid
  * @description Sistema de notificaciones flotantes *toast* con doble modo de uso: declarativo en HTML mediante disparadores `.toast-trigger` y programático desde JavaScript con `toast(message, type, duration, animated)` (expuesto también como `window.toast`).
  *
  * Crea automáticamente el contenedor `#toast-container` en `document.body`, apila múltiples notificaciones con accesibilidad (`role="status"`, `aria-live="polite"`), pausa el temporizador al pasar el cursor (`mouseenter` / `mouseleave`), carga iconos SVG desde `aaSvgStore` (`check`, `xmark`, `triangle-exclamation-fill`, `info` con fallback Unicode) y soporta animación GSAP opcional.
@@ -169,6 +170,16 @@ function _toastMountSvg(targetEl, iconName) {
     });
 }
 
+function _toastParseBool(value, fallback = false) {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value !== 0;
+  const norm = String(value).trim().toLowerCase();
+  if (norm === 'false' || norm === '0' || norm === 'no' || norm === 'off') return false;
+  if (norm === 'true' || norm === '1' || norm === 'yes' || norm === 'on') return true;
+  return fallback;
+}
+
 export function toast(message, type = 'info', duration = 3000, animated = false) {
   if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body) {
     return null;
@@ -176,7 +187,7 @@ export function toast(message, type = 'info', duration = 3000, animated = false)
 
   const gsapLib = _toastGetGsap();
   const reducedMotion = _toastPrefersReducedMotion();
-  const useAnimation = Boolean(gsapLib) && Boolean(animated) && !reducedMotion;
+  const useAnimation = Boolean(gsapLib) && _toastParseBool(animated, false) && !reducedMotion;
 
   let container = document.getElementById('toast-container');
   if (!container) {

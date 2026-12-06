@@ -1,10 +1,36 @@
+/* ==========================================================================
+   🧭 ESCALA GLOBAL DE CAPAS (Z-INDEX) Y ESTILOS BASE DE MÓDULOS JS
+   ========================================================================== */
+:root {
+  --z-dropdown: 1000;
+  --z-modal-menu: 1000;
+  --z-combobox: 1000;
+  --z-to-up: 1000;
+  --z-hamburger: 100050;
+  --z-floating-scroll-global: 100080;
+  --z-drawer-backdrop: 100090;
+  --z-drawer: 100100;
+  --z-modal: 100200;
+  --z-floating-backdrop: 100290;
+  --z-popover: 100300;
+  --z-crop-modal: 100400;
+  --z-floating-scroll-box: 100450;
+  --z-confirm: 100500;
+  --z-command-palette: 100500;
+  --z-sortable-avatar: 100550;
+  --z-tooltip: 100600;
+  --z-toast: 100600;
+  --z-notification: 100700;
+}
+
+@layer components {
 /* CAROUSEL - Estilos base para evitar FOUC y cascada sobrescribible */
 :where(.carousel) {
   position: relative;
   overflow: hidden;
 }
 
-:where(.carousel:not([data-carousel-ready])) {
+:where(html.js-loading .carousel:not([data-carousel-ready])) {
   opacity: 0;
   visibility: hidden;
 }
@@ -77,7 +103,7 @@
   overflow: hidden;
 }
 
-:where(.image-gallery:not([data-gallery-ready])) {
+:where(html.js-loading .image-gallery:not([data-gallery-ready])) {
   opacity: 0;
   visibility: hidden;
 }
@@ -94,12 +120,12 @@
   width: 100%;
 }
 
-:where(.image-gallery:not([data-gallery-ready]):not(.gallery-fade)) :where(.gallery-main) {
+:where(html.js-loading .image-gallery:not([data-gallery-ready]):not(.gallery-fade)) :where(.gallery-main) {
   display: flex;
   flex-wrap: nowrap;
 }
 
-:where(.image-gallery:not([data-gallery-ready]):not(.gallery-fade)) :where(.gallery-item) {
+:where(html.js-loading .image-gallery:not([data-gallery-ready]):not(.gallery-fade)) :where(.gallery-item) {
   flex: 0 0 100%;
   width: 100%;
 }
@@ -292,31 +318,31 @@ html[data-theme="light"] .no-drak-light {
 /* ==========================================================================
    🎛️ VERTICAL MENU & REMOTE CONTENT - Evitar FOUC antes del procesado por JS
    ========================================================================== */
-.vertical-menu:not([data-menu-ready]) {
+:where(html.js-loading .vertical-menu:not([data-menu-ready])) {
   opacity: 0;
   visibility: hidden;
 }
 
-.vertical-menu[data-menu-ready] {
+:where(.vertical-menu[data-menu-ready]) {
   opacity: 1;
   visibility: visible;
 }
 
-.vertical-menu.animated[data-menu-ready] {
+:where(.vertical-menu.animated[data-menu-ready]) {
   transition: opacity 0.15s ease-in-out;
 }
 
-.remote-container:not([data-container-ready]) {
+:where(html.js-loading .remote-container:not([data-container-ready])) {
   opacity: 0;
   visibility: hidden;
 }
 
-.remote-container[data-container-ready] {
+:where(.remote-container[data-container-ready]) {
   opacity: 1;
   visibility: visible;
 }
 
-.remote-container.animated[data-container-ready] {
+:where(.remote-container.animated[data-container-ready]) {
   transition: opacity 0.15s ease-in-out;
 }
 
@@ -380,7 +406,7 @@ html[data-theme="light"] .no-drak-light {
 :where(.floating-scroll-track) {
   position: fixed;
   right: 0;
-  z-index: 2147483647;
+  z-index: var(--z-floating-scroll-global, 100080);
   width: calc(var(--fs-width, 8px) + var(--fs-hover-expand, 4px) + var(--fs-offset-right, 3px) * 2);
   color: var(--back-color2, var(--text-primary, #888));
   background: transparent;
@@ -388,6 +414,20 @@ html[data-theme="light"] .no-drak-light {
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
+}
+
+:where(.floating-scroll-track.is-container-scroll) {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  z-index: var(--z-floating-scroll-box, 100450);
+  --fs-width: 6px;
+  --fs-hover-expand: 2px;
+  --fs-offset-right: 2px;
 }
 
 :where(.floating-scroll-track[hidden]) {
@@ -430,7 +470,7 @@ html[data-theme="light"] .no-drak-light {
   position: fixed;
   bottom: var(--to-up-bottom, 20px);
   right: var(--to-up-right, 10px);
-  z-index: var(--to-up-z, 1000);
+  z-index: var(--to-up-z, var(--z-to-up, 1000));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -487,7 +527,7 @@ html[data-theme="light"] .no-drak-light {
 :where(.fme-confirm-overlay) {
   position: fixed;
   inset: 0;
-  z-index: 999999;
+  z-index: var(--z-confirm, 100500);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -586,7 +626,7 @@ html[data-theme="light"] .no-drak-light {
 :where(.fme-drawer-backdrop) {
   position: fixed;
   inset: 0;
-  z-index: 99997;
+  z-index: var(--z-drawer-backdrop, 100090);
   background: rgba(0, 0, 0, 0.48);
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
@@ -600,7 +640,7 @@ html[data-theme="light"] .no-drak-light {
 
 :where(.fme-drawer, [data-drawer]) {
   position: fixed;
-  z-index: 99998;
+  z-index: var(--z-drawer, 100100);
   background: var(--body, #ffffff);
   color: var(--text-primary, #111827);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
@@ -657,7 +697,7 @@ html[data-theme="light"] .no-drak-light {
 :where(.fme-command-overlay) {
   position: fixed;
   inset: 0;
-  z-index: 999999;
+  z-index: var(--z-command-palette, 100500);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -760,7 +800,7 @@ html[data-theme="light"] .no-drak-light {
   left: 0;
   right: 0;
   top: 100%;
-  z-index: 1000;
+  z-index: var(--z-combobox, 1000);
   max-height: 220px;
   overflow-y: auto;
   margin: 4px 0 0 0;
@@ -880,7 +920,7 @@ html[data-theme="light"] .no-drak-light {
    ========================================================================== */
 :where(.tooltip-popup) {
   position: fixed;
-  z-index: 999999;
+  z-index: var(--z-tooltip, 100600);
   pointer-events: none;
   background: rgba(0, 0, 0, 0.85);
   color: #ffffff;
@@ -909,7 +949,7 @@ html[data-theme="light"] .no-drak-light {
   position: fixed;
   bottom: var(--toast-bottom, 20px);
   right: var(--toast-right, 20px);
-  z-index: var(--toast-z, 999999);
+  z-index: var(--toast-z, var(--z-toast, 100600));
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -975,7 +1015,7 @@ html[data-theme="light"] .no-drak-light {
    📣 NOTIFICATION - Notificaciones por parámetros URL (#divNotification)
    ========================================================================== */
 :where(#divNotification) {
-  z-index: var(--notification-z, 900000000);
+  z-index: var(--notification-z, var(--z-notification, 100700));
 }
 
 :where(#containerNotification) {
@@ -1016,7 +1056,7 @@ html[data-theme="light"] .no-drak-light {
   box-sizing: border-box;
   background-color: var(--modal-overlay-bg, rgba(14, 33, 60, 0.2));
   backdrop-filter: var(--modal-overlay-blur, blur(5px));
-  z-index: var(--modal-z, 99999);
+  z-index: var(--modal-z, var(--z-modal, 100200));
 }
 
 :where(.modal-overlay[data-animating="true"]) {
@@ -1050,9 +1090,16 @@ html[data-theme="light"] .no-drak-light {
    ========================================================================== */
 :where(.content-modal-menu) {
   position: fixed;
-  z-index: var(--modal-menu-z, 900);
+  z-index: var(--modal-menu-z, var(--z-modal-menu, 1000));
   padding: 0;
   text-align: left;
+}
+
+:where(.modal-overlay, .fme-drawer, [data-drawer], .hamburger-menu) :where(.content-modal-menu, .fme-combobox-list, [data-combobox-list]),
+:where(body > .content-modal-menu),
+:where(body > .fme-combobox-list),
+:where(body > [data-combobox-list]) {
+  z-index: var(--z-popover, 100300);
 }
 
 :where(.content-modal-menu[data-modal-align="right"]) {
@@ -1104,5 +1151,59 @@ html[data-theme="light"] .no-drak-light {
    ========================================================================== */
 :where(a[data-href]) {
   cursor: pointer;
+}
+} /* fin @layer components */
+
+/* ==========================================================================
+   🛡️ ESTADOS FUNCIONALES CRÍTICOS (Por encima de @layer y utilidades JIT)
+   ========================================================================== */
+.hidden {
+  display: none !important;
+}
+
+html.has-floating-scroll,
+html.has-floating-scroll body {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+  scrollbar-gutter: auto !important;
+}
+
+html.has-floating-scroll::-webkit-scrollbar,
+html.has-floating-scroll body::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+.floating-scroll-track[hidden] {
+  display: none !important;
+}
+
+.carousel:not(.carousel-slide):not(.carousel-slide-continuous):not(.carousel-fade) .carousel-item:not(.active) {
+  display: none;
+}
+
+html[data-theme="dark"] .dm-icon-light,
+html:not([data-theme="dark"]) .dm-icon-dark,
+.dm-icon-light.hidden,
+.dm-icon-dark.hidden {
+  display: none !important;
+}
+
+.fme-combobox-list.hidden,
+[data-combobox-list].hidden,
+.fme-combobox-item.hidden,
+.fme-combobox-empty.hidden,
+.fme-datatable tbody tr.hidden,
+[data-datatable] tbody tr.hidden,
+.fme-datatable-empty.hidden,
+#toUp.hidden,
+.content-modal-menu.hidden,
+.accordion-content.hidden,
+.tab-content.hidden,
+.vertical-menu-content.hidden,
+.remote-content.hidden {
+  display: none !important;
 }
 

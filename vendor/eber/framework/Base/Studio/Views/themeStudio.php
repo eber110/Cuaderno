@@ -15,6 +15,8 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
   <?php endif; ?>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎨</text></svg>">
   <style>
+    @layer normalize, base, components;
+
     :root {
       --ts-bg: #0f172a;
       --ts-surface: #1e293b;
@@ -31,7 +33,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       --ts-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    @layer normalize {
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+    }
     body {
       font-family: var(--ts-font);
       background: var(--ts-bg);
@@ -5634,6 +5638,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         if (iframeScrollInstance) {
           iframeScrollInstance.destroy();
           iframeScrollInstance = null;
+        }
+        if (win.__floatingScrollInstance && typeof win.__floatingScrollInstance.destroy === 'function') {
+          win.__floatingScrollInstance.destroy();
         }
 
         // Asegurar que la clase has-floating-scroll esté en html

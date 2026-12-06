@@ -1,5 +1,6 @@
 /**
  * @module animations
+ * @scope hybrid
  * @description Sistema híbrido de animaciones CSS y GSAP del framework. Registra los efectos GSAP equivalentes a las clases CSS nativas (`fadeIn`, `slideInLeft/Right/Top/Bottom`, `zoomIn/Out`, `scaleIn/Out`, `bounceIn/Out`, `spin`, `pulse`, `pulseOnce`), expone `window.animate(element, effect, options)` con fallback transparente a keyframes CSS y activa interacciones de ratón (`.hover-*`) por delegación global.
  *
  * En scroll, coordina contenedores `.observer` y clases `ob-*` delegando en `scrollObserver.js`, y procesa elementos autónomos `[data-animate]` usando `ScrollTrigger` (si GSAP está cargado) o un `IntersectionObserver` único compartido con `WeakMap`.

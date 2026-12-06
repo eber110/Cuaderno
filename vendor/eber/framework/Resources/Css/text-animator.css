@@ -21,6 +21,7 @@
 /* ==========================================================
  * 0. CLASE BASE
  * ========================================================== */
+@layer components {
 :where(.text-animation) {
   display: inline-block;
   will-change: transform, opacity;
@@ -256,3 +257,4 @@
     transform: none;
   }
 }
+} /* fin @layer components */

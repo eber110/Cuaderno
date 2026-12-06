@@ -204,14 +204,22 @@ export function drawer() {
 
   function acquireScrollLock() {
     if (!document.body || hasScrollLock) return;
+    hasScrollLock = true;
+    if (window.FmeUi && typeof window.FmeUi.acquireScrollLock === 'function') {
+      window.FmeUi.acquireScrollLock('fme-drawer');
+      return;
+    }
     previousOverflow = document.body.style.overflow || '';
     document.body.style.overflow = 'hidden';
-    hasScrollLock = true;
   }
 
   function releaseScrollLock() {
     if (!document.body || !hasScrollLock) return;
     hasScrollLock = false;
+    if (window.FmeUi && typeof window.FmeUi.releaseScrollLock === 'function') {
+      window.FmeUi.releaseScrollLock('fme-drawer');
+      return;
+    }
     if (previousOverflow) {
       document.body.style.overflow = previousOverflow;
     } else {

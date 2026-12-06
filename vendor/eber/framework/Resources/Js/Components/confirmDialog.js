@@ -122,8 +122,12 @@ function _cdApplyClasses(el, extraClass) {
 function _cdAcquireScrollLock() {
   if (!document.body) return;
   if (_cdLockCount === 0) {
-    _cdSavedBodyOverflow = document.body.style.overflow || '';
-    document.body.style.overflow = 'hidden';
+    if (typeof window !== 'undefined' && window.FmeUi && typeof window.FmeUi.acquireScrollLock === 'function') {
+      window.FmeUi.acquireScrollLock('fme-confirm-dialog');
+    } else {
+      _cdSavedBodyOverflow = document.body.style.overflow || '';
+      document.body.style.overflow = 'hidden';
+    }
   }
   _cdLockCount += 1;
 }
@@ -132,12 +136,17 @@ function _cdReleaseScrollLock() {
   if (!document.body || _cdLockCount <= 0) return;
   _cdLockCount -= 1;
   if (_cdLockCount === 0) {
-    if (_cdSavedBodyOverflow) {
-      document.body.style.overflow = _cdSavedBodyOverflow;
+    if (typeof window !== 'undefined' && window.FmeUi && typeof window.FmeUi.releaseScrollLock === 'function') {
+      window.FmeUi.releaseScrollLock('fme-confirm-dialog');
+      _cdSavedBodyOverflow = '';
     } else {
-      document.body.style.removeProperty('overflow');
+      if (_cdSavedBodyOverflow) {
+        document.body.style.overflow = _cdSavedBodyOverflow;
+      } else {
+        document.body.style.removeProperty('overflow');
+      }
+      _cdSavedBodyOverflow = '';
     }
-    _cdSavedBodyOverflow = '';
   }
 }
 

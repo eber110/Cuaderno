@@ -1,5 +1,6 @@
 /**
  * @function hideNavigationPath
+ * @scope global
  * @description Oculta las URLs de destino en la barra de estado inferior del navegador removiendo el atributo `href` de los enlaces `<a>` en reposo y guardando su ruta en `data-href`. Utiliza delegación O(1) en `document` (sin listeners individuales por enlace), restaura `href` temporalmente durante interacciones reales (`mousedown`, `contextmenu`, `focusin`, `dragstart`, `Ctrl/Shift/Meta+Click`), soporta clic central (`auxclick`), navegación por teclado (`Enter`/`Espacio`) y `MutationObserver` agrupado con `requestAnimationFrame` para enlaces añadidos dinámicamente.
  *
  * Por seguridad y compatibilidad funcional, omite automáticamente enlaces con atributo `download`, anclas `#...`, esquemas `javascript:`, `mailto:`, `tel:` y `sms:`. Cuando navega a `target="_blank"` o con botón central del ratón, abre la nueva pestaña con `'noopener,noreferrer'`.

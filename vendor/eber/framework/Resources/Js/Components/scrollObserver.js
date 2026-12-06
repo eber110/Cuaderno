@@ -1,5 +1,6 @@
 /**
  * @module scrollObserver
+ * @scope hybrid
  * @description Motor universal de detección de scroll basado en `IntersectionObserver` con pools compartidos por `(root, rootMargin)` para evitar crear decenas de observadores independientes. Activa automáticamente animaciones en contenedores `.observer`, elementos autónomos `ob-*` / `[data-observe]` y textos `.text-animation` al entrar en el viewport.
  *
  * Soporta umbrales granulares responsive (`ob-20`, `ob-desk-50`, `ob-mid-30`, `ob-sml-10`), retardos (`dl-200`, `dl-desk-150`, `dl-1s`) y duraciones (`dur-400`, `duration-1s`), además de compatibilidad total con elementos `<svg>` mediante lectura segura de clases (`getAttribute('class')`).

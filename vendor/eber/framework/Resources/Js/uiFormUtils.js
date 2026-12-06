@@ -652,6 +652,60 @@
     }
   }
 
+  const _scrollLockOwners = new Set();
+  let _savedScrollLockOverflow = null;
+
+  /**
+   * Bloquea el scroll del documento de forma segura mediante conteo de referencias.
+   * Evita que múltiples overlays apilados desbloqueen el scroll prematuramente.
+   *
+   * @param {string} [ownerId='default'] Identificador único del overlay solicitante.
+   * @returns {number} Cantidad de bloqueos activos.
+   */
+  function acquireScrollLock(ownerId = 'default') {
+    if (typeof document === 'undefined') return 0;
+    const id = String(ownerId || 'default');
+    const wasEmpty = _scrollLockOwners.size === 0;
+    _scrollLockOwners.add(id);
+    if (wasEmpty) {
+      const docEl = document.documentElement;
+      const body = document.body;
+      _savedScrollLockOverflow = {
+        html: docEl ? docEl.style.overflow : '',
+        body: body ? body.style.overflow : ''
+      };
+      if (docEl) docEl.style.overflow = 'hidden';
+      if (body) body.style.overflow = 'hidden';
+      try {
+        document.dispatchEvent(new CustomEvent('fme:scroll-lock', { detail: { owner: id, count: _scrollLockOwners.size } }));
+      } catch (_) {}
+    }
+    return _scrollLockOwners.size;
+  }
+
+  /**
+   * Libera el bloqueo de scroll de un overlay específico y restaura `overflow` solo al quedar en 0.
+   *
+   * @param {string} [ownerId='default'] Identificador del overlay a liberar.
+   * @returns {number} Cantidad restante de bloqueos activos.
+   */
+  function releaseScrollLock(ownerId = 'default') {
+    if (typeof document === 'undefined') return 0;
+    const id = String(ownerId || 'default');
+    _scrollLockOwners.delete(id);
+    if (_scrollLockOwners.size === 0 && _savedScrollLockOverflow !== null) {
+      const docEl = document.documentElement;
+      const body = document.body;
+      if (docEl) docEl.style.overflow = _savedScrollLockOverflow.html;
+      if (body) body.style.overflow = _savedScrollLockOverflow.body;
+      _savedScrollLockOverflow = null;
+      try {
+        document.dispatchEvent(new CustomEvent('fme:scroll-unlock', { detail: { owner: id, count: 0 } }));
+      } catch (_) {}
+    }
+    return _scrollLockOwners.size;
+  }
+
   window.FmeUi = {
     UI_CSS_VARS,
     ICONS,
@@ -669,6 +723,8 @@
     createSheetHandle,
     attachFloatingScroll,
     detachFloatingScroll,
-    syncAllFloatingScrolls
+    syncAllFloatingScrolls,
+    acquireScrollLock,
+    releaseScrollLock
   };
 })();

@@ -28,70 +28,319 @@ class JsRegistryService
   ];
 
   /**
-   * Señales conocidas para auto-detección precisa de componentes y librerías en vistas/segmentos.
+   * Especificación declarativa de los 56 módulos del framework:
+   * - scope: core | global | hybrid | local
+   * - patterns: regex PCRE estrictos (con límites de palabra/clase/contexto)
+   * - requires: dependencias transitivas en runtime
    */
-  private const COMPONENT_HINTS = [
-    'initDarkMode' => ['dark-mode-toggle', 'data-theme', 'toggleTheme', 'initDarkMode', 'dm-icon-light', 'dm-icon-dark'],
-    'initResponsiveVisibility' => ['no-phone', 'no-tablet', 'no-desk', 'no-dark-mode', 'no-light-mode', 'data-hide-', 'data-show-', 'hide-sm', 'hide-md', 'hide-lg'],
-    'toUp' => ['toUp', '#toUp', 'to-up'],
-    'notification' => ['notification', 'data-notification'],
-    'modal' => ['modal-btn', 'data-modal', 'modal-close-button', 'content-modal'],
-    'modalMenu' => ['modal-menu', 'modalMenu', 'content-modal-menu'],
-    'accordion' => ['accordion', 'data-accordion', 'open-all', 'accordion-header'],
-    'tabs' => ['tabs', 'data-tab', 'tab-btn'],
-    'tooltip' => ['tooltip', 'data-tooltip'],
-    'carousel' => ['carousel', 'data-carousel'],
-    'inlineCarousel' => ['inline-carousel', 'inlineCarousel'],
-    'dropdown' => ['dropdown', 'data-dropdown'],
-    'copyToClipboard' => ['copy-btn', 'data-copy', 'copyToClipboard'],
-    'toastTrigger' => ['toast', 'data-toast'],
-    'imageGallery' => ['image-gallery', 'gallery-item'],
-    'hamburgerMenu' => ['hamburger', 'menu-toggle', 'closed-hamburger', 'hamburger-overlay'],
-    'sidebar' => ['sidebar', 'data-sidebar', 'sidebar-sticky'],
-    'verticalMenu' => ['vertical-menu', 'verticalMenu', 'open-all'],
-    'codeBlock' => ['code-block', 'pre code'],
-    'cropImage' => ['crop-image', 'cropImage'],
-    'cutPhrase' => ['cut-phrase', 'cutPhrase'],
-    'textLimiter' => ['text-limiter', 'textLimiter'],
-    'textAnimator' => ['text-animator', 'textAnimator'],
-    'scrollObserver' => ['scroll-observer', 'data-animate', 'observe-'],
-    'scrollMemory' => ['scrollMemory', 'scroll-memory'],
-    'floatingScroll' => ['floating-scroll', 'floatingScroll'],
-    'sortableContent' => ['sortable', 'sortableContent'],
-    'autoSubmitForm' => ['auto-submit', 'autoSubmitForm'],
-    'formComponents' => ['fme-input', 'fme-select', 'fme-checkbox', 'fme-radio', 'fme-switch', 'fme-field'],
-    'multiStepForm' => ['multi-step', 'multiStepForm'],
-    'repeat_camp' => ['repeat-camp', 'repeat_camp'],
-    'datePicker' => ['fme-date', 'datePicker', 'data-datepicker'],
-    'timePicker' => ['fme-time', 'timePicker', 'data-timepicker'],
-    'rangeSlider' => ['fme-range', 'rangeSlider', 'data-range'],
-    'passwordInput' => ['fme-password', 'passwordInput'],
-    'otpCodeInput' => ['fme-otp', 'otpCodeInput'],
-    'tagsInput' => ['fme-tags', 'tagsInput'],
-    'stepperInput' => ['fme-stepper', 'stepperInput'],
-    'ratingInput' => ['fme-rating', 'ratingInput'],
-    'fileDropzone' => ['fme-dropzone', 'fileDropzone'],
-    'remoteContent' => ['data-remote', 'remoteContent'],
-    'backgroundMotionText' => ['background-motion-text', 'data-bmt', 'data-bmt-content', 'backgroundMotionText'],
-    'loadImgModern' => ['data-src', 'lazy-img', 'loadImgModern'],
-    'protectedMenuImage' => ['protected-img', 'protectedMenuImage'],
-    'hideNavigationPath' => ['hideNavigationPath', 'data-hide-nav'],
-    'animations' => ['animate-', 'data-anim'],
-    'portfolioAnimation' => ['portfolioAnimation', 'portfolio-anim'],
-    'contact' => ['contact-form', 'contactForm'],
-    'savePost' => ['save-post', 'savePost'],
-    'adjustSizeHeight' => ['size-height', 'data-size-subtract', 'adjustSizeHeight', 'adjust-height'],
-    'http' => ['httpRequest', 'httpClient'],
-    'confirmDialog' => ['confirmDialog', 'fme-confirm'],
-    'dataTable' => ['fme-datatable', 'data-datatable', 'dataTable'],
-    'combobox' => ['fme-combobox', 'data-combobox', 'combobox'],
-    'drawer' => ['fme-drawer', 'data-drawer', 'data-drawer-open', 'drawer'],
-    'commandPalette' => ['fme-command-palette', 'data-command-palette', 'data-command-open', 'commandPalette'],
+  private const MODULE_SPECS = [
+    // Núcleo (7)
+    'aaSvgStore' => [
+      'scope' => 'core',
+      'patterns' => ['/\bsvg\s*\(/', '/\bdata-icon-name\b/'],
+      'requires' => [],
+    ],
+    'http' => [
+      'scope' => 'core',
+      'patterns' => ['/\bhttpRequest\s*\(/', '/\bhttpClient\b/'],
+      'requires' => [],
+    ],
+    'lang' => [
+      'scope' => 'core',
+      'patterns' => ['/\b(?:window\.)?t\s*\(/', '/\bfmeLang\b/', '/\b__\s*\(/'],
+      'requires' => [],
+    ],
+    'notification' => [
+      'scope' => 'core',
+      'patterns' => ['/\bshowNotification\s*\(/', '/#divNotification\b/', '/\bdata-notification\b/'],
+      'requires' => [],
+    ],
+    'initResponsiveVisibility' => [
+      'scope' => 'core',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])no-(?:phone|tablet|desk|dark-mode|light-mode)(?![a-zA-Z0-9_-])/'],
+      'requires' => [],
+    ],
+    'uiFormUtils' => [
+      'scope' => 'core',
+      'patterns' => ['/\bFmeUi\b/', '/\buiInput\s*\(/', '/\buiForm\s*\(/'],
+      'requires' => [],
+    ],
+    'confirmDialog' => [
+      'scope' => 'core',
+      'patterns' => ['/\bconfirmDialog\s*\(/', '/\bdata-confirm\b/'],
+      'requires' => [],
+    ],
+
+    // Globales puros (3)
+    'hideNavigationPath' => [
+      'scope' => 'global',
+      'patterns' => ['/\bhideNavigationPath\s*\(/'],
+      'requires' => [],
+    ],
+    'protectedMenuImage' => [
+      'scope' => 'global',
+      'patterns' => ['/\bprotectedMenuImage\s*\(/', '/(?<![a-zA-Z0-9_-])protected-img(?![a-zA-Z0-9_-])/'],
+      'requires' => [],
+    ],
+    'toUp' => [
+      'scope' => 'global',
+      'patterns' => ['/\btoUp\s*\(/', '/#toUp\b/'],
+      'requires' => [],
+    ],
+
+    // Híbridos global + local (8)
+    'floatingScroll' => [
+      'scope' => 'hybrid',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])floating-scroll(?![a-zA-Z0-9_-])/', '/\bFloatingScroll\b/', '/\bdata-fs-/'],
+      'requires' => [],
+    ],
+    'initDarkMode' => [
+      'scope' => 'hybrid',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])dark-mode-toggle(?![a-zA-Z0-9_-])/', '/(?<![a-zA-Z0-9_-])dm-icon-(?:light|dark)(?![a-zA-Z0-9_-])/', '/\b(?:window\.)?toggleTheme\b/', '/\binitDarkMode\b/'],
+      'requires' => [],
+    ],
+    'backgroundMotionText' => [
+      'scope' => 'hybrid',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])background-motion-text(?![a-zA-Z0-9_-])/', '/\bdata-bmt(?:-|\b)/', '/\bBackgroundMotionText\b/', '/\bbackgroundMotionText\s*\(/'],
+      'requires' => [],
+    ],
+    'scrollMemory' => [
+      'scope' => 'hybrid',
+      'patterns' => ['/\bdata-scroll-memory\b/', '/(?<![a-zA-Z0-9_-])scroll-memory(?![a-zA-Z0-9_-])/', '/\bdata-scroll-forward-container\b/', '/(?<![a-zA-Z0-9_-])(?:back-card-container|user-profile-preview|preview-profile)(?![a-zA-Z0-9_-])/', '/\bscrollMemory\s*\(/'],
+      'requires' => [],
+    ],
+    'scrollObserver' => [
+      'scope' => 'hybrid',
+      'patterns' => ['/\bclass\s*=\s*["\'][^"\']*(?<![a-zA-Z0-9_-])observer(?![a-zA-Z0-9_-])/i', '/(?<![a-zA-Z0-9_-])ob-(?:desk-|mid-|sml-)?\d+(?![a-zA-Z0-9_-])/', '/\bdata-animate\b/', '/\bscrollObserver\b/'],
+      'requires' => [],
+    ],
+    'animations' => [
+      'scope' => 'hybrid',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:slide-in-(?:bottom|top|left|right)|fade-in|animate-(?:slow|slower|fast|infinite)|hover-(?:scale(?:-soft)?|lift(?:-ns|-no-shadow)?|shrink|tilt|spin|glow|arrow|slide-right))(?![a-zA-Z0-9_-])/', '/\bwindow\.animate\b/', '/\banimations\s*\(/'],
+      'requires' => [],
+    ],
+    'commandPalette' => [
+      'scope' => 'hybrid',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])fme-command-palette(?![a-zA-Z0-9_-])/', '/\bdata-command-palette\b/', '/\bdata-command-open\b/', '/\bcommandPalette\s*\(/'],
+      'requires' => [],
+    ],
+    'toastTrigger' => [
+      'scope' => 'hybrid',
+      'patterns' => ['/\bdata-toast\b/', '/\b(?:window\.)?toast\s*\(/', '/\btoastTrigger\b/'],
+      'requires' => [],
+    ],
+
+    // Locales (38)
+    'accordion' => [
+      'scope' => 'local',
+      'patterns' => ['/\bclass\s*=\s*["\'][^"\']*(?<![a-zA-Z0-9_-])accordion(?![a-zA-Z0-9_-])/i', '/(?<![a-zA-Z0-9_-])accordion-(?:header|content|item)(?![a-zA-Z0-9_-])/', '/\bdata-accordion\b/', '/\baccordion\s*\(/'],
+      'requires' => [],
+    ],
+    'adjustSizeHeight' => [
+      'scope' => 'local',
+      'patterns' => ['/\bclass\s*=\s*["\'][^"\']*(?<![a-zA-Z0-9_-])size-height(?![a-zA-Z0-9_-])/i', '/\bdata-size-subtract\b/', '/\badjustSizeHeight\s*\(/'],
+      'requires' => [],
+    ],
+    'autoSubmitForm' => [
+      'scope' => 'local',
+      'patterns' => ['/\bclass\s*=\s*["\'][^"\']*(?<![a-zA-Z0-9_-])auto-submit(?![a-zA-Z0-9_-])/i', '/\bdata-auto-submit\b/', '/\bautoSubmitForm\s*\(/'],
+      'requires' => [],
+    ],
+    'carousel' => [
+      'scope' => 'local',
+      'patterns' => ['/\bclass\s*=\s*["\'][^"\']*(?<![a-zA-Z0-9_-])carousel(?:-slide|-fade)?(?![a-zA-Z0-9_-])/i', '/(?<![a-zA-Z0-9_-])carousel-(?:inner|item|prev|next)(?![a-zA-Z0-9_-])/', '/\bdata-carousel\b/', '/\bcarousel\s*\(/'],
+      'requires' => [],
+    ],
+    'codeBlock' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:code-block|post-content)(?![a-zA-Z0-9_-])/', '/<pre[^>]*>\s*<code\b/i', '/\bcodeBlock\s*\(/'],
+      'requires' => [],
+    ],
+    'combobox' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])fme-combobox(?![a-zA-Z0-9_-])/', '/\bdata-combobox\b/', '/\bcombobox\s*\(/'],
+      'requires' => [],
+    ],
+    'copyToClipboard' => [
+      'scope' => 'local',
+      'patterns' => ['/\bclass\s*=\s*["\'][^"\']*(?<![a-zA-Z0-9_-])copy-btn(?![a-zA-Z0-9_-])/i', '/\bdata-copy(?:-target)?\b/', '/\bcopyToClipboard\s*\(/'],
+      'requires' => [],
+    ],
+    'cropImage' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])selectAndCropImage(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]cropImage[\'"]/', '/\bcropImage\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'cutPhrase' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])cut-phrase(?![a-zA-Z0-9_-])/', '/\bcutPhrase\s*\(/'],
+      'requires' => [],
+    ],
+    'dataTable' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])fme-datatable(?![a-zA-Z0-9_-])/', '/\bdata-datatable\b/', '/\bdataTable\s*\(/'],
+      'requires' => [],
+    ],
+    'datePicker' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:date-picker|fme-date)(?![a-zA-Z0-9_-])/', '/\bdata-datepicker\b/', '/\buiInput\s*\(\s*[\'"]datePicker[\'"]/', '/\bdatePicker\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'drawer' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])fme-drawer(?![a-zA-Z0-9_-])/', '/\bdata-drawer(?:-open|-close)?\b/', '/\bdrawer\s*\(/'],
+      'requires' => [],
+    ],
+    'dropdown' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])dropdown-select(?![a-zA-Z0-9_-])/', '/\bdata-dropdown\b/', '/\buiInput\s*\(\s*[\'"]dropdown[\'"]/', '/\bdropdown\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'fileDropzone' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:file-dropzone|fme-dropzone)(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]fileDropzone[\'"]/', '/\bfileDropzone\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'formComponents' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:checkbox-switch|color-picker|ui-(?:textarea|text-input))(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"](?:textInput|textarea|colorPicker|switch|checkbox|radio)[\'"]/', '/\bformComponents\s*\(/'],
+      'requires' => [],
+    ],
+    'hamburgerMenu' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:hamburger-(?:menu|toggle|overlay)|closed-hamburger)(?![a-zA-Z0-9_-])/', '/\bhamburgerMenu\s*\(/'],
+      'requires' => [],
+    ],
+    'imageGallery' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:image-gallery|gallery-(?:item|main|thumbs))(?![a-zA-Z0-9_-])/', '/\bimageGallery\s*\(/'],
+      'requires' => [],
+    ],
+    'inlineCarousel' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:inline-carousel|ic-track)(?![a-zA-Z0-9_-])/', '/\binlineCarousel\s*\(/'],
+      'requires' => [],
+    ],
+    'loadImgModern' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])loadImgModern(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]loadImgModern[\'"]/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'modal' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:modal-btn|modal-close-button)(?![a-zA-Z0-9_-])/', '/\bmodal\s*\(/'],
+      'requires' => [],
+    ],
+    'modalMenu' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:open-modal-menu|content-modal-menu)(?![a-zA-Z0-9_-])/', '/\bmodalMenu\s*\(/'],
+      'requires' => [],
+    ],
+    'multiStepForm' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])multi-step-form(?![a-zA-Z0-9_-])/', '/\bdata-multi-step\b/', '/\bclass\s*=\s*["\'][^"\']*(?<![a-zA-Z0-9_-])form-step(?![a-zA-Z0-9_-])/i', '/\buiForm\s*\(/', '/\bmultiStepForm\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'otpCodeInput' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:otp-input|fme-otp)(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]otpCodeInput[\'"]/', '/\botpCodeInput\s*\(/'],
+      'requires' => [],
+    ],
+    'passwordInput' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:password-input|fme-password)(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]passwordInput[\'"]/', '/\bpasswordInput\s*\(/'],
+      'requires' => [],
+    ],
+    'rangeSlider' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:range-slider|fme-range)(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]rangeSlider[\'"]/', '/\brangeSlider\s*\(/'],
+      'requires' => [],
+    ],
+    'ratingInput' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:rating-input|fme-rating)(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]ratingInput[\'"]/', '/\bratingInput\s*\(/'],
+      'requires' => [],
+    ],
+    'remoteContent' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])remote-(?:container|content|btn)(?![a-zA-Z0-9_-])/', '/\bdata-remote\b/', '/\bremoteContent\s*\(/'],
+      'requires' => [],
+    ],
+    'repeat_camp' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])repeat-camp(?![a-zA-Z0-9_-])/', '/\bdata-repeat-camp\b/', '/\buiInput\s*\(\s*[\'"]repeatCamp[\'"]/', '/\brepeat_camp\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'sidebar' => [
+      'scope' => 'local',
+      'patterns' => ['/\bdata-sticky\s*=\s*["\']true["\']/i', '/\bsidebar\s*\(/'],
+      'requires' => [],
+    ],
+    'sortableContent' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:sortable-(?:container|item|content-list|rrss-list))(?![a-zA-Z0-9_-])/', '/\bdata-sortable\b/', '/\bsortableContent\s*\(/'],
+      'requires' => [],
+    ],
+    'stepperInput' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:stepper-input|fme-stepper)(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]stepperInput[\'"]/', '/\bstepperInput\s*\(/'],
+      'requires' => [],
+    ],
+    'tabs' => [
+      'scope' => 'local',
+      'patterns' => ['/\bclass\s*=\s*["\'][^"\']*(?<![a-zA-Z0-9_-])tabs(?![a-zA-Z0-9_-])/i', '/(?<![a-zA-Z0-9_-])tab-(?:btn|content)(?![a-zA-Z0-9_-])/', '/\bdata-tab\b/', '/\btabs\s*\(/'],
+      'requires' => [],
+    ],
+    'tagsInput' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:tags-input|fme-tags)(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]tagsInput[\'"]/', '/\btagsInput\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'textAnimator' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])text-(?:animation|scramble|typewriter|counter|fade-blur|slide-up|split-chars)(?![a-zA-Z0-9_-])/', '/\bTextAnimator\b/', '/\btextAnimator\s*\(/'],
+      'requires' => [],
+    ],
+    'textLimiter' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])text-limiter(?![a-zA-Z0-9_-])/', '/\buiInput\s*\(\s*[\'"]textLimiter[\'"]/', '/\btextLimiter\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'timePicker' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])(?:time-picker|fme-time)(?![a-zA-Z0-9_-])/', '/\bdata-timepicker\b/', '/\buiInput\s*\(\s*[\'"]timePicker[\'"]/', '/\btimePicker\s*\(/'],
+      'requires' => ['floatingScroll'],
+    ],
+    'tooltip' => [
+      'scope' => 'local',
+      'patterns' => ['/\bdata-tooltip\b/', '/\btooltip\s*\(/'],
+      'requires' => [],
+    ],
+    'verticalMenu' => [
+      'scope' => 'local',
+      'patterns' => ['/(?<![a-zA-Z0-9_-])vertical-menu(?:-(?:item|header|link))?(?![a-zA-Z0-9_-])/', '/\bverticalMenu\s*\(/'],
+      'requires' => [],
+    ],
+  ];
+
+  /**
+   * Tokens genéricos de HTML/CSS/JS excluidos al inferir selectores de módulos custom.
+   */
+  private const GENERIC_SELECTOR_TOKENS = [
+    'body', 'html', 'head', 'main', 'header', 'footer', 'section', 'article', 'aside', 'nav',
+    'div', 'span', 'button', 'input', 'form', 'select', 'textarea', 'option', 'label', 'fieldset',
+    'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+    'img', 'svg', 'path', 'circle', 'rect', 'line', 'code', 'pre', 'script', 'style', 'link', 'meta',
+    'href', 'src', 'alt', 'title', 'name', 'type', 'value', 'class', 'id', 'role', 'style',
+    'disabled', 'readonly', 'checked', 'selected', 'required', 'multiple', 'hidden', 'open', 'show',
+    'active', 'inactive', 'error', 'success', 'warning', 'info', 'not', 'and', 'or', 'is', 'has',
+    'where', 'scope', 'root', 'fill', 'stroke', 'tabindex', 'aria', 'true', 'false', 'null',
+    'data-value', 'data-id', 'data-index', 'data-type', 'data-name', 'data-src', 'data-key',
   ];
 
   private const LIBRARY_HINTS = [
-    'Gsap' => ['gsap', 'ScrollTrigger', 'data-gsap', 'animated'],
-    'Charts' => ['GraphicsModule', 'fme-chart', 'data-chart', 'chart-container'],
+    'Gsap' => ['/\bgsap\b/i', '/\bScrollTrigger\b/', '/\bdata-gsap\b/', '/(?<![a-zA-Z0-9_-])animated(?![a-zA-Z0-9_-])/'],
+    'Charts' => ['/\bGraphicsModule\b/', '/\buiChart\s*\(/', '/(?<![a-zA-Z0-9_-])(?:fme-chart|chart-container)(?![a-zA-Z0-9_-])/', '/\bdata-chart\b/'],
   ];
 
   /**
@@ -805,6 +1054,7 @@ class JsRegistryService
     if ($rawBlock === '') {
       return [
         'tagModule' => '',
+        'scope' => '',
         'shortDescription' => '',
         'fullDescription' => '',
         'notes' => [],
@@ -840,6 +1090,7 @@ class JsRegistryService
     $eventsRaw = [];
     $requires = [];
     $tagModule = '';
+    $scope = '';
 
     $flushExample = static function () use (&$currentExampleLines, &$examplesRaw): void {
       if (!empty($currentExampleLines)) {
@@ -868,6 +1119,14 @@ class JsRegistryService
             $section = 'other';
             if ($tagModule === '' && preg_match('/^([a-zA-Z0-9_]+)/', trim($rest), $mm)) {
               $tagModule = $mm[1];
+            }
+            break;
+
+          case 'scope':
+            $section = 'other';
+            $candidateScope = strtolower(trim($rest));
+            if (in_array($candidateScope, ['core', 'global', 'hybrid', 'local'], true)) {
+              $scope = $candidateScope;
             }
             break;
 
@@ -1107,6 +1366,7 @@ class JsRegistryService
 
     return [
       'tagModule' => $tagModule,
+      'scope' => $scope,
       'shortDescription' => $shortDescription,
       'fullDescription' => $fullDescription !== '' ? $fullDescription : $shortDescription,
       'notes' => $notes,
@@ -1206,22 +1466,38 @@ class JsRegistryService
       $moduleName = $stem;
     }
 
-    // Extraer selectores consultados en el código para apoyar la auto-detección
+    // Extraer selectores únicamente para módulos custom (los del framework usan MODULE_SPECS estricto)
     $selectors = [];
-    if (preg_match_all('/(?:querySelector(?:All)?|getElementsByClassName|getElementById)\(\s*[\'"]([^\'"]+)[\'"]/', $content, $sm)) {
-      foreach ($sm[1] as $rawSel) {
-        if (preg_match_all('/[.#]?([a-zA-Z][a-zA-Z0-9_-]{2,})/', $rawSel, $parts)) {
-          foreach ($parts[1] as $part) {
-            if (!in_array($part, ['body', 'html', 'div', 'span', 'button', 'input', 'form', 'active', 'hidden', 'open', 'show'], true)) {
-              $selectors[] = $part;
+    $isKnownFrameworkModule = isset(self::MODULE_SPECS[$moduleName]);
+    $normFilePath = str_replace('\\', '/', $filePath);
+    $isFrameworkFile = str_contains($normFilePath, '/Resources/Js/');
+
+    if (!$isKnownFrameworkModule && !$isFrameworkFile) {
+      if (preg_match_all('/(?:querySelector(?:All)?|getElementsByClassName|getElementById)\(\s*[\'"]([^\'"]+)[\'"]/', $content, $sm)) {
+        foreach ($sm[1] as $rawSel) {
+          if (preg_match_all('/(?:\.([a-zA-Z][a-zA-Z0-9_-]{3,})|#([a-zA-Z][a-zA-Z0-9_-]{3,})|\[(data-[a-zA-Z0-9_-]{3,}))/', $rawSel, $parts, PREG_SET_ORDER)) {
+            foreach ($parts as $match) {
+              $tok = $match[1] !== '' ? $match[1] : ($match[2] !== '' ? $match[2] : ($match[3] ?? ''));
+              if ($tok !== '' && !in_array(strtolower($tok), self::GENERIC_SELECTOR_TOKENS, true)) {
+                $selectors[] = $tok;
+              }
             }
           }
         }
       }
     }
 
+    $specScope = self::MODULE_SPECS[$moduleName]['scope'] ?? '';
+    $resolvedScope = $docs['scope'] !== ''
+      ? $docs['scope']
+      : ($specScope !== '' ? $specScope : (in_array($basename, self::CORE_FILES, true) ? 'core' : 'local'));
+
+    $specRequires = self::MODULE_SPECS[$moduleName]['requires'] ?? [];
+    $mergedRequires = array_values(array_unique(array_merge($docs['requires'], $specRequires)));
+
     return [
       'module' => $moduleName,
+      'scope' => $resolvedScope,
       'description' => $docs['shortDescription'] !== ''
         ? $docs['shortDescription']
         : "Módulo personalizado ({$moduleName}) cargado mediante jsConfig.json.",
@@ -1240,9 +1516,9 @@ class JsRegistryService
         'attributes' => $docs['attributes'],
         'methods' => $docs['methods'],
         'events' => $docs['events'],
-        'requires' => $docs['requires'],
+        'requires' => $mergedRequires,
       ],
-      'requires' => $docs['requires'],
+      'requires' => $mergedRequires,
       'sizeBytes' => is_file($filePath) ? (int)filesize($filePath) : 0,
       'selectors' => array_values(array_unique($selectors)),
     ];
@@ -1329,6 +1605,7 @@ class JsRegistryService
         $modules[] = [
           'file' => $basename,
           'module' => $moduleName,
+          'scope' => $meta['scope'],
           'source' => $entry['source'],
           'overridesFramework' => ($entry['source'] === 'app' && isset($frameworkBasenames[$basename])),
           'category' => $isCore ? 'core' : ($entry['source'] === 'app' ? 'custom' : 'component'),
@@ -1428,6 +1705,24 @@ class JsRegistryService
   }
 
   /**
+   * Determina si los argumentos de floatingScroll lo restringen exclusivamente al modo local.
+   */
+  private static function isFloatingScrollLocalOnlyArgs(array $args): bool
+  {
+    if (empty($args)) {
+      return false;
+    }
+    $first = $args[0] ?? null;
+    if (is_string($first) && strtolower(trim($first)) === 'local') {
+      return true;
+    }
+    if (is_array($first) && isset($first['mode']) && strtolower(trim((string)$first['mode'])) === 'local') {
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * Escanea vistas, segmentos y código del proyecto para auto-detectar qué módulos JS y librerías se usan realmente.
    */
   public static function detectUsage(?string $basePath = null): array
@@ -1457,79 +1752,170 @@ class JsRegistryService
       }
     }
 
+    $localResults = [];
+    $requiredByMap = [];
+
+    // Fase 1: detección directa en archivos del proyecto
+    foreach ($catalog['modules'] as $mod) {
+      $modName = $mod['module'];
+      $modFile = $mod['file'];
+      $scope = $mod['scope'] ?? ($mod['category'] === 'core' ? 'core' : 'local');
+      $isCore = ($mod['category'] === 'core' || $scope === 'core');
+
+      $patterns = self::MODULE_SPECS[$modName]['patterns'] ?? [];
+      if (empty($patterns)) {
+        foreach ($mod['selectors'] ?? [] as $sel) {
+          $patterns[] = '/(?<![a-zA-Z0-9_-])' . preg_quote($sel, '/') . '(?![a-zA-Z0-9_-])/';
+        }
+        $patterns[] = '/\b' . preg_quote($modName, '/') . '\s*\(/';
+      }
+
+      $matchedFiles = [];
+      foreach ($projectFiles as $relPath => $content) {
+        // Excluir el propio archivo JS del módulo para evitar auto-coincidencias
+        if ($relPath === 'App/Public/Js/' . $modFile) {
+          continue;
+        }
+        foreach ($patterns as $regex) {
+          if (@preg_match($regex, $content) === 1) {
+            $matchedFiles[] = $relPath;
+            break;
+          }
+        }
+      }
+
+      $localMatches = count($matchedFiles);
+      $activeGlobal = false;
+      if ($scope === 'global') {
+        $activeGlobal = !empty($mod['active']);
+      } elseif ($scope === 'hybrid') {
+        $activeGlobal = !empty($mod['active'])
+          && !($modName === 'floatingScroll' && self::isFloatingScrollLocalOnlyArgs($mod['args'] ?? []));
+      } elseif ($isCore) {
+        $activeGlobal = true;
+      }
+
+      $localResults[$modName] = [
+        'mod' => $mod,
+        'scope' => $isCore ? 'core' : $scope,
+        'isCore' => $isCore,
+        'activeGlobal' => $activeGlobal,
+        'localMatches' => $localMatches,
+        'files' => array_slice($matchedFiles, 0, 5),
+      ];
+
+      // Propagar dependencias transitivas si el módulo está en uso local o activo globalmente
+      if (!$isCore && ($localMatches > 0 || $activeGlobal)) {
+        $deps = self::MODULE_SPECS[$modName]['requires'] ?? ($mod['requires'] ?? []);
+        foreach ($deps as $depName) {
+          if (!isset($requiredByMap[$depName])) {
+            $requiredByMap[$depName] = [];
+          }
+          if (!in_array($modName, $requiredByMap[$depName], true)) {
+            $requiredByMap[$depName][] = $modName;
+          }
+        }
+      }
+    }
+
+    // Fase 2: consolidar clasificación final (usageKind, dependencias y recomendaciones)
     $componentsUsage = [];
     $estimatedSavingsBytes = 0;
     $recommendedActive = [];
 
     foreach ($catalog['modules'] as $mod) {
       $modName = $mod['module'];
-      $isCore = ($mod['category'] === 'core');
+      $res = $localResults[$modName];
+      $scope = $res['scope'];
+      $isCore = $res['isCore'];
+      $activeGlobal = $res['activeGlobal'];
+      $localMatches = $res['localMatches'];
+      $files = $res['files'];
+      $requiredBy = $requiredByMap[$modName] ?? [];
 
       if ($isCore) {
         $componentsUsage[$modName] = [
+          'scope' => 'core',
           'used' => true,
+          'usageKind' => 'core',
+          'activeGlobal' => true,
+          'localMatches' => $localMatches,
+          'requiredBy' => [],
           'reason' => 'Núcleo base requerido',
-          'matches' => 1,
-          'files' => [],
+          'matches' => max(1, $localMatches),
+          'files' => $files,
         ];
         $recommendedActive[] = $modName;
         continue;
       }
 
-      $patterns = self::COMPONENT_HINTS[$modName] ?? [];
-      foreach ($mod['selectors'] ?? [] as $sel) {
-        if (!in_array($sel, $patterns, true)) {
-          $patterns[] = $sel;
-        }
-      }
-      if (empty($patterns)) {
-        $patterns[] = $modName;
+      $usageKind = 'unused';
+      $isUsed = false;
+      $reasonParts = [];
+
+      if ($activeGlobal && $localMatches > 0) {
+        $usageKind = 'global_and_local';
+        $isUsed = true;
+        $reasonParts[] = 'Activo global (jsConfig.json)';
+        $reasonParts[] = "Detectado en {$localMatches} archivo(s)";
+      } elseif ($activeGlobal) {
+        $usageKind = 'global_active';
+        $isUsed = true;
+        $reasonParts[] = 'Activo en modo global (jsConfig.json)';
+      } elseif ($localMatches > 0) {
+        $usageKind = 'local_detected';
+        $isUsed = true;
+        $reasonParts[] = "Detectado en {$localMatches} archivo(s)";
+      } elseif (!empty($requiredBy)) {
+        $usageKind = 'dependency';
+        $isUsed = true;
       }
 
-      $matchedFiles = [];
-      $matchCount = 0;
-      foreach ($projectFiles as $relPath => $content) {
-        foreach ($patterns as $pat) {
-          if ($pat !== '' && stripos($content, $pat) !== false) {
-            $matchedFiles[] = $relPath;
-            $matchCount++;
-            break;
-          }
-        }
+      if (!empty($requiredBy)) {
+        $reasonParts[] = 'Requerido por ' . count($requiredBy) . ' módulo(s): ' . implode(', ', array_slice($requiredBy, 0, 3));
       }
 
-      $isUsed = $matchCount > 0;
-      if ($isUsed) {
+      if (!$isUsed) {
+        $reason = $scope === 'global'
+          ? 'Disponible en modo global (inactivo)'
+          : 'Sin referencias detectadas en App/';
+        if (!empty($mod['active'])) {
+          $estimatedSavingsBytes += $mod['sizeBytes'];
+        }
+      } else {
+        $reason = implode(' · ', $reasonParts);
         $recommendedActive[] = $modName;
-      } elseif ($mod['active']) {
-        $estimatedSavingsBytes += $mod['sizeBytes'];
       }
 
       $componentsUsage[$modName] = [
+        'scope' => $scope,
         'used' => $isUsed,
-        'reason' => $isUsed ? 'Detectado en ' . count($matchedFiles) . ' archivo(s)' : 'Sin referencias detectadas en App/',
-        'matches' => $matchCount,
-        'files' => array_slice($matchedFiles, 0, 5),
+        'usageKind' => $usageKind,
+        'activeGlobal' => $activeGlobal,
+        'localMatches' => $localMatches,
+        'requiredBy' => $requiredBy,
+        'reason' => $reason,
+        'matches' => $localMatches > 0 ? $localMatches : count($requiredBy),
+        'files' => $files,
       ];
     }
 
     $librariesUsage = [];
     foreach ($catalog['libraries'] as $lib) {
       $libName = $lib['name'];
-      $patterns = self::LIBRARY_HINTS[$libName] ?? [$libName];
+      $patterns = self::LIBRARY_HINTS[$libName] ?? ['/\b' . preg_quote($libName, '/') . '\b/i'];
       $matchedFiles = [];
-      $matchCount = 0;
 
       foreach ($projectFiles as $relPath => $content) {
-        foreach ($patterns as $pat) {
-          if ($pat !== '' && stripos($content, $pat) !== false) {
+        foreach ($patterns as $regex) {
+          if (@preg_match($regex, $content) === 1) {
             $matchedFiles[] = $relPath;
-            $matchCount++;
             break;
           }
         }
       }
 
+      $matchCount = count($matchedFiles);
       $librariesUsage[$libName] = [
         'used' => $matchCount > 0,
         'matches' => $matchCount,
@@ -1582,24 +1968,65 @@ class JsRegistryService
       }
     }
 
+    $argDrop = new \stdClass();
+    $sanitizeArg = static function (mixed $val, int $depth = 0) use (&$sanitizeArg, $argDrop): mixed {
+      if ($depth > 4) {
+        return $argDrop;
+      }
+      if ($val === null || is_bool($val) || is_int($val) || is_float($val)) {
+        return $val;
+      }
+      if (is_string($val)) {
+        return str_replace(["\r", "\n", "\0"], '', $val);
+      }
+      if (is_array($val)) {
+        if (array_is_list($val)) {
+          $out = [];
+          foreach ($val as $item) {
+            $cleanItem = $sanitizeArg($item, $depth + 1);
+            if ($cleanItem !== $argDrop) {
+              $out[] = $cleanItem;
+            }
+          }
+          return $out;
+        }
+        $out = [];
+        foreach ($val as $k => $v) {
+          $cleanKey = trim(str_replace(["\r", "\n", "\0"], '', (string)$k));
+          if ($cleanKey === '' || strlen($cleanKey) > 64) {
+            continue;
+          }
+          $cleanVal = $sanitizeArg($v, $depth + 1);
+          if ($cleanVal !== $argDrop) {
+            $out[$cleanKey] = $cleanVal;
+          }
+        }
+        return $out;
+      }
+      return $argDrop;
+    };
+
+    $sanitizeArgsList = static function (mixed $args) use ($sanitizeArg, $argDrop): array {
+      if (!is_array($args)) {
+        return [];
+      }
+      $cleanArgs = [];
+      foreach ($args as $arg) {
+        $clean = $sanitizeArg($arg, 0);
+        if ($clean !== $argDrop) {
+          $cleanArgs[] = $clean;
+        }
+      }
+      return $cleanArgs;
+    };
+
     $defer = [];
     foreach ((array)($payload['defer'] ?? []) as $modName => $args) {
       $cleanMod = $sanitizeModule((string)$modName);
       if ($cleanMod === '') {
         continue;
       }
-      $cleanArgs = [];
-      if (is_array($args)) {
-        foreach ($args as $arg) {
-          if (is_scalar($arg)) {
-            $str = trim(str_replace(["\r", "\n"], '', (string)$arg));
-            if ($str !== '') {
-              $cleanArgs[] = $str;
-            }
-          }
-        }
-      }
-      $defer[$cleanMod] = $cleanArgs;
+      $defer[$cleanMod] = $sanitizeArgsList($args);
     }
 
     $async = [];
@@ -1608,18 +2035,7 @@ class JsRegistryService
       if ($cleanMod === '' || array_key_exists($cleanMod, $defer)) {
         continue;
       }
-      $cleanArgs = [];
-      if (is_array($args)) {
-        foreach ($args as $arg) {
-          if (is_scalar($arg)) {
-            $str = trim(str_replace(["\r", "\n"], '', (string)$arg));
-            if ($str !== '') {
-              $cleanArgs[] = $str;
-            }
-          }
-        }
-      }
-      $async[$cleanMod] = $cleanArgs;
+      $async[$cleanMod] = $sanitizeArgsList($args);
     }
 
     $jsConfigData = [

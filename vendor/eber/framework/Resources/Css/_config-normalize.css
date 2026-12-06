@@ -1,5 +1,9 @@
 /*** NORMALIZACIÓN Y ESTILOS BASE MULTINAVEGADOR ***/
 
+@layer normalize, base, components;
+
+@layer normalize {
+
 /* 1. Box sizing universal para evitar desbordamientos de padding y bordes */
 *,
 *::before,
@@ -170,3 +174,5 @@ table {
 ::-webkit-scrollbar-thumb:hover {
   background-color: var(--text-primary, #00124D);
 }
+
+} /* fin @layer normalize */

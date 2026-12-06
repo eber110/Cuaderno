@@ -1,5 +1,7 @@
 /***FORMS***/
 
+@layer base {
+
 textarea {
   resize: none;
 }
@@ -61,6 +63,8 @@ input:focus + .input-note {
   opacity: 1;
 }
 
+} /* fin @layer base */
+
 /* Ocultar input original para evitar FOUC (parpadeo al cargar) */
 .loadImgModern,
 .selectAndCropImage,
@@ -69,6 +73,7 @@ input:focus + .input-note {
 }
 
 /* Truncamiento de texto dinámico */
+@layer components {
 :where(.cut-phrase) {
   overflow: hidden;
 }
@@ -90,8 +95,8 @@ input:focus + .input-note {
   -webkit-line-clamp: 2; /* Clamp preventivo en CSS mientras JS calcula las líneas exactas */
 }
 
-:where(.cut-phrase:not([data-cut-phrase-ready])),
-:where(.cut-phrase-wrapper:not([data-cut-phrase-ready])) {
+:where(html.js-loading .cut-phrase:not([data-cut-phrase-ready])),
+:where(html.js-loading .cut-phrase-wrapper:not([data-cut-phrase-ready])) {
   opacity: 0;
 }
 
@@ -100,3 +105,4 @@ input:focus + .input-note {
   opacity: 1;
   transition: opacity 0.15s ease-in-out;
 }
+} /* fin @layer components */

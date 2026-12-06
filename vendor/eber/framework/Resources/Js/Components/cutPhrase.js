@@ -66,7 +66,7 @@ const _cutPhrasingTags = new Set([
 ]);
 
 function _cutIsTypographyClass(cls) {
-  return /^(?:text-|fs-|lh-|bold\d*|fw-|font-|italic|uppercase|lowercase|capitalize|center-text|left-text|right-text|justify-text|color\d+)/.test(cls);
+  return /^(?:text-|text[cwbo]$|fs-|lh-|line-h\d+|x\d+$|bold\d*|fw-|font-|italic|uppercase|lowercase|capitalize|center-text|left-text|right-text|justify-text|color\d+)/.test(cls);
 }
 
 function _cutFindDirectWrapper(el) {
@@ -150,6 +150,8 @@ function _cutAdjustAll() {
       } else {
         wrapper.style.removeProperty('-webkit-line-clamp');
       }
+    } else {
+      wrapper.style.webkitLineClamp = 'unset';
     }
     el.setAttribute('data-cut-phrase-ready', 'true');
     wrapper.setAttribute('data-cut-phrase-ready', 'true');

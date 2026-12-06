@@ -1,4 +1,5 @@
 /***COMPONENT***/
+@layer base {
 .card {
   padding: 20px;
   border-radius: 5px;
@@ -163,9 +164,12 @@ button {
 
 /*Fin btn success*/
 
+} /* fin @layer base */
+
 /***MENU***/
 
 /* Hamburger Menu */
+@layer components {
 :where(html:has(.hamburger-menu), body:has(.hamburger-menu)) {
   overflow-x: clip;
 }
@@ -175,7 +179,7 @@ button {
   top: 0;
   height: 100vh;
   height: 100dvh;
-  z-index: var(--hamburger-z, 1000100);
+  z-index: var(--hamburger-z, var(--z-hamburger, 100050));
   background: var(--back-color, #d3d3d3);
   max-width: 100vw;
 }
@@ -268,10 +272,24 @@ button {
     transition: none;
   }
 }
+} /* fin @layer components */
 
+/* Estados funcionales críticos (por encima de capas base/components/utilidades JIT) */
+.hidden {
+  display: none !important;
+}
+
+.hamburger-menu.hidden {
+  display: none !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@layer base {
 blockquote {
   border-left: solid 5px var(--back-color2, #d3d3d3);
   margin-left: 10px;
   padding-left: 30px;
   font-style: italic;
 }
+} /* fin @layer base */

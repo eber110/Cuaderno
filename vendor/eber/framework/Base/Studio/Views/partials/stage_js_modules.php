@@ -1092,8 +1092,12 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         mod.mode = 'priority';
         return;
       }
-      const u = compUsage[mod.module];
-      const used = u ? !!u.used : false;
+      const u = compUsage[mod.module] || {};
+      const scope = u.scope || mod.scope || 'local';
+      const isGlobalOrHybrid = (scope === 'global' || scope === 'hybrid');
+      const keepGlobal = isGlobalOrHybrid && (!!u.activeGlobal || (!!mod.active && mod.module !== 'floatingScroll'));
+      const used = !!u.used || keepGlobal;
+
       mod.active = used;
       if (used && (mod.mode === 'inactive' || mod.mode === 'excluded')) {
         mod.mode = 'defer';
@@ -1110,7 +1114,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     });
 
     renderJsModulesStage();
-    showToast('⚡ Recomendación aplicada. Revisa y presiona Guardar para minificar.');
+    showToast('⚡ Recomendación aplicada (módulos globales y dependencias preservados). Revisa y presiona Guardar.');
   }
 
   function toggleJsLib(idx, checked) {
@@ -1142,10 +1146,95 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     renderJsModulesSummary();
   }
 
+  function formatJsModArgsInput(args) {
+    if (!Array.isArray(args) || args.length === 0) return '';
+    return args.map(val => {
+      if (val === null) return 'null';
+      if (typeof val === 'boolean' || typeof val === 'number') return String(val);
+      if (typeof val === 'object') return JSON.stringify(val);
+      const s = String(val);
+      if (s === '' || /^(true|false|null|-?\d+(?:\.\d+)?)$/.test(s) || /[,{}\[\]"']/.test(s)) {
+        return JSON.stringify(s);
+      }
+      return s;
+    }).join(', ');
+  }
+
+  function parseJsModArgsToken(rawToken) {
+    const tok = String(rawToken || '').trim();
+    if (!tok) return undefined;
+    if (tok === 'true') return true;
+    if (tok === 'false') return false;
+    if (tok === 'null') return null;
+    if (/^-?\d+(?:\.\d+)?$/.test(tok)) return Number(tok);
+    if ((tok.startsWith('{') && tok.endsWith('}')) || (tok.startsWith('[') && tok.endsWith(']')) || (tok.startsWith('"') && tok.endsWith('"'))) {
+      try {
+        return JSON.parse(tok);
+      } catch (_) {}
+    }
+    if (tok.startsWith("'") && tok.endsWith("'") && tok.length >= 2) {
+      return tok.slice(1, -1);
+    }
+    return tok;
+  }
+
+  function parseJsModArgsInput(rawArgs) {
+    const text = String(rawArgs || '').trim();
+    if (!text) return [];
+    if (text.startsWith('[') && text.endsWith(']')) {
+      try {
+        const parsedArr = JSON.parse(text);
+        if (Array.isArray(parsedArr)) return parsedArr;
+      } catch (_) {}
+    }
+    const tokens = [];
+    let current = '';
+    let depthBrace = 0;
+    let depthBracket = 0;
+    let quote = null;
+    let escaped = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (escaped) {
+        current += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\' && quote) {
+        current += ch;
+        escaped = true;
+        continue;
+      }
+      if (quote) {
+        current += ch;
+        if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        current += ch;
+        continue;
+      }
+      if (ch === '{') depthBrace++;
+      else if (ch === '}' && depthBrace > 0) depthBrace--;
+      else if (ch === '[') depthBracket++;
+      else if (ch === ']' && depthBracket > 0) depthBracket--;
+      if (ch === ',' && depthBrace === 0 && depthBracket === 0) {
+        const val = parseJsModArgsToken(current);
+        if (val !== undefined) tokens.push(val);
+        current = '';
+        continue;
+      }
+      current += ch;
+    }
+    const lastVal = parseJsModArgsToken(current);
+    if (lastVal !== undefined) tokens.push(lastVal);
+    return tokens;
+  }
+
   function changeJsModArgs(idx, rawArgs) {
     if (!__jsCatalogState || !__jsCatalogState.modules[idx]) return;
-    const parsed = String(rawArgs || '').split(',').map(s => s.trim()).filter(Boolean);
-    __jsCatalogState.modules[idx].args = parsed;
+    __jsCatalogState.modules[idx].args = parseJsModArgsInput(rawArgs);
   }
 
   function renderJsModulesSummary() {
@@ -1251,9 +1340,28 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
           ? `<span class="jsm-docs-count">${exCount} ej · ${propsCount} props</span>`
           : `<span class="jsm-docs-count" style="opacity:0.78;">Uso automático</span>`;
 
-        const usagePill = u.used
-          ? `<span style="font-size:0.68rem; background:rgba(34,197,94,0.16); color:#4ade80; padding:2px 6px; border-radius:999px;">En uso</span>`
-          : `<span style="font-size:0.68rem; background:rgba(245,158,11,0.15); color:#fbbf24; padding:2px 6px; border-radius:999px;">Sin uso</span>`;
+        const usageKind = u.usageKind || (u.used ? 'local_detected' : 'unused');
+        const scope = u.scope || mod.scope || (isCore ? 'core' : 'local');
+        const filesTip = Array.isArray(u.files) && u.files.length
+          ? `${u.reason || ''}\nArchivos: ${u.files.join(', ')}`
+          : (u.reason || '');
+
+        let usagePill = '';
+        if (usageKind === 'core') {
+          usagePill = `<span style="font-size:0.68rem; background:rgba(34,197,94,0.16); color:#4ade80; padding:2px 6px; border-radius:999px;" title="${escapeHtmlStudio(filesTip)}">Requerido</span>`;
+        } else if (usageKind === 'global_and_local') {
+          usagePill = `<span style="font-size:0.68rem; background:rgba(16,185,129,0.18); color:#34d399; padding:2px 6px; border-radius:999px;" title="${escapeHtmlStudio(filesTip)}">Global + Local (${u.localMatches || 0})</span>`;
+        } else if (usageKind === 'global_active') {
+          usagePill = `<span style="font-size:0.68rem; background:rgba(56,189,248,0.16); color:#38bdf8; padding:2px 6px; border-radius:999px;" title="${escapeHtmlStudio(filesTip)}">Global activo</span>`;
+        } else if (usageKind === 'dependency') {
+          usagePill = `<span style="font-size:0.68rem; background:rgba(168,85,247,0.18); color:#c084fc; padding:2px 6px; border-radius:999px;" title="${escapeHtmlStudio(filesTip)}">Dependencia (${(u.requiredBy || []).length})</span>`;
+        } else if (u.used) {
+          usagePill = `<span style="font-size:0.68rem; background:rgba(34,197,94,0.16); color:#4ade80; padding:2px 6px; border-radius:999px;" title="${escapeHtmlStudio(filesTip)}">En uso (${u.localMatches || 0})</span>`;
+        } else if (scope === 'global') {
+          usagePill = `<span style="font-size:0.68rem; background:rgba(148,163,184,0.15); color:var(--ts-muted); padding:2px 6px; border-radius:999px;" title="${escapeHtmlStudio(filesTip)}">Global disponible</span>`;
+        } else {
+          usagePill = `<span style="font-size:0.68rem; background:rgba(245,158,11,0.15); color:#fbbf24; padding:2px 6px; border-radius:999px;" title="${escapeHtmlStudio(filesTip)}">Sin uso</span>`;
+        }
         const sourcePill = `<span style="font-size:0.68rem; background:rgba(56,189,248,0.12); color:var(--ts-primary); padding:2px 6px; border-radius:999px;">${isCore ? 'Core' : escapeHtmlStudio(mod.source)}</span>`;
         const overrideCardPill = mod.overridesFramework
           ? `<span style="font-size:0.68rem; background:rgba(245,158,11,0.16); color:#fcd34d; padding:2px 6px; border-radius:999px;" title="Reemplaza al módulo homónimo del framework">Sobrescribe base</span>`
@@ -1286,7 +1394,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
                   <option value="async" ${mod.mode === 'async' ? 'selected' : ''}>async</option>
                   <option value="inactive" ${mod.mode === 'inactive' ? 'selected' : ''}>inactivo</option>
                 </select>
-                <input type="text" class="ts-input-text" style="padding:4px 8px; font-size:0.74rem; font-family:monospace;" placeholder="args opcionales (coma)" value="${escapeHtmlStudio((mod.args || []).join(', '))}" oninput="changeJsModArgs(${idx}, this.value)">
+                <input type="text" class="ts-input-text" style="padding:4px 8px; font-size:0.74rem; font-family:monospace;" placeholder="args (ej: 8, color2, {&quot;autoHide&quot;:true})" value="${escapeHtmlStudio(formatJsModArgsInput(mod.args || []))}" oninput="changeJsModArgs(${idx}, this.value)">
               </div>`}
               <button type="button" class="jsm-docs-btn" onclick="openJsModuleDocsModal(${idx})">
                 <span>📖 Ejemplos y Props</span>

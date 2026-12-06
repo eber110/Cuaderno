@@ -1,5 +1,6 @@
 /**
  * @function protectedMenuImage
+ * @scope global
  * @description Protege todas las etiquetas `<img>` del documento contra la apertura del menú contextual del navegador (`contextmenu` / clic derecho) y, de forma configurable, bloquea también el arrastre de imágenes (`dragstart`) hacia el escritorio o nuevas pestañas.
  *
  * Utiliza delegación única en fase de captura sobre `document` (`window.__fmeProtectedMenuImageBound`), por lo que protege automáticamente tanto imágenes iniciales como imágenes cargadas dinámicamente por AJAX, galerías o `loadImgModern`, con impacto de memoria nulo por elemento.

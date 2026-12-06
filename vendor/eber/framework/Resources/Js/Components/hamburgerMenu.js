@@ -141,8 +141,12 @@ function _hmCancelOpenTimer(menu) {
 function _hmAcquireScrollLock(menu) {
   if (typeof document === 'undefined' || !document.body || !menu) return;
   if (_hmLockedMenus.size === 0) {
-    _hmPrevBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (typeof window !== 'undefined' && window.FmeUi && typeof window.FmeUi.acquireScrollLock === 'function') {
+      window.FmeUi.acquireScrollLock('fme-hamburger-menu');
+    } else {
+      _hmPrevBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
   }
   _hmLockedMenus.add(menu);
 }
@@ -155,9 +159,14 @@ function _hmReleaseScrollLock(menu) {
       _hmLockedMenus.delete(locked);
     }
   }
-  if (_hmLockedMenus.size === 0 && _hmPrevBodyOverflow !== null) {
-    document.body.style.overflow = _hmPrevBodyOverflow;
-    _hmPrevBodyOverflow = null;
+  if (_hmLockedMenus.size === 0) {
+    if (typeof window !== 'undefined' && window.FmeUi && typeof window.FmeUi.releaseScrollLock === 'function') {
+      window.FmeUi.releaseScrollLock('fme-hamburger-menu');
+      _hmPrevBodyOverflow = null;
+    } else if (_hmPrevBodyOverflow !== null) {
+      document.body.style.overflow = _hmPrevBodyOverflow;
+      _hmPrevBodyOverflow = null;
+    }
   }
 }
 
