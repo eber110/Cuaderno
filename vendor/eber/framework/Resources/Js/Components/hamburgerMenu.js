@@ -1,15 +1,16 @@
 /**
  * Menú hamburguesa para navegación móvil.
- * 
+ * Incluye animaciones GSAP opcionales con clase `animated`, overlay en `:where(.hamburger-overlay)`
+ * y soporte de delegación global para contenido dinámico.
+ *
  * @function hamburgerMenu
  * @description Implementa un menú de navegación móvil que se activa mediante
  *              cualquier elemento con la clase .hamburger-toggle (button, div, span, p, a, etc.).
- *              El activador no requiere ser un elemento <button> específico; funciona
- *              con cualquier etiqueta HTML mediante clases CSS y atributos opcionales
- *              (data-target, aria-controls, o por proximidad DOM).
- *              Incluye animaciones GSAP opcionales, cierre con overlay, bloqueo de scroll
- *              del body y soporte completo de accesibilidad (teclado / roles ARIA).
- * 
+ *              El activador funciona mediante clases CSS y atributos opcionales
+ *              (data-target, data-menu, aria-controls, href o proximidad DOM).
+ *              Incluye animaciones GSAP opcionales, cierre con overlay o Escape, bloqueo de scroll
+ *              del body con conteo de referencia y sincronización de todos los activadores asociados.
+ *
  * @example
  * // HTML - Activador como botón
  * <button class="hamburger-toggle" aria-label="Menú">
@@ -22,9 +23,9 @@
  *   <a href="#">Servicios</a>
  *   <a href="#">Contacto</a>
  * </nav>
- * 
+ *
  * @example
- * // HTML - Activador como div, span o párrafo (con data-target opcional)
+ * // HTML - Activador con data-target, overlay y botón de cierre
  * <div class="hamburger-toggle" data-target="#miMenu" aria-label="Abrir Menú">
  *   <span class="hamburger-line"></span>
  *   <span class="hamburger-line"></span>
@@ -32,95 +33,154 @@
  * </div>
  * <nav id="miMenu" class="hamburger-menu animated with-overlay hidden">
  *   <div class="hamburger-content">
- *     <span class="closed-hamburger" aria-label="Cerrar">✕</span>
+ *     <button type="button" class="closed-hamburger" aria-label="Cerrar">✕</button>
  *     <a href="#">Enlace 1</a>
  *     <a href="#">Enlace 2</a>
  *   </div>
  * </nav>
- * 
+ *
  * @css .hamburger-toggle - Elemento activador del menú hamburguesa (cualquier etiqueta)
  * @css .hamburger-toggle.active - Estado activo (menú abierto)
  * @css .hamburger-line - Líneas del ícono hamburguesa
- * @css .hamburger-menu - Contenedor del menú de navegación
- * @css .hamburger-menu.with-overlay - Añade overlay de fondo
+ * @css .hamburger-menu - Contenedor del menú de navegación (`--hamburger-z`)
+ * @css .hamburger-menu.with-overlay - Añade overlay de fondo (`.hamburger-overlay`)
  * @css .hamburger-menu.from-left - Menú desliza desde la izquierda
- * @css .hamburger-menu.from-right - Menú desliza desde la derecha (por defecto)
  * @css .hidden - Clase para ocultar el menú
  * @css .hamburger-menu.animated - Habilita animaciones GSAP de deslizamiento
  * @css .closed-hamburger - Elemento interno para cerrar el menú (cualquier etiqueta)
- * 
+ *
  * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {void}
+ * @returns {{ open: Function, close: Function, closeAll: Function, refresh: Function, destroy: Function }|null}
  */
+
+const _hmAnimConfig = {
+  duration: 0.35,
+  ease: 'power2.out'
+};
+
+let _hmActiveController = null;
+let _hmReducedMotionMql = null;
+let _hmPrevBodyOverflow = null;
+
+const _hmOpenTimers = new WeakMap();
+const _hmLockedMenus = new Set();
+
+function _hmGetGsap() {
+  if (typeof window !== 'undefined' && typeof window.gsap !== 'undefined') {
+    return window.gsap;
+  }
+  if (typeof gsap !== 'undefined') {
+    return gsap;
+  }
+  return null;
+}
+
+function _hmPrefersReducedMotion() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  if (!_hmReducedMotionMql) {
+    _hmReducedMotionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+  }
+  return Boolean(_hmReducedMotionMql && _hmReducedMotionMql.matches);
+}
+
+function _hmCancelOpenTimer(menu) {
+  if (!menu) return;
+  const timerId = _hmOpenTimers.get(menu);
+  if (timerId !== undefined) {
+    clearTimeout(timerId);
+    _hmOpenTimers.delete(menu);
+  }
+}
+
+function _hmAcquireScrollLock(menu) {
+  if (typeof document === 'undefined' || !document.body || !menu) return;
+  if (_hmLockedMenus.size === 0) {
+    _hmPrevBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  _hmLockedMenus.add(menu);
+}
+
+function _hmReleaseScrollLock(menu) {
+  if (typeof document === 'undefined' || !document.body || !menu) return;
+  _hmLockedMenus.delete(menu);
+  for (const locked of Array.from(_hmLockedMenus)) {
+    if (!locked.isConnected || locked.classList.contains('hidden')) {
+      _hmLockedMenus.delete(locked);
+    }
+  }
+  if (_hmLockedMenus.size === 0 && _hmPrevBodyOverflow !== null) {
+    document.body.style.overflow = _hmPrevBodyOverflow;
+    _hmPrevBodyOverflow = null;
+  }
+}
+
+function _hmSafeQuerySelector(selector) {
+  if (!selector || typeof selector !== 'string') return null;
+  try {
+    return document.querySelector(selector);
+  } catch (_) {
+    return null;
+  }
+}
+
 export function hamburgerMenu() {
-  const toggles = document.querySelectorAll('.hamburger-toggle');
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return null;
+  }
+  if (window.__fmeHamburgerMenuBound) {
+    return _hmActiveController;
+  }
+  window.__fmeHamburgerMenuBound = true;
 
-  if (!toggles.length) return;
-
-  // Verificar si GSAP está disponible
-  const hasGsap = typeof gsap !== 'undefined';
-
-  // Configuración de animación
-  const animConfig = {
-    duration: 0.35,
-    ease: 'power2.out',
-    stagger: 0.05
-  };
+  let destroyed = false;
 
   /**
    * Encuentra el menú correspondiente a un elemento activador.
-   * Admite resolución por:
-   * 1. Atributo data-target o data-menu (ej: data-target="#miMenu" o data-target=".hamburger-menu")
-   * 2. Atributo aria-controls (ej: aria-controls="miMenuId")
-   * 3. Atributo href (ej: href="#miMenuId")
-   * 4. Hermano siguiente directo (.nextElementSibling)
-   * 5. Hermano siguiente del contenedor padre
-   * 6. Menú dentro del contenedor/header más cercano
-   * 7. Fallback: primer .hamburger-menu en el DOM
-   * 
    * @param {HTMLElement} toggle - Elemento activador
    * @returns {HTMLElement|null} - Elemento menú encontrado o null
    */
   function findMenuForToggle(toggle) {
-    // 1. data-target o data-menu
+    if (!toggle) return null;
+
     const targetSelector = toggle.getAttribute('data-target') || toggle.getAttribute('data-menu');
     if (targetSelector) {
-      const targetEl = document.querySelector(targetSelector);
+      const targetEl = _hmSafeQuerySelector(targetSelector);
       if (targetEl) return targetEl;
     }
 
-    // 2. aria-controls
     const ariaControls = toggle.getAttribute('aria-controls');
     if (ariaControls) {
       const controlledEl = document.getElementById(ariaControls);
       if (controlledEl) return controlledEl;
     }
 
-    // 3. href (para enlaces <a>)
     const href = toggle.getAttribute('href');
     if (href && href.startsWith('#') && href.length > 1) {
-      const hrefEl = document.querySelector(href);
+      const hrefEl = _hmSafeQuerySelector(href);
       if (hrefEl) return hrefEl;
     }
 
-    // 4. Hermano siguiente directo con clase .hamburger-menu
     if (toggle.nextElementSibling && toggle.nextElementSibling.classList.contains('hamburger-menu')) {
       return toggle.nextElementSibling;
     }
 
-    // 5. Hermano siguiente del padre
-    if (toggle.parentElement && toggle.parentElement.nextElementSibling && toggle.parentElement.nextElementSibling.classList.contains('hamburger-menu')) {
+    if (
+      toggle.parentElement &&
+      toggle.parentElement.nextElementSibling &&
+      toggle.parentElement.nextElementSibling.classList.contains('hamburger-menu')
+    ) {
       return toggle.parentElement.nextElementSibling;
     }
 
-    // 6. Menú dentro del contenedor común más cercano
     const container = toggle.closest('header, nav, .header, .nav, .navbar, .nav-panel, [class*="nav"], body');
     if (container) {
       const menuInContainer = container.querySelector('.hamburger-menu');
       if (menuInContainer) return menuInContainer;
     }
 
-    // 7. Fallback global
     return document.querySelector('.hamburger-menu');
   }
 
@@ -130,10 +190,12 @@ export function hamburgerMenu() {
    * @returns {HTMLElement[]} - Lista de elementos activadores
    */
   function getTogglesForMenu(menu) {
+    if (!menu) return [];
+    const allToggles = Array.from(document.querySelectorAll('.hamburger-toggle'));
     const menuId = menu.id ? `#${menu.id}` : null;
     const result = [];
 
-    toggles.forEach(toggle => {
+    allToggles.forEach((toggle) => {
       const target = toggle.getAttribute('data-target') || toggle.getAttribute('data-menu');
       const aria = toggle.getAttribute('aria-controls');
       const href = toggle.getAttribute('href');
@@ -145,7 +207,15 @@ export function hamburgerMenu() {
       }
     });
 
-    return result.length ? result : Array.from(toggles);
+    return result;
+  }
+
+  function syncMenuToggles(menu, isOpen) {
+    const relatedToggles = getTogglesForMenu(menu);
+    relatedToggles.forEach((toggle) => {
+      toggle.classList.toggle('active', isOpen);
+      toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    });
   }
 
   /**
@@ -154,258 +224,38 @@ export function hamburgerMenu() {
    * @returns {HTMLElement|null} - Elemento overlay creado o null
    */
   function createOverlay(menu) {
-    if (!menu.classList.contains('with-overlay')) return null;
+    if (!menu || !menu.classList.contains('with-overlay')) return null;
 
     let overlay = menu.querySelector('.hamburger-overlay');
     if (!overlay) {
       overlay = document.createElement('div');
       overlay.className = 'hamburger-overlay';
-      overlay.style.cssText = `
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        z-index: -1;
-        opacity: 0;
-        transition: opacity 0.3s ease;
-      `;
       menu.insertBefore(overlay, menu.firstChild);
     }
     return overlay;
   }
 
-  /**
-   * Bloquea o desbloquea el scroll del body.
-   * @param {boolean} lock - true para bloquear, false para desbloquear
-   */
-  function toggleBodyScroll(lock) {
-    document.body.style.overflow = lock ? 'hidden' : '';
-  }
-
-  /**
-   * Anima la apertura del menú usando GSAP o transiciones CSS.
-   * @param {HTMLElement} menu - Menú a animar
-   * @param {HTMLElement|null} toggle - Elemento activador que disparó la acción
-   */
-  function animateMenuOpen(menu, toggle = null) {
-    const isFromLeft = menu.classList.contains('from-left');
-    const overlay = createOverlay(menu);
-
-    // Marcar menú como en proceso de apertura y deshabilitar pointer-events temporalmente
-    menu.dataset.menuOpening = 'true';
-    menu.style.pointerEvents = 'none';
-
-    menu.classList.remove('hidden');
-
-    // Sincronizar estado visual y accesibilidad en los activadores
-    const relatedToggles = toggle ? [toggle] : getTogglesForMenu(menu);
-    relatedToggles.forEach(t => {
-      t.classList.add('active');
-      t.setAttribute('aria-expanded', 'true');
-    });
-
-    toggleBodyScroll(true);
-
-    const enablePointerEvents = () => {
-      menu.dataset.menuOpening = 'false';
-      menu.style.pointerEvents = 'auto';
-    };
-
-    if (!hasGsap || !menu.classList.contains('animated')) {
-      menu.style.transform = 'translateX(0)';
-      if (overlay) overlay.style.opacity = '1';
-      setTimeout(enablePointerEvents, 350);
-      return;
-    }
-
-    // Animación GSAP
-    const translateFrom = isFromLeft ? '-100%' : '100%';
-
-    gsap.set(menu, {
-      x: translateFrom,
-      visibility: 'visible'
-    });
-
-    gsap.to(menu, {
-      x: 0,
-      duration: animConfig.duration,
-      ease: animConfig.ease,
-      onComplete: enablePointerEvents
-    });
-
-    if (overlay) {
-      gsap.to(overlay, {
-        opacity: 1,
-        duration: animConfig.duration
-      });
-    }
-  }
-
-  /**
-   * Anima el cierre del menú usando GSAP o transiciones CSS.
-   * @param {HTMLElement} menu - Menú a animar
-   * @param {HTMLElement|null} toggle - Elemento activador
-   */
-  function animateMenuClose(menu, toggle = null) {
-    const isFromLeft = menu.classList.contains('from-left');
-    const overlay = menu.querySelector('.hamburger-overlay');
-
-    // Marcar menú como no disponible inmediatamente al cerrar
-    menu.dataset.menuOpening = 'true';
-    menu.style.pointerEvents = 'none';
-
-    // Sincronizar estado visual y accesibilidad en los activadores
-    const relatedToggles = toggle ? [toggle] : getTogglesForMenu(menu);
-    relatedToggles.forEach(t => {
-      t.classList.remove('active');
-      t.setAttribute('aria-expanded', 'false');
-    });
-
-    if (!hasGsap || !menu.classList.contains('animated')) {
-      menu.classList.add('hidden');
-      menu.style.transform = '';
-      if (overlay) overlay.style.opacity = '0';
-      toggleBodyScroll(false);
-      return;
-    }
-
-    const translateTo = isFromLeft ? '-100%' : '100%';
-
-    if (overlay) {
-      gsap.to(overlay, {
-        opacity: 0,
-        duration: animConfig.duration * 0.7
-      });
-    }
-
-    gsap.to(menu, {
-      x: translateTo,
-      duration: animConfig.duration * 0.8,
-      ease: 'power2.in',
-      onComplete: () => {
-        menu.classList.add('hidden');
-        gsap.set(menu, { clearProps: 'x,visibility' });
-        toggleBodyScroll(false);
-      }
-    });
-  }
-
-  /**
-   * Alterna el estado del menú (abrir/cerrar).
-   * @param {HTMLElement} toggle - Elemento activador
-   * @param {HTMLElement} menu - Menú a alternar
-   */
-  function toggleMenu(toggle, menu) {
-    const isHidden = menu.classList.contains('hidden');
-
-    if (isHidden) {
-      animateMenuOpen(menu, toggle);
-    } else {
-      animateMenuClose(menu, toggle);
-    }
-  }
-
-  /**
-   * Cierra todos los menús hamburguesa abiertos.
-   */
-  function closeAllMenus() {
-    document.querySelectorAll('.hamburger-menu:not(.hidden)').forEach(menu => {
-      animateMenuClose(menu);
-    });
-
-    // Asegurar que todos los activadores queden inactivos
-    toggles.forEach(toggle => {
-      toggle.classList.remove('active');
-      toggle.setAttribute('aria-expanded', 'false');
-    });
-  }
-
-  // Configuración de cada activador (.hamburger-toggle)
-  toggles.forEach(toggle => {
-    const menu = findMenuForToggle(toggle);
-
-    if (!menu) {
-      console.warn('hamburgerMenu: No se encontró .hamburger-menu para el activador:', toggle);
-      return;
-    }
-
-    // Configurar accesibilidad si no es un <button> nativo
-    if (toggle.tagName !== 'BUTTON' && toggle.tagName !== 'A') {
-      if (!toggle.hasAttribute('role')) {
-        toggle.setAttribute('role', 'button');
-      }
-      if (!toggle.hasAttribute('tabindex')) {
-        toggle.setAttribute('tabindex', '0');
-      }
-    }
-
-    // Atributo aria-expanded inicial y desactivación de pointerEvents si está oculto
-    const isInitialHidden = menu.classList.contains('hidden');
-    toggle.setAttribute('aria-expanded', isInitialHidden ? 'false' : 'true');
-    if (isInitialHidden) {
-      menu.style.pointerEvents = 'none';
-    }
-
-    // Manejador unificado para click y touchstart
-    const toggleHandler = (e) => {
-      e.stopPropagation();
-      
-      // Evitar que el clic sintético se dispare después del touchstart cancelando el evento táctil
-      if (e.type === 'touchstart') {
-        if (e.cancelable) {
-          e.preventDefault();
+  function prepareElements() {
+    document.querySelectorAll('.hamburger-toggle').forEach((toggle) => {
+      if (toggle.tagName !== 'BUTTON' && toggle.tagName !== 'A') {
+        if (!toggle.hasAttribute('role')) {
+          toggle.setAttribute('role', 'button');
         }
-        toggle._touchHandled = true;
-      } else if (e.type === 'click' && toggle._touchHandled) {
-        toggle._touchHandled = false;
-        return;
+        if (!toggle.hasAttribute('tabindex')) {
+          toggle.setAttribute('tabindex', '0');
+        }
       }
-      
-      toggleMenu(toggle, menu);
-    };
 
-    // Registrar ambos eventos
-    toggle.addEventListener('click', toggleHandler);
-    toggle.addEventListener('touchstart', toggleHandler, { passive: false });
-
-    // Accesibilidad por teclado (Enter / Espacio) para cualquier tipo de elemento
-    toggle.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        e.stopPropagation();
-        toggleMenu(toggle, menu);
+      const menu = findMenuForToggle(toggle);
+      if (menu) {
+        const isOpen = !menu.classList.contains('hidden') && menu.dataset.menuClosing !== 'true';
+        toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        toggle.classList.toggle('active', isOpen);
+        createOverlay(menu);
       }
     });
 
-    // Click en el overlay para cerrar
-    const overlay = createOverlay(menu);
-    if (overlay && !overlay._hasHamburgerListener) {
-      overlay._hasHamburgerListener = true;
-      overlay.addEventListener('click', () => {
-        animateMenuClose(menu, toggle);
-      });
-    }
-
-    // Click en enlaces del menú para cerrar automáticamente
-    menu.querySelectorAll('a').forEach(link => {
-      if (!link._hasHamburgerListener) {
-        link._hasHamburgerListener = true;
-        link.addEventListener('click', (e) => {
-          // Si el menú se está abriendo o pointer-events está desactivado, ignorar y prevenir navegación accidental
-          if (menu.dataset.menuOpening === 'true' || menu.style.pointerEvents === 'none') {
-            e.preventDefault();
-            e.stopPropagation();
-            return;
-          }
-          animateMenuClose(menu, toggle);
-        });
-      }
-    });
-
-    // Click en cualquier elemento de cerrar (.closed-hamburger) dentro del menú
-    menu.querySelectorAll('.closed-hamburger').forEach(closeEl => {
-      // Accesibilidad si no es un botón nativo
+    document.querySelectorAll('.hamburger-menu .closed-hamburger').forEach((closeEl) => {
       if (closeEl.tagName !== 'BUTTON' && closeEl.tagName !== 'A') {
         if (!closeEl.hasAttribute('role')) {
           closeEl.setAttribute('role', 'button');
@@ -414,60 +264,384 @@ export function hamburgerMenu() {
           closeEl.setAttribute('tabindex', '0');
         }
       }
+    });
+  }
 
-      if (!closeEl._hasHamburgerListener) {
-        closeEl._hasHamburgerListener = true;
-        
-        const closeHandler = (e) => {
-          // Si el evento ocurrió dentro de un control interactivo (toggle de modo oscuro, botón, enlace interno, etc.), no cerrar
-          if (e.target && e.target.closest && e.target.closest('.dark-mode-toggle, button, a:not(.closed-hamburger), input, select, textarea')) {
-            return;
-          }
-          e.stopPropagation();
-          if (e.type === 'touchstart') {
-            closeEl._touchHandled = true;
-          } else if (e.type === 'click' && closeEl._touchHandled) {
-            closeEl._touchHandled = false;
-            return;
-          }
-          animateMenuClose(menu, toggle);
-        };
+  /**
+   * Anima la apertura del menú usando GSAP o transiciones CSS.
+   * @param {HTMLElement} menu - Menú a animar
+   */
+  function animateMenuOpen(menu) {
+    if (!menu) return;
+    _hmCancelOpenTimer(menu);
 
-        closeEl.addEventListener('click', closeHandler);
-        closeEl.addEventListener('touchstart', closeHandler, { passive: true });
+    const gsapInstance = _hmGetGsap();
+    const isFromLeft = menu.classList.contains('from-left');
+    const overlay = createOverlay(menu);
 
-        closeEl.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            e.stopPropagation();
-            animateMenuClose(menu, toggle);
-          }
-        });
+    if (gsapInstance) {
+      gsapInstance.killTweensOf(menu);
+      if (overlay) gsapInstance.killTweensOf(overlay);
+    }
+
+    delete menu.dataset.menuClosing;
+    menu.dataset.menuOpening = 'true';
+    menu.style.pointerEvents = 'none';
+    menu.classList.remove('hidden');
+
+    syncMenuToggles(menu, true);
+    _hmAcquireScrollLock(menu);
+
+    const enablePointerEvents = () => {
+      _hmOpenTimers.delete(menu);
+      if (destroyed) return;
+      menu.dataset.menuOpening = 'false';
+      menu.style.removeProperty('pointer-events');
+    };
+
+    const reducedMotion = _hmPrefersReducedMotion();
+    const shouldAnimateGsap = Boolean(gsapInstance && menu.classList.contains('animated') && !reducedMotion);
+
+    if (!shouldAnimateGsap) {
+      if (gsapInstance) {
+        gsapInstance.set(menu, { clearProps: 'x,visibility' });
+        if (overlay) gsapInstance.set(overlay, { clearProps: 'opacity' });
+      }
+      if (overlay) {
+        overlay.classList.add('is-open');
+      }
+      if (!gsapInstance && menu.classList.contains('animated') && !reducedMotion) {
+        const timerId = setTimeout(enablePointerEvents, 350);
+        _hmOpenTimers.set(menu, timerId);
+      } else {
+        enablePointerEvents();
+      }
+      return;
+    }
+
+    const translateFrom = isFromLeft ? '-100%' : '100%';
+
+    gsapInstance.set(menu, {
+      x: translateFrom,
+      visibility: 'visible'
+    });
+
+    gsapInstance.to(menu, {
+      x: 0,
+      duration: _hmAnimConfig.duration,
+      ease: _hmAnimConfig.ease,
+      onComplete: () => {
+        gsapInstance.set(menu, { clearProps: 'x,visibility' });
+        enablePointerEvents();
       }
     });
-  });
 
-  // Cerrar menús al presionar Escape
-  document.addEventListener('keydown', (e) => {
+    if (overlay) {
+      overlay.classList.remove('is-open');
+      gsapInstance.fromTo(
+        overlay,
+        { opacity: 0 },
+        {
+          opacity: 1,
+          duration: _hmAnimConfig.duration,
+          onComplete: () => {
+            overlay.classList.add('is-open');
+            gsapInstance.set(overlay, { clearProps: 'opacity' });
+          }
+        }
+      );
+    }
+  }
+
+  /**
+   * Anima el cierre del menú usando GSAP o cierre inmediato.
+   * @param {HTMLElement} menu - Menú a animar
+   * @param {boolean} [immediate=false] - Si true cierra sin animación
+   */
+  function animateMenuClose(menu, immediate = false) {
+    if (!menu) return;
+    _hmCancelOpenTimer(menu);
+
+    const gsapInstance = _hmGetGsap();
+    const isFromLeft = menu.classList.contains('from-left');
+    const overlay = menu.querySelector('.hamburger-overlay');
+    const shouldAnimateGsap = Boolean(
+      !immediate &&
+      gsapInstance &&
+      menu.classList.contains('animated') &&
+      !_hmPrefersReducedMotion()
+    );
+
+    if (shouldAnimateGsap && menu.dataset.menuClosing === 'true') {
+      return;
+    }
+
+    if (gsapInstance) {
+      gsapInstance.killTweensOf(menu);
+      if (overlay) gsapInstance.killTweensOf(overlay);
+    }
+
+    menu.dataset.menuOpening = 'false';
+    syncMenuToggles(menu, false);
+
+    if (!shouldAnimateGsap) {
+      delete menu.dataset.menuClosing;
+      menu.style.removeProperty('pointer-events');
+      menu.classList.add('hidden');
+      if (overlay) {
+        overlay.classList.remove('is-open');
+      }
+      if (gsapInstance) {
+        gsapInstance.set(menu, { clearProps: 'x,visibility' });
+        if (overlay) gsapInstance.set(overlay, { clearProps: 'opacity' });
+      }
+      _hmReleaseScrollLock(menu);
+      return;
+    }
+
+    menu.dataset.menuClosing = 'true';
+    menu.style.pointerEvents = 'none';
+
+    const translateTo = isFromLeft ? '-100%' : '100%';
+
+    if (overlay) {
+      overlay.classList.remove('is-open');
+      gsapInstance.to(overlay, {
+        opacity: 0,
+        duration: _hmAnimConfig.duration * 0.7,
+        onComplete: () => {
+          gsapInstance.set(overlay, { clearProps: 'opacity' });
+        }
+      });
+    }
+
+    gsapInstance.to(menu, {
+      x: translateTo,
+      duration: _hmAnimConfig.duration * 0.8,
+      ease: 'power2.in',
+      onComplete: () => {
+        delete menu.dataset.menuClosing;
+        menu.style.removeProperty('pointer-events');
+        menu.classList.add('hidden');
+        gsapInstance.set(menu, { clearProps: 'x,visibility' });
+        _hmReleaseScrollLock(menu);
+      }
+    });
+  }
+
+  /**
+   * Alterna el estado del menú (abrir/cerrar).
+   * @param {HTMLElement} menu - Menú a alternar
+   */
+  function toggleMenu(menu) {
+    if (!menu) return;
+    const isClosed = menu.classList.contains('hidden') || menu.dataset.menuClosing === 'true';
+    if (isClosed) {
+      animateMenuOpen(menu);
+    } else {
+      animateMenuClose(menu);
+    }
+  }
+
+  /**
+   * Cierra todos los menús hamburguesa abiertos.
+   * @param {boolean} [immediate=false] - Si true cierra sin animación
+   */
+  function closeAllMenus(immediate = false) {
+    document.querySelectorAll('.hamburger-menu:not(.hidden)').forEach((menu) => {
+      animateMenuClose(menu, immediate);
+    });
+
+    document.querySelectorAll('.hamburger-toggle').forEach((toggle) => {
+      toggle.classList.remove('active');
+      toggle.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function handleClick(e) {
+    const target = e.target;
+    if (!target || !target.closest) return;
+
+    const toggle = target.closest('.hamburger-toggle');
+    if (toggle) {
+      const href = toggle.getAttribute('href');
+      if (href && href.startsWith('#')) {
+        e.preventDefault();
+      }
+      e.stopPropagation();
+      const menu = findMenuForToggle(toggle);
+      if (menu) {
+        toggleMenu(menu);
+      }
+      return;
+    }
+
+    const closeEl = target.closest('.hamburger-menu .closed-hamburger');
+    if (closeEl) {
+      const interactive = target.closest(
+        '.dark-mode-toggle, button:not(.closed-hamburger), a:not(.closed-hamburger), input, select, textarea'
+      );
+      if (interactive) {
+        return;
+      }
+      const href = closeEl.getAttribute('href');
+      if (href && href.startsWith('#')) {
+        e.preventDefault();
+      }
+      e.stopPropagation();
+      const menu = closeEl.closest('.hamburger-menu');
+      if (menu) {
+        animateMenuClose(menu);
+      }
+      return;
+    }
+
+    const overlay = target.closest('.hamburger-menu .hamburger-overlay');
+    if (overlay) {
+      const menu = overlay.closest('.hamburger-menu');
+      if (menu && !menu.classList.contains('hidden')) {
+        animateMenuClose(menu);
+      }
+      return;
+    }
+
+    const link = target.closest('.hamburger-menu a');
+    if (link) {
+      const menu = link.closest('.hamburger-menu');
+      if (!menu) return;
+      if (menu.dataset.menuOpening === 'true') {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      animateMenuClose(menu);
+    }
+  }
+
+  function handleKeyDown(e) {
     if (e.key === 'Escape') {
-      closeAllMenus();
+      const openMenus = document.querySelectorAll('.hamburger-menu:not(.hidden)');
+      if (!openMenus.length) return;
+
+      const activeEl = document.activeElement;
+      let toggleToFocus = null;
+      if (activeEl) {
+        for (const menu of openMenus) {
+          if (menu.contains(activeEl)) {
+            const toggles = getTogglesForMenu(menu);
+            if (toggles.length > 0) {
+              toggleToFocus = toggles[0];
+            }
+            break;
+          }
+        }
+      }
+
+      closeAllMenus(false);
+
+      if (toggleToFocus && typeof toggleToFocus.focus === 'function') {
+        try {
+          toggleToFocus.focus({ preventScroll: true });
+        } catch (_) {
+          toggleToFocus.focus();
+        }
+      }
+      return;
     }
-  });
 
-  // Cerrar menús al hacer resize si la pantalla pasa a desktop
-  const desktopQuery = window.matchMedia('(min-width: 993px)');
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const target = e.target;
+    if (!target || !target.closest) return;
 
-  function handleDesktopChange(e) {
-    if (e.matches) {
-      closeAllMenus();
+    const toggle = target.closest('.hamburger-toggle');
+    if (toggle && toggle.tagName !== 'BUTTON') {
+      if (toggle.tagName === 'A' && e.key === 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const menu = findMenuForToggle(toggle);
+      if (menu) {
+        toggleMenu(menu);
+      }
+      return;
+    }
+
+    const closeEl = target.closest('.hamburger-menu .closed-hamburger');
+    if (closeEl && closeEl.tagName !== 'BUTTON') {
+      if (closeEl.tagName === 'A' && e.key === 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const menu = closeEl.closest('.hamburger-menu');
+      if (menu) {
+        animateMenuClose(menu);
+      }
     }
   }
 
-  // Cerrar inmediatamente si ya está en desktop
-  if (desktopQuery.matches) {
-    closeAllMenus();
+  function handleContentUpdated() {
+    prepareElements();
   }
 
-  // Escuchar cambios de media query
-  desktopQuery.addEventListener('change', handleDesktopChange);
+  prepareElements();
+
+  document.addEventListener('click', handleClick);
+  document.addEventListener('keydown', handleKeyDown);
+  document.addEventListener('contentUpdated', handleContentUpdated);
+  document.addEventListener('remoteContentUpdated', handleContentUpdated);
+  document.addEventListener('previewUpdated', handleContentUpdated);
+
+  let unsubscribeDeskQuery = null;
+  if (typeof window.onMediaQuery === 'function') {
+    unsubscribeDeskQuery = window.onMediaQuery('desk', () => {
+      closeAllMenus(true);
+    });
+  } else if (typeof window.matchMedia === 'function') {
+    const desktopQuery = window.matchMedia('(min-width: 993px)');
+    const handleDesktopChange = (e) => {
+      if (e.matches) {
+        closeAllMenus(true);
+      }
+    };
+    if (desktopQuery.matches) {
+      closeAllMenus(true);
+    }
+    if (desktopQuery.addEventListener) {
+      desktopQuery.addEventListener('change', handleDesktopChange);
+      unsubscribeDeskQuery = () => desktopQuery.removeEventListener('change', handleDesktopChange);
+    } else if (desktopQuery.addListener) {
+      desktopQuery.addListener(handleDesktopChange);
+      unsubscribeDeskQuery = () => desktopQuery.removeListener(handleDesktopChange);
+    }
+  }
+
+  _hmActiveController = {
+    open(menu) {
+      animateMenuOpen(menu);
+    },
+    close(menu, immediate = false) {
+      animateMenuClose(menu, immediate);
+    },
+    closeAll(immediate = false) {
+      closeAllMenus(immediate);
+    },
+    refresh() {
+      prepareElements();
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      closeAllMenus(true);
+      document.removeEventListener('click', handleClick);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('contentUpdated', handleContentUpdated);
+      document.removeEventListener('remoteContentUpdated', handleContentUpdated);
+      document.removeEventListener('previewUpdated', handleContentUpdated);
+      if (typeof unsubscribeDeskQuery === 'function') {
+        unsubscribeDeskQuery();
+      }
+      window.__fmeHamburgerMenuBound = false;
+      _hmActiveController = null;
+    }
+  };
+
+  return _hmActiveController;
 }
