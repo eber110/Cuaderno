@@ -1,28 +1,79 @@
 /**
- * Carrusel en línea con múltiples elementos visibles, desplazamiento táctil y modo infinito opcional.
- * Todos los estilos base de diseño y botones residen en `:where(.inline-carousel ...)` `(0,0,0)` en
- * `Resources/Css/moduleJsStyle.css` para respetar `.gap*`, `.align-*` y estilos propios de la vista.
+ * Carrusel en línea horizontal para listas de tarjetas, categorías o productos con múltiples ítems visibles.
  *
  * @function inlineCarousel
- * @description Inicializa contenedores `.inline-carousel` con pista `.ic-track` y controles `.ic-prev` / `.ic-next`.
+ * @description Inicializa contenedores `.inline-carousel` con pista deslizable `.ic-track` y botones
+ *              `.ic-prev` / `.ic-next` inteligentes que se ocultan automáticamente en los extremos
+ *              (`.is-hidden` / `.is-visible`). Soporta desplazamiento táctil y con ratón suprimiendo
+ *              clics accidentales sobre enlaces tras arrastrar, bloqueo de `dragstart` en imágenes,
+ *              modo infinito circular por rotación DOM (`data-loop="true"`), recalculado automático
+ *              con `ResizeObserver`/`MutationObserver` y diseño CSS bajo `:where(...)` `(0,0,0)`.
+ *
+ * @note El atributo `data-gap` solo aplica `track.style.gap` cuando está presente en el HTML; si se
+ *       omite, el componente respeta íntegramente las clases utilitarias `.gap*` o estilos CSS del proyecto.
+ * @note Cuando `data-loop="true"` está activo y los elementos exceden el ancho visible, ambos botones
+ *       permanecen visibles y rotan los nodos hijos de `.ic-track` en bucle circular real.
  *
  * @example
- * // HTML - Carrusel en línea en bucle con separación de 16px
+ * // @title Tira de categorías en bucle circular infinito con data-gap
+ * // @desc Muestra 5 tarjetas en desplazamiento infinito bidireccional usando `data-loop="true"` y 16 px entre tarjetas.
  * <div class="inline-carousel" data-loop="true" data-gap="16px">
- *   <button type="button" class="ic-prev">‹</button>
+ *   <button type="button" class="ic-prev" aria-label="Anterior">‹</button>
  *   <div class="ic-track">
- *     <div class="ic-item">Elemento 1</div>
- *     <div class="ic-item">Elemento 2</div>
- *     <div class="ic-item">Elemento 3</div>
+ *     <a href="/cat/1" class="ic-item card">Electrónica</a>
+ *     <a href="/cat/2" class="ic-item card">Hogar</a>
+ *     <a href="/cat/3" class="ic-item card">Deportes</a>
+ *     <a href="/cat/4" class="ic-item card">Oficina</a>
+ *     <a href="/cat/5" class="ic-item card">Accesorios</a>
  *   </div>
- *   <button type="button" class="ic-next">›</button>
+ *   <button type="button" class="ic-next" aria-label="Siguiente">›</button>
  * </div>
  *
+ * @example
+ * // @title Carrusel finito controlado por utilidades CSS .gap15 sin data-gap
+ * // @desc Omite `data-gap` para heredar `.gap15` de CSS; oculta `.ic-prev` al inicio y `.ic-next` al llegar al final.
+ * <div class="inline-carousel">
+ *   <button type="button" class="ic-prev" aria-label="Retroceder">‹</button>
+ *   <div class="ic-track gap15">
+ *     <article class="ic-item w200">Producto A</article>
+ *     <article class="ic-item w200">Producto B</article>
+ *     <article class="ic-item w200">Producto C</article>
+ *     <article class="ic-item w200">Producto D</article>
+ *   </div>
+ *   <button type="button" class="ic-next" aria-label="Avanzar">›</button>
+ * </div>
+ *
+ * @example
+ * // @title Registro en jsConfig.json y recarga manual con refresh()
+ * // @desc Activa `inlineCarousel` en el arranque diferido y permite sincronizar elementos insertados por AJAX.
+ * // En jsConfig.json -> functions.defer:
+ * // "inlineCarousel": []
+ *
+ * import { inlineCarousel } from './Components/inlineCarousel.js';
+ * const strip = inlineCarousel();
+ * // Después de añadir tarjetas al DOM:
+ * strip.refresh();
+ *
  * @css .inline-carousel - Contenedor principal del carrusel en línea
- * @css .ic-track - Pista horizontal que agrupa los elementos desplazables
- * @css .ic-prev / .ic-next - Botones de navegación anterior y siguiente
- * @attribute data-loop - Activa desplazamiento circular infinito cuando vale `'true'` (opcional)
- * @attribute data-gap - Separación CSS explícita entre elementos (si se omite, respeta CSS/clases `.gap*`)
+ * @css .ic-track - Pista horizontal con scroll que contiene los ítems desplazables
+ * @css .ic-item - Elemento hijo individual dentro de `.ic-track`
+ * @css .ic-prev - Botón de desplazamiento hacia la izquierda / elemento previo
+ * @css .ic-next - Botón de desplazamiento hacia la derecha / elemento siguiente
+ * @css .is-visible - Indica que el botón de navegación debe mostrarse por existir desbordamiento disponible
+ * @css .is-hidden - Oculta el botón de navegación al alcanzar el extremo o caber todos los ítems
+ * @css .ic-initialized - Marca el contenedor tras enlazar observers y manejadores de eventos
+ * @css .is-dragging - Estado visual aplicado a `.ic-track` mientras se arrastra con el puntero
+ * @css .is-instant - Deshabilita temporalmente `scroll-behavior: smooth` durante un arrastre directo
+ *
+ * @attribute data-loop - Activa la rotación circular infinita de elementos cuando vale `'true'` (default: `'false'`)
+ * @attribute data-gap - Valor CSS explícito para `gap` de `.ic-track` (ej. `'16px'`); si se omite respeta `.gap*` (opcional)
+ *
+ * @method refresh() - Detecta nuevos `.inline-carousel` en el documento y actualiza la visibilidad de sus controles
+ * @method destroy() - Desconecta observadores y remueve listeners de todos los carruseles inicializados
+ *
+ * @event contentUpdated - Escuchado en `document` para refrescar pistas ante cambios de contenido
+ * @event remoteContentUpdated - Escuchado en `document` al completar cargas remotas de HTML
+ * @event previewUpdated - Escuchado en `document` para reevaluar anchos en previsualizaciones
  *
  * @returns {{ refresh: Function, destroy: Function }} Controlador del carrusel en línea
  */

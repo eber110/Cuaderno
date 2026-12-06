@@ -1,28 +1,54 @@
 /**
- * Utilidad de internacionalización (i18n) para JavaScript del cliente.
- *
- * Lee los textos inyectados en `<script type="application/json" id="i18n">`
- * por `LangModule::renderJsTranslations()` y expone la función global y modular `t()`.
- *
  * @module lang
- * @description Traduce claves i18n en el navegador leyendo el diccionario JSON `#i18n` con interpolación de parámetros.
+ * @description Sistema de internacionalización (i18n) en el navegador para el framework. Lee de forma perezosa el diccionario JSON inyectado en `<script type="application/json" id="i18n">` por `LangModule::renderJsTranslations()` y expone la función `t()` (también como `window.t`).
  *
- * @param {string} key - Clave de traducción (ej. 'copy' o 'js.copy')
- * @param {Object} [params={}] - Mapa de parámetros a interpolar (ej. `{ count: 3 }`)
- * @param {string|null} [defaultText=null] - Texto de respaldo si la clave no existe
+ * Permite que tanto los componentes integrados (`confirmDialog`, `dataTable`, `datePicker`, `multiStepForm`, `toast`, etc.) como el código JavaScript propio de la aplicación muestren etiquetas y mensajes en el idioma activo del usuario, con soporte de claves anidadas mediante punto e interpolación de parámetros `:param`.
+ *
+ * Si la clave no existe en el diccionario o el bloque `#i18n` no está presente en la página, devuelve `defaultText` (si se proporcionó) o la propia clave sin lanzar excepciones.
+ *
+ * @note El diccionario se parsea una sola vez por carga de página y queda cacheado en memoria (`cachedDictionary`); asegúrate de que `<script id="i18n">` exista en el layout antes de ejecutar componentes que llamen a `t()`.
+ * @note Si una clave empieza por `'js.'` (por ejemplo `'js.copy'`), `t()` elimina automáticamente el prefijo `'js.'` antes de buscar en `messages`, unificando las claves planas y las con prefijo.
+ * @note Al interpolar múltiples parámetros, las claves se ordenan de mayor a menor longitud para evitar colisiones entre prefijos (ej. `:user_id` no se rompe por `:user`).
+ *
+ * @param {string} key - Clave de traducción plana o anidada con notación de puntos (ej. `'copy'`, `'js.cancel'` o `'validation.min_length'`).
+ * @param {Record<string, string|number>} [params={}] - Objeto con variables dinámicas a interpolar en los marcadores `:nombre` del texto traducido (ej. `{ count: 4, max: 10 }`).
+ * @param {string|null} [defaultText=null] - Texto de respaldo que se retorna cuando la clave no existe en el diccionario `#i18n` o el JSON es inválido.
+ *
+ * @attribute id="i18n" - (Opcional) Atributo en `<script type="application/json" id="i18n">` que contiene `{ locale, fallback, messages }` generado por PHP (`LangModule::renderJsTranslations()`).
+ *
+ * @method t(key, params, defaultText) - Traduce una clave del diccionario activo, interpola `:param` y retorna la cadena final o `defaultText`. Disponible también en `window.t`.
  *
  * @example
- * // HTML - Bloque JSON inyectado por LangModule::renderJsTranslations()
+ * <!-- Inyección del diccionario JSON en el layout PHP -->
+ * <!-- @desc Estructura JSON generada por LangModule::renderJsTranslations() en el HTML para alimentar a window.t(). -->
  * <script type="application/json" id="i18n">
- *   { "locale": "es", "fallback": "es", "messages": { "copy": "Copiar", "files_many": ":count archivos" } }
+ *   {
+ *     "locale": "es",
+ *     "fallback": "en",
+ *     "messages": {
+ *       "copy": "Copiar",
+ *       "files_many": ":count archivos seleccionados (máx. :max)",
+ *       "validation": {
+ *         "required": "El campo :field es obligatorio."
+ *       }
+ *     }
+ *   }
  * </script>
  *
  * @example
- * // JavaScript - Traducir claves e interpolar variables
- * const label = t('copy');
- * const summary = t('files_many', { count: 5 }, '5 archivos');
+ * // Traducción simple, claves anidadas y respaldo (fallback)
+ * // @desc Traduce botones de interfaz, resuelve rutas con punto y define un texto seguro cuando la clave no está cargada.
+ * const btnText = t('js.copy', {}, 'Copiar');
+ * const errText = t('validation.required', { field: 'Correo' }, 'Campo obligatorio');
+ * const custom = t('modulo.no_existente', {}, 'Valor por defecto');
  *
- * @returns {string}
+ * @example
+ * // Interpolación de parámetros con prefijos similares y uso en componentes
+ * // @desc Usa marcadores :param para contadores dinámicos en vistas AJAX o plantillas creadas desde JS.
+ * const statusLabel = t('files_many', { count: 3, max: 10 }, '3 archivos seleccionados');
+ * document.getElementById('uploadSummary').textContent = statusLabel;
+ *
+ * @returns {string} Cadena traducida e interpolada lista para insertar en el DOM.
  */
 
 let cachedDictionary = null;

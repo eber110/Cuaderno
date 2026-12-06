@@ -1,26 +1,72 @@
 /**
- * Sistema de notificaciones desde parámetros URL (activo por defecto en núcleo).
- * Incluye evaluación automática de contraste fondo/texto (WCAG) y animaciones GSAP opcionales.
- *
  * @function notification
  * @async
- * @description Muestra notificaciones basadas en parámetros de la URL (`success`, `danger`, `warning`, `caution`, `error`), preservando el resto de query params y `#hash` al cerrarse.
+ * @description Sistema de notificaciones del núcleo activado automáticamente mediante parámetros de URL (`?success=...`, `?danger=...`, `?warning=...`, `?caution=...`, `?error=...`) tras redirecciones del servidor. Evalúa el contraste real WCAG del fondo (incluyendo `::before` y filtros CSS) para elegir automáticamente texto claro u oscuro mediante `--notif-contrast-color`.
  *
- * @param {string} [optionalClass=''] - Clases CSS adicionales para personalizar el contenedor visual
+ * Se autoejecuta en `DOMContentLoaded` (o microtask si el DOM ya cargó) cuando no está registrado manualmente en `jsConfig.functions`, exponiendo también `window.notification`. Tras cerrarse manual o automáticamente (8 segundos), limpia únicamente el parámetro de notificación en el historial (`history.replaceState`) conservando intactos el resto de query params y el `#hash`.
+ *
+ * Sus reglas en `Resources/Css/moduleJsStyle.css` están envueltas en `:where(#divNotification)`, `:where(#containerNotification)` y `:where(#closeNotification)`, por lo que cualquier utilidad JIT o clase pasada por `optionalClass` sobrescribe el aspecto sin usar `!important`.
+ *
+ * @note El mensaje se inserta con `textContent` (protegido contra XSS) y se recorta a un máximo de `500` caracteres.
+ * @note Usa `role="alert"` (`aria-live="assertive"`) para `error`/`danger` y `role="status"` (`aria-live="polite"`) para `success`/`warning`/`caution`.
+ * @note Reacciona automáticamente a cambios de tema `html[data-theme]` recalculando el contraste WCAG en vivo y respeta `prefers-reduced-motion` omitiendo la animación GSAP.
+ *
+ * @param {string} [optionalClass=''] - Clases CSS adicionales aplicadas al recuadro `#containerNotification` (el arranque automático usa `'shadow border2'`). Las clases que comienzan por `text`, `color`, `bold` o `x` también se propagan a `#notificationMsg`. Úsalo al invocar `notification()` manualmente desde `jsConfig.json` o JS.
+ *
+ * @attribute data-notif-contrast="light|dark" - (Automático, generado en runtime) Indica el modo de contraste WCAG calculado sobre `#containerNotification` según la luminancia efectiva de su fondo.
+ *
+ * @css #divNotification - Contenedor fijo superior centrado que posiciona la alerta en la parte alta de la pantalla y gestiona su capa con `--notification-z`.
+ * @css #containerNotification - Caja visual de la notificación que recibe `.back-success`, `.back-danger` o `.back-caution` más las clases de `optionalClass`; hereda el contraste desde `--notif-contrast-color`.
+ * @css #notificationMsg - Nodo interno donde se renderiza el texto saneado del mensaje y al que se propagan utilidades tipográficas (`text*`, `color*`, `bold*`, `x*`).
+ * @css #closeNotification - Botón `<button type="button">` accesible en la esquina superior derecha con el icono `svg('xmark')` (o `✕` de respaldo) para cerrar manualmente la alerta.
+ *
+ * @cssvar --notification-z - (Defecto: 900000000) Nivel `z-index` del contenedor `#divNotification`. Sobrescríbelo si necesitas que la alerta quede debajo o encima de un modal específico.
+ * @cssvar --notif-contrast-color - (Calculada automáticamente) Color de texto resuelto dinámicamente para garantizar contraste WCAG sobre el fondo de `#containerNotification`.
+ * @cssvar --notif-text-light - (Defecto: #ffffff) Color claro candidato que evalúa el algoritmo WCAG cuando el fondo es oscuro. Defínelo sobre `#containerNotification` para personalizar el texto claro.
+ * @cssvar --notif-text-dark - (Defecto: #111827) Color oscuro candidato que evalúa el algoritmo WCAG cuando el fondo es claro. Defínelo sobre `#containerNotification` para personalizar el texto oscuro.
+ *
+ * @method notification(optionalClass) - Inspecciona `window.location.search`, muestra la notificación si existe un parámetro compatible y retorna `Promise<{ element: HTMLElement, close: Function }|null>`.
+ * @method controller.close() - Método del controlador retornado por `notification()` para cerrar la alerta programáticamente con animación y limpiar la URL.
+ *
+ * @requires aaSvgStore - Función `svg('xmark')` para cargar el icono de cierre bajo demanda (opcional; usa `✕` si falla).
+ * @requires lang - Traducción opcional de la etiqueta accesible `close_notification` vía `t()`.
+ * @requires gsap - GreenSock Animation Platform (opcional) para animar la entrada y salida cuando no está activo `prefers-reduced-motion`.
  *
  * @example
- * // URL
- * http://tudominio.com?success=Operación%20exitosa
- * http://tudominio.com?danger=Error%20en%20la%20operación
+ * // Redirección desde PHP o enlaces con parámetros de notificación
+ * // @desc Muestra alertas de éxito, advertencia o error tras redirigir conservando otros parámetros de búsqueda y el hash.
+ * // Éxito (fondo .back-success, role="status")
+ * // https://tusitio.com/perfil?tab=seguridad&success=Perfil%20actualizado%20correctamente#datos
  *
- * @css #divNotification - Contenedor fijo superior (capa controlada con `--notification-z`)
- * @css #containerNotification - Caja de notificación con color de contraste inicial en `:where(#containerNotification)` vía `--notif-contrast-color`
- * @css #closeNotification - Botón de cierre accesible (hereda color del contenedor)
- * @requires aaSvgStore - Función `svg()` para cargar el icono `xmark` bajo demanda
- * @requires lang - Traducción opcional de `close_notification` vía `t()`
- * @requires gsap - GreenSock Animation Platform (opcional)
+ * // Advertencia o precaución (fondo .back-caution, role="status")
+ * // https://tusitio.com/pedidos?caution=Tu%20sesi%C3%B3n%20expira%20pronto
  *
- * @returns {Promise<{ element: HTMLElement, close: Function }|null>}
+ * // Error / peligro (fondo .back-danger, role="alert")
+ * // https://tusitio.com/login?danger=Credenciales%20inv%C3%A1lidas
+ *
+ * @example
+ * // Invocación manual con clases JIT personalizadas y cierre programático
+ * // @desc Permite personalizar bordes, sombras o tipografía y cerrar la notificación tras una acción del usuario.
+ * const notif = await notification('br20 p20 shadow-lg x16 bold600');
+ * if (notif) {
+ *   console.log('Notificación activa:', notif.element.id);
+ *   // Cerrar manualmente antes de los 8 segundos:
+ *   // notif.close();
+ * }
+ *
+ * @example
+ * // Personalización CSS de z-index y colores de contraste WCAG
+ * // @desc Ajusta la capa superior y la paleta de contraste claro/oscuro sin usar !important gracias a :where().
+ * :root {
+ *   --notification-z: 10000;
+ * }
+ * #containerNotification {
+ *   --notif-text-light: #f8fafc;
+ *   --notif-text-dark: #0f172a;
+ *   border-radius: 18px;
+ * }
+ *
+ * @returns {Promise<{ element: HTMLElement, close: Function }|null>} Controlador con el nodo DOM y `close()`, o `null` si no hay parámetro activo en la URL.
  */
 
 const _notifAutoCloseMs = 8000;

@@ -1,55 +1,104 @@
 /**
- * 🧭 floatingScroll.js
- *
- * Barra de scroll flotante (overlay) que no interactúa ni afecta el ancho (`width`) de la página
- * ni de contenedores HTML internos (popovers, modales, selects, listas y textareas).
- * Reproduce el funcionamiento nativo completo (tamaño proporcional del thumb, arrastre 1:1 sin lag,
- * salto al hacer clic en el carril, auto-ocultación si no hay contenido desplazable y actualización
- * reactiva ante cambios de DOM/tamaño).
- *
- * Compatible nativamente con las clases responsivas `no-desk`, `no-tablet`, `no-phone` (y `querie.js`)
- * así como con todas las clases de color compiladas por JIT (`color1`, `color2`, `color3`... `colorN`).
+ * Barra de desplazamiento flotante overlay (ventana global o contenedores internos) sin alterar el layout.
  *
  * @function floatingScroll
- * @description Inicializa la barra de scroll flotante en la ventana principal o en contenedores específicos.
+ * @description Sustituye la barra de scroll nativa manteniendo oculto su carril del SO para evitar
+ *              saltos horizontales en el ancho (`width`) de la página, modales, selects, popovers o
+ *              textareas. Puede ejecutarse de tres formas: activación global desde `jsConfig.json`
+ *              sobre `window`, detección declarativa automática en nodos `.floating-scroll`, o API
+ *              programática mediante `FloatingScroll.attach(el, opts)`. Mantiene proporción exacta del
+ *              thumb, arrastre 1:1 con `translate3d` y Pointer Capture, salto por clic en carril,
+ *              ocultamiento automático sin desbordamiento o por inactividad (`autoHide`), listener único
+ *              compartido en captura y compatibilidad con clases responsivas (`no-phone`, `no-tablet`, `no-desk`)
+ *              y tokens de color JIT (`color1`–`colorN`, hex o `var(...)`).
  *
- * @param {number|string} [width=8] - Ancho de la barra en px (ej. `8` o `"8px"`).
- * @param {string} [color='color2'] - Clase de color (`'color1'`, `'color2'`, ...) o valor CSS directo.
- * @param {string|string[]} [responsive=''] - Clases responsivas (`'no-desk'`, `'no-tablet'`, `'no-phone'`).
- * @param {Object} [options={}] - Opciones adicionales:
- * @param {HTMLElement|null} [options.container=null] - Elemento HTML contenedor para modo local.
- * @param {boolean} [options.hidden=false] - Oculta visualmente el track/thumb manteniendo oculta la scrollbar nativa.
- * @param {number} [options.hoverExpand=4] - Píxeles extra de ancho al hacer hover o arrastrar.
- * @param {number} [options.minThumbHeight=36] - Altura mínima del thumb en píxeles.
- * @param {number} [options.offsetRight=3] - Separación desde el borde derecho en píxeles.
- * @param {number} [options.offsetY=4] - Margen vertical superior/inferior del carril en píxeles.
- * @param {number} [options.opacity=0.65] - Opacidad base del thumb.
- * @param {boolean} [options.autoHide=false] - Atenúa la barra tras inactividad de scroll.
+ * @note Las instancias globales o declarativas comparten la clase `FloatingScroll`, expuesta también
+ *       en `window.FloatingScroll` para llamar `FloatingScroll.attach()`, `FloatingScroll.detach()` y
+ *       `FloatingScroll.initAll()` desde cualquier otro módulo como `dropdown` o Frame Studio.
+ * @note Usa siempre el constructor/export `floatingScroll(width, color, responsive, options)` o atributos
+ *       `data-fs-*` en nodos `.floating-scroll`; el carril inyectado hereda estilos `:where(...)`.
+ *
+ * @param {number|string|HTMLElement|Object} [width=8] - Grosor de la barra en píxeles (`8` o `"8px"`), nodo contenedor HTML u objeto de opciones
+ * @param {string|Object} [color='color2'] - Token de color JIT (`'color1'`, `'color2'`, `'texto'`, `'color-danger'`) o color CSS (`'#hex'`, `'var(--primary)'`)
+ * @param {string|string[]} [responsive=''] - Clases responsivas y de tema para ocultar el track (`'no-phone'`, `'no-tablet'`, `'no-desk'`, `'no-dark-mode'`)
+ * @param {Object} [options={}] - Opciones avanzadas de comportamiento y apariencia:
+ * @param {HTMLElement|null} [options.container=null] - Contenedor objetivo para modo local en caja en lugar de ventana principal
+ * @param {boolean} [options.hidden=false] - Oculta visualmente el carril conservando oculta la scrollbar nativa
+ * @param {number} [options.hoverExpand=4] - Píxeles extra de expansión de ancho al pasar el puntero o arrastrar
+ * @param {number} [options.minThumbHeight=36] - Altura mínima garantizada del indicador thumb en píxeles
+ * @param {number} [options.offsetRight=3] - Separación horizontal desde el borde derecho en píxeles
+ * @param {number} [options.offsetY=4] - Margen vertical superior e inferior del carril en píxeles
+ * @param {number} [options.opacity=0.65] - Opacidad reposo del thumb (`0` a `1`)
+ * @param {boolean} [options.autoHide=false] - Atenúa visualmente la barra tras 1.2 s de inactividad (`.is-idle-hidden`)
+ * @param {number} [options.zIndex] - Nivel `z-index` personalizado para el carril overlay
  *
  * @example
- * // HTML - Contenedor interno con scroll flotante automático
- * <div class="floating-scroll h300 overflow-y-auto">
- *   <p>Contenido largo desplazable sin afectar el ancho del contenedor...</p>
+ * // @title Contenedor declarativo HTML con configuración vía atributos data-fs-*
+ * // @desc Inicializa una caja scrolleable con ancho de 6 px, color de acento, auto-ocultado e invisible en móvil.
+ * <div class="floating-scroll h300 overflow-y-auto p15 card"
+ *      data-fs-width="6"
+ *      data-fs-color="color2"
+ *      data-fs-responsive="no-phone"
+ *      data-fs-autohide="true">
+ *   <h4>Registro de actividad</h4>
+ *   <p>Listado extenso de eventos sin reducir el ancho útil interior del contenedor...</p>
  * </div>
  *
  * @example
- * // JavaScript - Adjuntar scroll flotante a un contenedor específico
- * window.FloatingScroll.attach(document.getElementById('miPanel'), {
+ * // @title Control programático por contenedor con FloatingScroll.attach / detach
+ * // @desc Enlaza manualmente una barra personalizada a un panel dinámico y actualiza ancho o color en vivo.
+ * import { FloatingScroll } from './Components/floatingScroll.js';
+ * const panel = document.getElementById('miPanel');
+ * const fs = FloatingScroll.attach(panel, {
  *   width: 7,
- *   color: 'color2',
+ *   color: 'var(--primary)',
  *   hoverExpand: 3,
- *   minThumbHeight: 36
+ *   minThumbHeight: 36,
+ *   autoHide: true
  * });
+ * fs.setWidth(10).setColor('color1');
+ * // Al cerrar un modal donde prefieras scroll nativo: FloatingScroll.detach(panel);
  *
  * @example
- * // Configuración en jsConfig.json (barra global en la página)
- * {
- *   "floatingScroll": [8, "color2", "no-phone"]
- * }
+ * // @title Barra global de página en jsConfig.json
+ * // @desc Registra `floatingScroll` sobre toda la ventana ocultando el overlay personalizado en pantallas pequeñas.
+ * // En jsConfig.json -> functions.defer:
+ * // "floatingScroll": [8, "color2", "no-phone"]
  *
- * @css .floating-scroll - Clase para inicializar automáticamente el scroll flotante en contenedores
+ * @css .floating-scroll - Selector declarativo detectado automáticamente por `FloatingScroll.initAll()` y observador dinámico
+ * @css .has-floating-scroll - Añadida a `<html>` en modo ventana global para ocultar la barra nativa del navegador
+ * @css .has-floating-scroll-box - Añadida a cada contenedor local para ocultar su scrollbar nativa preservando scroll
+ * @css .floating-scroll-track - Elemento carril overlay montado en `<body>` con `role="scrollbar"`
+ * @css #floating-scroll-track - ID asignado únicamente al carril de la ventana principal
+ * @css .floating-scroll-thumb - Indicador arrastrable interno transformado por GPU con `translate3d`
+ * @css .is-container-scroll - Marca carriles vinculados a un contenedor interno en lugar de `window`
+ * @css .is-hovered - Estado activo cuando el cursor reposa sobre el área de agarre del carril
+ * @css .is-dragging - Estado activo mientras el usuario arrastra el thumb
+ * @css .is-idle-hidden - Aplicada tras 1.2 s sin movimiento cuando `autoHide: true`
+ * @css .floating-scroll-dragging - Añadida a `<body>` al arrastrar la barra global para bloquear selección accidental
  *
- * @returns {FloatingScroll}
+ * @cssvar --fs-width - Ancho base en píxeles del thumb calculado por instancia
+ * @cssvar --fs-hover-expand - Píxeles adicionales de expansión en estado `:hover`/arrastre
+ * @cssvar --fs-offset-right - Margen derecho en píxeles desde el borde del contenedor o ventana
+ * @cssvar --fs-opacity - Opacidad reposo aplicada al thumb (`0.65` por defecto)
+ *
+ * @attribute data-fs-width - Sobrescribe el ancho en px en contenedores declarativos `.floating-scroll` (opcional)
+ * @attribute data-fs-color - Token de color o color CSS aplicado a `.floating-scroll` (opcional)
+ * @attribute data-fs-responsive - Clases responsivas (`no-phone`, `no-tablet`, `no-desk`) separadas por espacio (opcional)
+ * @attribute data-fs-autohide - Activa atenuación por inactividad en `.floating-scroll` cuando vale `'true'` o `'1'` (opcional)
+ * @attribute data-fs-hidden - Oculta visualmente el overlay cuando vale `'true'` o `'1'` manteniendo scroll táctil/rueda (opcional)
+ *
+ * @method FloatingScroll.attach(containerEl, options) - Adjunta o actualiza una instancia sobre un elemento HTML específico
+ * @method FloatingScroll.detach(containerEl) - Destruye y desvincula la instancia asociada al elemento devolviendo el scroll nativo
+ * @method FloatingScroll.initAll(root) - Inicializa declarativamente todos los `.floating-scroll` dentro de `root`
+ * @method setHidden(hidden) - Oculta o vuelve a mostrar visualmente el carril manteniendo funcional el desplazamiento
+ * @method setWidth(width) - Cambia dinámicamente el ancho de la barra en píxeles
+ * @method setColor(color) - Actualiza en tiempo real la clase JIT o color CSS directo del thumb
+ * @method setResponsive(responsive) - Reemplaza las clases responsivas/tema aplicadas al carril
+ * @method refresh() - Recalcula dimensiones del contenedor, altura del thumb y posición actual
+ * @method destroy() - Elimina el track del DOM, desconecta `ResizeObserver`/`MutationObserver` y restaura clases
+ *
+ * @returns {FloatingScroll} Instancia activa de `FloatingScroll`
  */
 
 const _fsResponsiveSet = new Set([

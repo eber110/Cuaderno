@@ -1,40 +1,87 @@
 /**
- * Sistema de pestañas (tabs).
- * Incluye animaciones GSAP opcionales con clase 'animated', aislamiento para
- * pestañas anidadas, soporte declarativo inicial (.open/.active) y accesibilidad WAI-ARIA.
- *
  * @function tabs
- * @description Permite cambiar entre diferentes paneles de contenido
- *              usando pestañas navegables de forma declarativa y retrocompatible.
+ * @description Sistema de pestañas accesibles WAI-ARIA (`role="tablist"`, `role="tab"`, `role="tabpanel"`, `aria-selected`, `aria-controls`, `aria-hidden`) con navegación por teclado (`ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`), aislamiento completo para pestañas anidadas, transiciones GSAP opcionales (`.animated`) y emisión del evento `fme:tabChanged`.
+ *
+ * Selecciona la pestaña inicial siguiendo esta prioridad: primer `.tab-btn.open` → primer `.tab-btn.active` → botón cuyo `data-tab` coincida con un `.tab-content.active` visible → primer `.tab-btn` disponible. Todos los demás paneles reciben `.hidden` y `aria-hidden="true"`.
+ *
+ * Sus reglas base en `Resources/Css/moduleJsStyle.css` usan `:where(.tab-btn)` y `:where(.tab-content.hidden)` para dejar el diseño visual libre a tus utilidades JIT sin `!important`.
+ *
+ * @note Gracias al aislamiento mediante `.closest('.tabs')`, puedes anidar un bloque `.tabs` completo dentro de un `.tab-content` padre sin conflictos de IDs ni transiciones cruzadas.
+ * @note Al activar una pestaña con GSAP (`.tabs.animated`), limpia la propiedad `opacity` con `clearProps` al terminar la transición y respeta `prefers-reduced-motion: reduce`.
+ * @note Usa `CSS.escape()` al resolver `data-tab` como `#id`, por lo que admite IDs con puntos, dos puntos o guiones de forma segura.
+ *
+ * @attribute data-tab="idPanel" - (Requerido en cada `.tab-btn`) ID del `.tab-content` correspondiente dentro del mismo contenedor `.tabs` que se mostrará al activar la pestaña.
+ *
+ * @css .tabs - Contenedor raíz que agrupa `.tabs-nav` y sus paneles `.tab-content`.
+ * @css .tabs.animated - Activa fundido cruzado GSAP de entrada y salida al cambiar de pestaña.
+ * @css .tabs-nav - Contenedor de botones de navegación (recibe `role="tablist"` automáticamente).
+ * @css .tab-btn - Botón disparador de cada pestaña (recibe `role="tab"`, `cursor: pointer` y `tabindex` gestionado).
+ * @css .tab-btn.open - Marca declarativamente la pestaña que debe mostrarse abierta al cargar la página (también acepta `.active`).
+ * @css .tab-content - Cada panel de contenido cuyo `id` coincide con el `data-tab` de su botón (recibe `role="tabpanel"`).
+ * @css .active - Clase añadida al `.tab-btn` y al `.tab-content` visibles en cada momento.
+ * @css .hidden - Clase añadida a los `.tab-content` inactivos (`display: none`).
+ *
+ * @method tabs() - Inicializa todos los `.tabs` del DOM, vincula eventos de clic/teclado y retorna `{ activate, refresh, destroy }`.
+ * @method controller.activate(tabBtnOrSelector, animate) - Activa programáticamente una pestaña pasando su nodo `.tab-btn` o selector CSS (`animate = false` cambia al instante).
+ * @method controller.refresh() - Re-inicializa pestañas añadidas dinámicamente tras cargas AJAX.
+ * @method controller.destroy() - Remueve listeners globales y limpia `window.__fmeTabsBound` / `window.__fmeTabsController`.
+ *
+ * @event fme:tabChanged - [emite] Disparado en el contenedor `.tabs` (`bubbles: true`) tras activar una pestaña; `event.detail` contiene `{ tabId, button, content }`.
+ * @event contentUpdated - [escucha] Ejecuta `refresh()` cuando se inserta nuevo HTML en el DOM.
+ * @event remoteContentUpdated - [escucha] Ejecuta `refresh()` cuando `remoteContent` actualiza la vista.
+ * @event previewUpdated - [escucha] Ejecuta `refresh()` al actualizar vistas parciales.
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; solo usada si `.tabs` tiene la clase `.animated`).
  *
  * @example
- * // HTML - Sin animación
- * <div class="tabs">
- *   <div class="tabs-nav">
- *     <button class="tab-btn open" data-tab="tab1">Tab 1</button>
- *     <button class="tab-btn" data-tab="tab2">Tab 2</button>
+ * <!-- Grupo de 4 pestañas reales con estado inicial .open y estilos JIT -->
+ * <!-- @desc Muestra pestañas horizontales completas con panel inicial abierto y navegación por flechas del teclado. -->
+ * <div class="tabs animated flex-column gap15">
+ *   <div class="tabs-nav flex-row gap8 border-b-1 pb10">
+ *     <button type="button" class="tab-btn open p10 pl15 pr15 br8" data-tab="tabResumen">Resumen</button>
+ *     <button type="button" class="tab-btn p10 pl15 pr15 br8" data-tab="tabPedidos">Pedidos (12)</button>
+ *     <button type="button" class="tab-btn p10 pl15 pr15 br8" data-tab="tabFacturas">Facturas</button>
+ *     <button type="button" class="tab-btn p10 pl15 pr15 br8" data-tab="tabSeguridad">Seguridad</button>
  *   </div>
- *   <div class="tab-content" id="tab1">Contenido 1</div>
- *   <div class="tab-content hidden" id="tab2">Contenido 2</div>
+ *   <div id="tabResumen" class="tab-content p15 back1 br10">Resumen de actividad y saldo del cliente.</div>
+ *   <div id="tabPedidos" class="tab-content hidden p15 back1 br10">Listado histórico de los 12 pedidos recientes.</div>
+ *   <div id="tabFacturas" class="tab-content hidden p15 back1 br10">Comprobantes fiscales disponibles para descarga.</div>
+ *   <div id="tabSeguridad" class="tab-content hidden p15 back1 br10">Sesiones activas y autenticación en dos pasos.</div>
  * </div>
  *
  * @example
- * // HTML - Con animación GSAP
- * <div class="tabs animated">
- *   ...
+ * <!-- Pestañas anidadas completamente aisladas dentro de un panel padre -->
+ * <!-- @desc Un .tabs hijo dentro de #tabConfiguracion mantiene su propio estado sin afectar a las pestañas principales. -->
+ * <div class="tabs">
+ *   <div class="tabs-nav flex-row gap10">
+ *     <button type="button" class="tab-btn open" data-tab="tabGeneral">General</button>
+ *     <button type="button" class="tab-btn" data-tab="tabConfig">Configuración</button>
+ *   </div>
+ *   <div id="tabGeneral" class="tab-content p15">Datos generales de la cuenta.</div>
+ *   <div id="tabConfig" class="tab-content hidden p15">
+ *     <div class="tabs animated">
+ *       <div class="tabs-nav flex-row gap8 mb10">
+ *         <button type="button" class="tab-btn open" data-tab="subNotif">Notificaciones</button>
+ *         <button type="button" class="tab-btn" data-tab="subApi">Claves API</button>
+ *       </div>
+ *       <div id="subNotif" class="tab-content">Alertas por correo y webhook.</div>
+ *       <div id="subApi" class="tab-content hidden">Tokens de acceso personal.</div>
+ *     </div>
+ *   </div>
  * </div>
  *
- * @css .tabs - Contenedor principal
- * @css .tabs.animated - Activa animaciones GSAP
- * @css .tabs-nav - Contenedor de botones de navegación
- * @css .tab-btn - Botón de pestaña
- * @css .tab-btn.open - Marca la pestaña inicial abierta (opcional)
- * @css .tab-content - Panel de contenido
- * @css .active - Indica tab/contenido activo
- * @css .hidden - Oculta paneles inactivos
+ * @example
+ * // Escuchar fme:tabChanged y activar una pestaña desde JavaScript
+ * // @desc Carga datos perezosos cuando el usuario entra a una pestaña o navega directamente hacia ella.
+ * const tabsCtrl = tabs();
+ * document.querySelector('.tabs')?.addEventListener('fme:tabChanged', (e) => {
+ *   console.log('Pestaña activa:', e.detail.tabId, e.detail.content);
+ * });
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {{ activate: Function, refresh: Function, destroy: Function }} Controlador de pestañas
+ * // Activar la pestaña de Seguridad al instante (sin animación):
+ * // tabsCtrl.activate('[data-tab="tabSeguridad"]', false);
+ *
+ * @returns {{ activate: Function, refresh: Function, destroy: Function }} Controlador singleton de pestañas.
  */
 
 const _tabAnimConfig = {

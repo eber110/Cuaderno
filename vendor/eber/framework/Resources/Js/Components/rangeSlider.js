@@ -1,28 +1,95 @@
 /**
- * Slider Táctil Simple y de Doble Rango (`.range-slider`).
- * Soporta Pointer Events sin *layout thrashing*, valor numérico `0` en `min`/`max`/`value`,
- * reenvío de clases, `disabled`/`readOnly`, WAI-ARIA y control completo por teclado.
+ * Control deslizante accesible para valor numérico único o intervalo doble con Pointer Events y teclado.
  *
  * @function rangeSlider
- * @description Reemplaza inputs `.range-slider` por deslizadores táctiles de valor único o rango doble (`data-mode="range"`).
+ * @description Transforma `<input class="range-slider">` en deslizadores interactivos simples o de
+ *              doble tirador (`data-mode="range"`, formato `"min,max"`). Captura el ancho de la pista
+ *              al iniciar el arrastre con `setPointerCapture` para evitar *layout thrashing*, maneja de
+ *              forma segura valores en cero (`min="0"` o `value="0"`), redondea exactamente a `step`,
+ *              expone atributos WAI-ARIA `role="slider"`, `aria-valuemin`, `aria-valuemax` y `aria-valuenow`,
+ *              soporta control completo por teclado (`Arrow*`, `PageUp`/`PageDown` ×10, `Home`/`End`),
+ *              y propaga `disabled`/`readonly` más clases y variables `--ui-*` vía `uiFormUtils`.
+ *
+ * @note En el modo doble (`data-mode="range"`), los dos tiradores no pueden cruzarse: el inferior queda
+ *       acotado al valor del superior y viceversa, escribiendo en el `<input>` la cadena `"bajo,alto"`.
+ * @note Durante el movimiento emite eventos `input` continuos y al soltar el puntero o pulsar una tecla
+ *       dispara el evento `change` definitivo para facilitar peticiones AJAX o cálculos reactivos.
  *
  * @example
- * // HTML - Slider de doble rango para filtro de precios
+ * // @title Filtro de rango de precios doble con sufijo monetario y mínimo en cero
+ * // @desc Permite acotar precio mínimo y máximo entre 0 y 1000 con pasos de 25 USD.
  * <input type="text"
- *        name="precio"
+ *        name="rango_precio"
  *        class="range-slider"
  *        min="0"
  *        max="1000"
- *        step="10"
- *        value="150,700"
+ *        step="25"
+ *        value="0,650"
+ *        aria-label="Rango de precio"
  *        data-mode="range"
  *        data-suffix=" USD">
  *
- * @css .range-slider - Clase requerida en el `<input>` para inicializar el slider
- * @attribute data-mode - Usa `'range'` para habilitar dos controles deslizantes (opcional)
- * @attribute data-suffix - Sufijo mostrado en la burbuja del valor (opcional)
- * @attribute data-tooltip - Oculta la burbuja de valor cuando vale `'false'` (opcional)
+ * @example
+ * // @title Slider simple con valor inicial en 0, sin burbuja flotante y modo readonly
+ * // @desc Configura un deslizador de opacidad de 0 a 100% ocultando `.ui-range-tooltip` y otro bloqueado.
+ * <div class="flex-column gap20">
+ *   <input type="text"
+ *          name="opacidad"
+ *          class="range-slider"
+ *          min="0"
+ *          max="100"
+ *          step="5"
+ *          value="0"
+ *          data-suffix="%"
+ *          data-tooltip="false">
+ *   <input type="text"
+ *          name="nivel_bloqueado"
+ *          class="range-slider"
+ *          min="1"
+ *          max="10"
+ *          value="7"
+ *          disabled>
+ * </div>
  *
+ * @example
+ * // @title Registro en jsConfig.json y escucha de input en vivo vs change final
+ * // @desc Registra `rangeSlider` globalmente y actualiza UI durante el arrastre sin saturar peticiones HTTP.
+ * // En jsConfig.json -> functions.defer:
+ * // "rangeSlider": []
+ *
+ * import { rangeSlider } from './Components/rangeSlider.js';
+ * const sliderCtrl = rangeSlider();
+ * document.querySelector('[name="rango_precio"]')?.addEventListener('change', (ev) => {
+ *   console.log('Rango confirmado:', ev.target.value);
+ * });
+ *
+ * @css .range-slider - Clase requerida sobre el `<input>` para renderizar el deslizador
+ * @css .ui-range-wrap - Contenedor principal generado inmediatamente antes del `<input>`
+ * @css .is-disabled - Estado aplicado a `.ui-range-wrap` cuando el campo tiene `disabled` o `readonly`
+ * @css .ui-range-track - Pista interactiva que recibe eventos de puntero para mover el tirador más cercano
+ * @css .ui-range-fill - Segmento coloreado que representa el valor actual o intervalo activo
+ * @css .ui-range-thumb - Cada tirador enfocable con `role="slider"` y navegación completa por teclado
+ * @css .ui-range-tooltip - Burbuja superior opcional sobre cada tirador mostrando el valor + sufijo
+ * @css .ui-range-values - Fila inferior con límites o extremos actuales del rango
+ * @css .ui-slider-limits - Clase complementaria de la fila inferior para estilos temáticos `--ui-*`
+ *
+ * @attribute data-mode - Usa `'range'` para activar dos tiradores (`"bajo,alto"`) en lugar de uno simple (opcional)
+ * @attribute data-suffix - Sufijo textual agregado en las burbujas y etiquetas inferiores, ej. `' USD'` o `'%'` (opcional)
+ * @attribute data-tooltip - Oculta las burbujas `.ui-range-tooltip` cuando vale `'false'` (default: visible)
+ * @attribute min - Límite numérico mínimo permitido (default: `0`)
+ * @attribute max - Límite numérico máximo permitido (default: `100`)
+ * @attribute step - Incremento discreto de ajuste numérico y de flechas de teclado (default: `1`)
+ * @attribute value - Valor inicial único (`"50"`) o par separado por coma en modo rango (`"150,700"`)
+ * @attribute aria-label - Etiqueta accesible propagada al atributo `aria-label` de cada tirador `(low)/(high)` (opcional)
+ * @attribute disabled - Bloquea interacción táctil/teclado y añade `.is-disabled` y `aria-disabled="true"` (opcional)
+ * @attribute readonly - Bloquea cambios manteniendo la visualización del rango seleccionado (opcional)
+ * @attribute data-rs-initialized - Atributo interno `'true'` que evita doble montaje
+ * @attribute data-handle - Identificador interno `'low'` o `'high'` en cada elemento `.ui-range-thumb`
+ *
+ * @method refresh() - Inicializa nuevos inputs `.range-slider` insertados tras cargas dinámicas
+ * @method destroy() - Limpia referencias globales y banderas del controlador
+ *
+ * @requires uiFormUtils - Reenvío de clases utilitarias y copia de tokens `--ui-*` (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador del slider
  */
 

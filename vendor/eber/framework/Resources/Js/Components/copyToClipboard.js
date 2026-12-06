@@ -1,23 +1,57 @@
 /**
- * Copiar texto al portapapeles.
- * Soporta botones `.copy-btn` con `data-copy` o `data-copy-target`, lectura correcta
- * del valor vivo en `<input>`/`<textarea>` y protección ante múltiples clics rápidos.
+ * Copiado rápido al portapapeles mediante delegación global sobre `.copy-btn`.
  *
  * @function copyToClipboard
- * @description Permite copiar texto al portapapeles con un click.
- *              Muestra feedback visual al copiar.
+ * @description Permite copiar texto literal o el contenido en vivo de otros elementos mediante
+ *              un clic en botones `.copy-btn`. Lee prioritariamente `data-copy` o busca el nodo
+ *              indicado por `data-copy-target` (extrayendo `.value` en `<input>`/`<textarea>` o
+ *              `.textContent` en el resto). Utiliza `navigator.clipboard.writeText` con respaldo
+ *              automático vía `<textarea readonly>` oculto en entornos sin contexto seguro, protege
+ *              el HTML original ante clics rápidos consecutivos y aplica `.copied` junto al texto
+ *              localizado `'✓ Copiado'` durante 2 segundos.
+ *
+ * @note Los botones con la clase `.code-copy-btn` son ignorados de forma intencional porque
+ *       `codeBlock.js` gestiona su propio icono SVG y etiqueta independiente.
  *
  * @example
- * // HTML - Copiar texto del atributo
- * <button class="copy-btn" data-copy="Texto a copiar">Copiar</button>
+ * // @title Botones con texto literal directo en data-copy
+ * // @desc Copia credenciales, comandos CLI o códigos promocionales sin nodos auxiliares.
+ * <div class="flex-row gap10">
+ *   <button type="button" class="copy-btn btn" data-copy="composer frame serve">Copiar comando</button>
+ *   <button type="button" class="copy-btn btn" data-copy="PROMO-2026-VIP">Copiar cupón</button>
+ * </div>
  *
- * // HTML - Copiar contenido de otro elemento
- * <code id="code-block">const x = 1;</code>
- * <button class="copy-btn" data-copy-target="#code-block">Copiar código</button>
+ * @example
+ * // @title Copiar contenido vivo desde input editable o bloque destino con data-copy-target
+ * // @desc Lee `.value` actualizado en un campo de entrada o `.textContent` de un contenedor identificado por selector CSS.
+ * <div class="flex-column gap10">
+ *   <div class="flex-row gap8">
+ *     <input id="shareLink" type="text" value="https://framework.local/invitacion/94a2" readonly>
+ *     <button type="button" class="copy-btn btn" data-copy-target="#shareLink">Copiar enlace</button>
+ *   </div>
+ *   <pre id="jsonPayload">{"app":"Frame","version":2}</pre>
+ *   <button type="button" class="copy-btn btn" data-copy-target="#jsonPayload">Copiar JSON</button>
+ * </div>
  *
- * @css .copy-btn - Botón de copiar
- * @attribute data-copy - Texto a copiar directamente
- * @attribute data-copy-target - Selector del elemento cuyo texto copiar
+ * @example
+ * // @title Registro en jsConfig.json y limpieza con destroy()
+ * // @desc Habilita el listener delegado una única vez y permite liberarlo en pruebas o desmontaje.
+ * // En jsConfig.json -> functions.defer:
+ * // "copyToClipboard": []
+ *
+ * import { copyToClipboard } from './Components/copyToClipboard.js';
+ * const clipboardCtrl = copyToClipboard();
+ * // Para desmontar la delegación:
+ * clipboardCtrl.destroy();
+ *
+ * @css .copy-btn - Botón disparador escuchado por el manejador delegado global
+ * @css .copied - Clase añadida temporalmente durante 2 segundos tras completar la copia
+ * @css .code-copy-btn - Botón perteneciente a `codeBlock.js` que este módulo excluye automáticamente
+ *
+ * @attribute data-copy - Cadena de texto literal que se copiará directamente al portapapeles (opcional)
+ * @attribute data-copy-target - Selector CSS del elemento origen (`.value` en campos o `.textContent`) (opcional)
+ *
+ * @method destroy() - Remueve el evento delegado `click` del documento
  *
  * @returns {{ destroy: Function }} Controlador del módulo
  */

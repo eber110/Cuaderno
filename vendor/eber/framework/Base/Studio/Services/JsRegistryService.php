@@ -31,14 +31,14 @@ class JsRegistryService
    * Señales conocidas para auto-detección precisa de componentes y librerías en vistas/segmentos.
    */
   private const COMPONENT_HINTS = [
-    'initDarkMode' => ['dark-mode-toggle', 'data-theme', 'toggleTheme', 'initDarkMode'],
-    'initResponsiveVisibility' => ['data-hide-', 'data-show-', 'hide-sm', 'hide-md', 'hide-lg'],
+    'initDarkMode' => ['dark-mode-toggle', 'data-theme', 'toggleTheme', 'initDarkMode', 'dm-icon-light', 'dm-icon-dark'],
+    'initResponsiveVisibility' => ['no-phone', 'no-tablet', 'no-desk', 'no-dark-mode', 'no-light-mode', 'data-hide-', 'data-show-', 'hide-sm', 'hide-md', 'hide-lg'],
     'toUp' => ['toUp', '#toUp', 'to-up'],
     'notification' => ['notification', 'data-notification'],
-    'modal' => ['modal-btn', 'data-modal'],
-    'modalMenu' => ['modal-menu', 'modalMenu'],
-    'accordion' => ['accordion', 'data-accordion'],
-    'tabs' => ['tabs', 'data-tab'],
+    'modal' => ['modal-btn', 'data-modal', 'modal-close-button', 'content-modal'],
+    'modalMenu' => ['modal-menu', 'modalMenu', 'content-modal-menu'],
+    'accordion' => ['accordion', 'data-accordion', 'open-all', 'accordion-header'],
+    'tabs' => ['tabs', 'data-tab', 'tab-btn'],
     'tooltip' => ['tooltip', 'data-tooltip'],
     'carousel' => ['carousel', 'data-carousel'],
     'inlineCarousel' => ['inline-carousel', 'inlineCarousel'],
@@ -46,9 +46,9 @@ class JsRegistryService
     'copyToClipboard' => ['copy-btn', 'data-copy', 'copyToClipboard'],
     'toastTrigger' => ['toast', 'data-toast'],
     'imageGallery' => ['image-gallery', 'gallery-item'],
-    'hamburgerMenu' => ['hamburger', 'menu-toggle'],
-    'sidebar' => ['sidebar', 'data-sidebar'],
-    'verticalMenu' => ['vertical-menu', 'verticalMenu'],
+    'hamburgerMenu' => ['hamburger', 'menu-toggle', 'closed-hamburger', 'hamburger-overlay'],
+    'sidebar' => ['sidebar', 'data-sidebar', 'sidebar-sticky'],
+    'verticalMenu' => ['vertical-menu', 'verticalMenu', 'open-all'],
     'codeBlock' => ['code-block', 'pre code'],
     'cropImage' => ['crop-image', 'cropImage'],
     'cutPhrase' => ['cut-phrase', 'cutPhrase'],
@@ -177,7 +177,7 @@ class JsRegistryService
   private static function extractHeaderJsDoc(string $content): string
   {
     $head = ltrim($content, "\xEF\xBB\xBF\r\n\t ");
-    $head = substr($head, 0, 24576);
+    $head = substr($head, 0, 65536);
 
     $offset = 0;
     $len = strlen($head);
@@ -269,7 +269,7 @@ class JsRegistryService
   }
 
   /**
-   * Normaliza un bloque @example preservando saltos de línea, indentación relativa, título e idioma.
+   * Normaliza un bloque @example preservando saltos de línea, indentación relativa, título, descripción e idioma.
    */
   private static function normalizeExampleBlock(string $rawExample): array
   {
@@ -284,7 +284,7 @@ class JsRegistryService
     }
 
     if (empty($lines)) {
-      return ['title' => 'Ejemplo', 'lang' => 'js', 'code' => ''];
+      return ['title' => 'Ejemplo', 'description' => '', 'lang' => 'js', 'code' => ''];
     }
 
     // Dedent del margen común en líneas no vacías
@@ -312,13 +312,36 @@ class JsRegistryService
     }
 
     $title = '';
+    $description = '';
+
     $firstTrimmed = trim($lines[0]);
     if (count($lines) > 1) {
-      if (preg_match('/^\/\/\s*(.+)$/', $firstTrimmed, $cm)) {
+      if (preg_match('/^\/\/\s*(?!@desc\b)(.+)$/', $firstTrimmed, $cm)) {
         $title = trim($cm[1]);
         array_shift($lines);
-      } elseif (preg_match('/^<!--\s*(.+?)\s*-->$/', $firstTrimmed, $hm)) {
+      } elseif (preg_match('/^<!--\s*(?!@desc\b)(.+?)\s*-->$/', $firstTrimmed, $hm)) {
         $title = trim($hm[1]);
+        array_shift($lines);
+      } elseif (preg_match('/^\/\*\s*(?!@desc\b)(.+?)\s*\*\/$/', $firstTrimmed, $bm)) {
+        $title = trim($bm[1]);
+        array_shift($lines);
+      }
+    }
+
+    while (!empty($lines) && trim($lines[0]) === '') {
+      array_shift($lines);
+    }
+
+    if (!empty($lines) && count($lines) > 1) {
+      $descTrimmed = trim($lines[0]);
+      if (preg_match('/^\/\/\s*@desc\s+(.+)$/i', $descTrimmed, $dm)) {
+        $description = trim($dm[1]);
+        array_shift($lines);
+      } elseif (preg_match('/^<!--\s*@desc\s+(.+?)\s*-->$/i', $descTrimmed, $dh)) {
+        $description = trim($dh[1]);
+        array_shift($lines);
+      } elseif (preg_match('/^\/\*\s*@desc\s+(.+?)\s*\*\/$/i', $descTrimmed, $db)) {
+        $description = trim($db[1]);
         array_shift($lines);
       }
     }
@@ -331,15 +354,28 @@ class JsRegistryService
     $trimmedCode = ltrim($code);
 
     $lang = 'js';
-    if (stripos($title, 'jsConfig') !== false || stripos($title, 'json') !== false || preg_match('/^(?:\{|\[|"[a-zA-Z0-9_.-]+"\s*:)/', $trimmedCode)) {
+    $startsWithHtmlTag = (bool)preg_match('/^<(?:[a-zA-Z][a-zA-Z0-9-]*|!--|!DOCTYPE)/', $trimmedCode);
+    $startsWithCssRule = (bool)preg_match(
+      '/^(?::root\b|@(?:media|keyframes|layer|supports|import)\b|--[a-zA-Z0-9_-]+\s*:|(?:[.#*][a-zA-Z0-9_-]+|[a-zA-Z][a-zA-Z0-9_-]*)(?:\s*,\s*[.#*a-zA-Z0-9_-]+)*[^{};]{0,80}\{(?:\s*[\r\n]|\s*(?:--|[a-zA-Z-]+\s*:)))/',
+      $trimmedCode
+    );
+    $hasJsKeywords = (bool)preg_match('/\b(?:export|import|const|let|var|function|async|await|document\.|window\.)\b/', $code);
+    $hasHtmlTags = (bool)preg_match('/<[a-zA-Z][a-zA-Z0-9-]*(?:\s|>|\/)/', $code);
+
+    if ($startsWithHtmlTag) {
+      $lang = 'html';
+    } elseif (stripos($title, 'jsConfig') !== false || preg_match('/\bjson\b/i', $title) || preg_match('/^(?:\{|\[|"[a-zA-Z0-9_.-]+"\s*:)/', $trimmedCode)) {
       $lang = 'json';
-    } elseif (preg_match('/<[a-zA-Z][a-zA-Z0-9-]*(?:\s|>|\/)/', $code)) {
+    } elseif ($startsWithCssRule || (preg_match('/\bcss\b/i', $title) && !$hasHtmlTags && !$hasJsKeywords)) {
+      $lang = 'css';
+    } elseif ($hasHtmlTags) {
       $lang = 'html';
     }
 
     if ($title === '') {
       $title = match ($lang) {
         'html' => 'Ejemplo en HTML',
+        'css' => 'Personalización CSS',
         'json' => 'Configuración en jsConfig.json',
         default => 'Ejemplo en JavaScript',
       };
@@ -347,13 +383,66 @@ class JsRegistryService
 
     return [
       'title' => $title,
+      'description' => $description,
       'lang' => $lang,
       'code' => $code,
     ];
   }
 
   /**
-   * Parsea una línea @param JSDoc en estructura uniforme.
+   * Extrae un segmento delimitado por delimitadores balanceados ($open / $close) respetando comillas.
+   *
+   * @return array{0: string, 1: string}|null [contenido interno, resto tras el cierre]
+   */
+  private static function extractBalancedDelimiter(string $text, string $open, string $close): ?array
+  {
+    $len = strlen($text);
+    if ($len === 0 || $text[0] !== $open) {
+      return null;
+    }
+
+    $depth = 0;
+    $inQuote = null;
+    $escaped = false;
+
+    for ($i = 0; $i < $len; $i++) {
+      $ch = $text[$i];
+
+      if ($escaped) {
+        $escaped = false;
+        continue;
+      }
+      if ($ch === '\\') {
+        $escaped = true;
+        continue;
+      }
+      if ($inQuote !== null) {
+        if ($ch === $inQuote) {
+          $inQuote = null;
+        }
+        continue;
+      }
+      if ($ch === "'" || $ch === '"' || $ch === '`') {
+        $inQuote = $ch;
+        continue;
+      }
+      if ($ch === $open) {
+        $depth++;
+        continue;
+      }
+      if ($ch === $close) {
+        $depth--;
+        if ($depth === 0) {
+          return [substr($text, 1, $i - 1), substr($text, $i + 1)];
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Parsea una línea @param JSDoc en estructura uniforme, soportando corchetes balanceados en valores por defecto.
    */
   private static function parseParamTag(string $rawLine): ?array
   {
@@ -364,9 +453,10 @@ class JsRegistryService
 
     $type = 'any';
     $rest = $line;
-    if (preg_match('/^\{([^}]+)\}\s*(.*)$/', $line, $tm)) {
-      $type = trim($tm[1]);
-      $rest = trim($tm[2]);
+    $typeParts = self::extractBalancedDelimiter($line, '{', '}');
+    if ($typeParts !== null) {
+      $type = trim($typeParts[0]) !== '' ? trim($typeParts[0]) : 'any';
+      $rest = ltrim($typeParts[1]);
     }
 
     $name = '';
@@ -374,10 +464,12 @@ class JsRegistryService
     $optional = false;
     $description = '';
 
-    if (preg_match('/^\[([^\]]+)\]\s*(?:[-–—:]\s*)?(.*)$/', $rest, $bm)) {
+    $bracketParts = self::extractBalancedDelimiter($rest, '[', ']');
+    if ($bracketParts !== null) {
       $optional = true;
-      $inner = trim($bm[1]);
-      $description = trim($bm[2]);
+      $inner = trim($bracketParts[0]);
+      $after = ltrim($bracketParts[1]);
+      $description = trim((string)preg_replace('/^[-–—:]\s*/', '', $after));
       if (str_contains($inner, '=')) {
         [$n, $d] = explode('=', $inner, 2);
         $name = trim($n);
@@ -435,7 +527,45 @@ class JsRegistryService
   }
 
   /**
-   * Parsea una línea @attribute en nombre, opcionalidad y descripción.
+   * Parsea una línea @cssvar en nombre, valor por defecto y descripción.
+   */
+  private static function parseCssVarTag(string $rawLine): ?array
+  {
+    $line = trim($rawLine);
+    if ($line === '') {
+      return null;
+    }
+
+    $rawName = $line;
+    $description = '';
+    if (preg_match('/^([^\s]+)\s+[-–—:]\s+(.+)$/', $line, $m)) {
+      $rawName = trim($m[1]);
+      $description = trim($m[2]);
+    } elseif (preg_match('/^([^\s]+)\s+(.+)$/', $line, $m)) {
+      $rawName = trim($m[1]);
+      $description = trim($m[2]);
+    }
+
+    $name = $rawName;
+    $default = '';
+    if (str_contains($rawName, '=')) {
+      [$n, $d] = explode('=', $rawName, 2);
+      $name = trim($n);
+      $default = trim($d, " \t\"'");
+    }
+    if ($default === '' && preg_match('/\((?:[^)]*?\bdefecto\s*:\s*([^);]+))/i', $description, $dm)) {
+      $default = trim($dm[1], " \t\"'");
+    }
+
+    return [
+      'name' => $name,
+      'default' => $default,
+      'description' => $description,
+    ];
+  }
+
+  /**
+   * Parsea una línea @attribute en nombre, valores posibles, defecto, opcionalidad y descripción.
    */
   private static function parseAttributeTag(string $rawLine): ?array
   {
@@ -444,22 +574,190 @@ class JsRegistryService
       return null;
     }
 
+    // Extraer primer token respetando comillas para soportar data-foo="a b"
+    $len = strlen($line);
+    $inQuote = null;
+    $splitPos = null;
+    for ($i = 0; $i < $len; $i++) {
+      $ch = $line[$i];
+      if ($inQuote !== null) {
+        if ($ch === $inQuote) {
+          $inQuote = null;
+        }
+        continue;
+      }
+      if ($ch === '"' || $ch === "'") {
+        $inQuote = $ch;
+        continue;
+      }
+      if ($ch === ' ' || $ch === "\t") {
+        $splitPos = $i;
+        break;
+      }
+    }
+
+    if ($splitPos !== null) {
+      $rawName = trim(substr($line, 0, $splitPos));
+      $after = ltrim(substr($line, $splitPos));
+      $description = trim((string)preg_replace('/^[-–—:]\s*/', '', $after));
+    } else {
+      $rawName = $line;
+      $description = '';
+    }
+
+    $name = $rawName;
+    $values = '';
+    if (str_contains($rawName, '=')) {
+      [$base, $rawVals] = explode('=', $rawName, 2);
+      $name = trim($base);
+      $values = trim($rawVals, " \t\"'");
+    }
+
+    $default = '';
+    if (preg_match('/\((?:[^)]*?\bdefecto\s*:\s*([^);]+))/i', $description, $dm)) {
+      $default = trim($dm[1], " \t\"'");
+    }
+
+    $isRequired = (bool)preg_match('/^\(?\s*(?:requerido|obligatorio)\b/i', $description)
+      || (stripos($description, 'requerido') !== false && stripos($description, 'opcional') === false);
+    $optional = !$isRequired && (stripos($description, 'opcional') !== false || str_contains($rawName, '='));
+
+    return [
+      'name' => $name,
+      'values' => $values,
+      'default' => $default,
+      'optional' => $optional,
+      'description' => $description,
+    ];
+  }
+
+  /**
+   * Parsea una línea @method / @api en firma y descripción.
+   */
+  private static function parseMethodTag(string $rawLine): ?array
+  {
+    $line = trim($rawLine);
+    if ($line === '') {
+      return null;
+    }
+
+    if (preg_match('/^(.+?)\s+[-–—:]\s+(.+)$/', $line, $m)) {
+      return [
+        'signature' => trim($m[1]),
+        'description' => trim($m[2]),
+      ];
+    }
+
+    // Buscar cierre de paréntesis si la firma tiene argumentos
+    $parenPos = strpos($line, '(');
+    if ($parenPos !== false) {
+      $restFromParen = substr($line, $parenPos);
+      $balanced = self::extractBalancedDelimiter($restFromParen, '(', ')');
+      if ($balanced !== null) {
+        $sig = trim(substr($line, 0, $parenPos) . '(' . $balanced[0] . ')');
+        $desc = trim((string)preg_replace('/^[-–—:]\s*/', '', ltrim($balanced[1])));
+        return [
+          'signature' => $sig,
+          'description' => $desc,
+        ];
+      }
+    }
+
+    if (preg_match('/^(\S+)\s+(.+)$/', $line, $m)) {
+      return [
+        'signature' => trim($m[1]),
+        'description' => trim($m[2]),
+      ];
+    }
+
+    return [
+      'signature' => $line,
+      'description' => '',
+    ];
+  }
+
+  /**
+   * Parsea una línea @event / @fires / @listens en nombre, dirección (emite/escucha) y descripción.
+   */
+  private static function parseEventTag(string $rawLine, string $defaultDirection = 'emite'): ?array
+  {
+    $line = trim($rawLine);
+    if ($line === '') {
+      return null;
+    }
+
+    $direction = $defaultDirection;
+    if (preg_match('/^\[(emite|escucha)\]\s+(.+)$/i', $line, $dirPre)) {
+      $direction = strtolower($dirPre[1]);
+      $line = trim($dirPre[2]);
+    }
+
     $name = $line;
     $description = '';
-    if (preg_match('/^([^\s]+)\s+[-–—:]\s+(.+)$/', $line, $m)) {
+    if (preg_match('/^(\S+)\s+(?:\[(emite|escucha)\]\s*)?[-–—:]\s+(.+)$/i', $line, $m)) {
       $name = trim($m[1]);
-      $description = trim($m[2]);
-    } elseif (preg_match('/^([^\s]+)\s+(.+)$/', $line, $m)) {
+      if (!empty($m[2])) {
+        $direction = strtolower($m[2]);
+      }
+      $description = trim($m[3]);
+    } elseif (preg_match('/^(\S+)\s+(.+)$/', $line, $m)) {
       $name = trim($m[1]);
       $description = trim($m[2]);
     }
 
-    $optional = stripos($description, 'opcional') !== false || str_contains($name, '=');
+    if (preg_match('/^\[(emite|escucha)\]\s*(.+)$/i', $description, $dirDesc)) {
+      $direction = strtolower($dirDesc[1]);
+      $description = trim($dirDesc[2]);
+    }
+
     return [
       'name' => $name,
-      'optional' => $optional,
+      'direction' => $direction,
       'description' => $description,
     ];
+  }
+
+  /**
+   * Normaliza bloques multilínea de @description preservando párrafos y listas con viñetas.
+   */
+  private static function formatDescriptionLines(array $lines): string
+  {
+    $blocks = [];
+    $currentLines = [];
+
+    $flush = static function () use (&$currentLines, &$blocks): void {
+      if (empty($currentLines)) {
+        return;
+      }
+      $out = [];
+      foreach ($currentLines as $ln) {
+        $t = trim($ln);
+        if ($t === '') {
+          continue;
+        }
+        $isListItem = (bool)preg_match('/^(?:[-*•]|\d+[.)])\s+/', $t);
+        if ($isListItem || empty($out)) {
+          $out[] = $t;
+        } else {
+          $out[count($out) - 1] .= ' ' . $t;
+        }
+      }
+      if (!empty($out)) {
+        $blocks[] = implode("\n", $out);
+      }
+      $currentLines = [];
+    };
+
+    foreach ($lines as $line) {
+      if (trim($line) === '') {
+        $flush();
+      } else {
+        $currentLines[] = $line;
+      }
+    }
+    $flush();
+
+    return trim(implode("\n\n", $blocks));
   }
 
   /**
@@ -509,10 +807,14 @@ class JsRegistryService
         'tagModule' => '',
         'shortDescription' => '',
         'fullDescription' => '',
+        'notes' => [],
         'examples' => [],
         'params' => [],
         'cssClasses' => [],
+        'cssVars' => [],
         'attributes' => [],
+        'methods' => [],
+        'events' => [],
         'requires' => [],
       ];
     }
@@ -527,11 +829,15 @@ class JsRegistryService
     $section = 'intro';
     $introLines = [];
     $descriptionLines = [];
+    $notesRaw = [];
     $examplesRaw = [];
     $currentExampleLines = [];
     $paramsRaw = [];
     $cssRaw = [];
+    $cssVarsRaw = [];
     $attributesRaw = [];
+    $methodsRaw = [];
+    $eventsRaw = [];
     $requires = [];
     $tagModule = '';
 
@@ -543,6 +849,11 @@ class JsRegistryService
     };
 
     foreach ($cleanLines as $line) {
+      if ($section === 'example' && preg_match('/^[ \t]*@desc\b/i', $line)) {
+        $currentExampleLines[] = $line;
+        continue;
+      }
+
       if (preg_match('/^[ \t]*@([a-zA-Z0-9_-]+)(?:[ \t]+(.*))?$/', $line, $tm)) {
         $tag = strtolower($tm[1]);
         $rest = $tm[2] ?? '';
@@ -564,6 +875,13 @@ class JsRegistryService
             $section = 'description';
             if (trim($rest) !== '') {
               $descriptionLines[] = trim($rest);
+            }
+            break;
+
+          case 'note':
+            $section = 'note';
+            if (trim($rest) !== '') {
+              $notesRaw[] = trim($rest);
             }
             break;
 
@@ -589,10 +907,40 @@ class JsRegistryService
             }
             break;
 
+          case 'cssvar':
+            $section = 'cssvar';
+            if (trim($rest) !== '') {
+              $cssVarsRaw[] = trim($rest);
+            }
+            break;
+
           case 'attribute':
             $section = 'attribute';
             if (trim($rest) !== '') {
               $attributesRaw[] = trim($rest);
+            }
+            break;
+
+          case 'method':
+          case 'api':
+            $section = 'method';
+            if (trim($rest) !== '') {
+              $methodsRaw[] = trim($rest);
+            }
+            break;
+
+          case 'event':
+          case 'fires':
+            $section = 'event';
+            if (trim($rest) !== '') {
+              $eventsRaw[] = ['raw' => trim($rest), 'defaultDir' => 'emite'];
+            }
+            break;
+
+          case 'listens':
+            $section = 'event';
+            if (trim($rest) !== '') {
+              $eventsRaw[] = ['raw' => trim($rest), 'defaultDir' => 'escucha'];
             }
             break;
 
@@ -617,6 +965,12 @@ class JsRegistryService
         case 'description':
           $descriptionLines[] = trim($line);
           break;
+        case 'note':
+          if (trim($line) !== '' && !empty($notesRaw)) {
+            $lastIdx = count($notesRaw) - 1;
+            $notesRaw[$lastIdx] .= ' ' . trim($line);
+          }
+          break;
         case 'example':
           $currentExampleLines[] = $line;
           break;
@@ -632,10 +986,28 @@ class JsRegistryService
             $cssRaw[$lastIdx] .= ' ' . trim($line);
           }
           break;
+        case 'cssvar':
+          if (trim($line) !== '' && !empty($cssVarsRaw)) {
+            $lastIdx = count($cssVarsRaw) - 1;
+            $cssVarsRaw[$lastIdx] .= ' ' . trim($line);
+          }
+          break;
         case 'attribute':
           if (trim($line) !== '' && !empty($attributesRaw)) {
             $lastIdx = count($attributesRaw) - 1;
             $attributesRaw[$lastIdx] .= ' ' . trim($line);
+          }
+          break;
+        case 'method':
+          if (trim($line) !== '' && !empty($methodsRaw)) {
+            $lastIdx = count($methodsRaw) - 1;
+            $methodsRaw[$lastIdx] .= ' ' . trim($line);
+          }
+          break;
+        case 'event':
+          if (trim($line) !== '' && !empty($eventsRaw)) {
+            $lastIdx = count($eventsRaw) - 1;
+            $eventsRaw[$lastIdx]['raw'] .= ' ' . trim($line);
           }
           break;
         default:
@@ -649,27 +1021,32 @@ class JsRegistryService
 
     $introText = trim(implode("\n", $introLines));
     $cleanIntro = self::cleanIntroParagraphs($introText);
-    $descriptionText = trim((string)preg_replace('/\n{3,}/', "\n\n", implode("\n", $descriptionLines)));
+    $descriptionText = self::formatDescriptionLines($descriptionLines);
 
     $shortDescription = self::buildShortDescription($descriptionText, $introText);
 
-    $fullParts = [];
-    if ($descriptionText !== '') {
-      $fullParts[] = trim((string)preg_replace('/[ \t]*\n[ \t]*/', ' ', str_replace("\n\n", "\x00", $descriptionText)));
-      $fullParts[0] = str_replace("\x00", "\n\n", $fullParts[0]);
-    }
-    if ($cleanIntro !== '') {
-      $normIntro = trim((string)preg_replace('/\s+/', ' ', $cleanIntro));
-      $normDesc = trim((string)preg_replace('/\s+/', ' ', $descriptionText));
-      if ($normDesc === '' || (!str_contains($normDesc, $normIntro) && $normIntro !== $normDesc)) {
-        if ($normDesc === '') {
-          $fullParts[] = $cleanIntro;
-        } elseif (!str_contains($normIntro, $normDesc)) {
-          array_unshift($fullParts, $cleanIntro);
+    if (mb_strlen($descriptionText, 'UTF-8') >= 60) {
+      $fullDescription = $descriptionText;
+    } else {
+      $fullParts = [];
+      if ($descriptionText !== '') {
+        $fullParts[] = $descriptionText;
+      }
+      if ($cleanIntro !== '') {
+        $normIntro = trim((string)preg_replace('/\s+/', ' ', $cleanIntro));
+        $normDesc = trim((string)preg_replace('/\s+/', ' ', $descriptionText));
+        if ($normDesc === '' || (!str_contains($normDesc, $normIntro) && !str_contains($normIntro, $normDesc))) {
+          if ($normDesc === '') {
+            $fullParts[] = $cleanIntro;
+          } else {
+            array_unshift($fullParts, $cleanIntro);
+          }
         }
       }
+      $fullDescription = trim(implode("\n\n", array_filter($fullParts)));
     }
-    $fullDescription = trim(implode("\n\n", array_filter($fullParts)));
+
+    $notes = array_values(array_filter(array_map('trim', $notesRaw), static fn(string $n): bool => $n !== ''));
 
     $examples = [];
     foreach ($examplesRaw as $rawEx) {
@@ -695,6 +1072,14 @@ class JsRegistryService
       }
     }
 
+    $cssVars = [];
+    foreach ($cssVarsRaw as $rawVar) {
+      $parsed = self::parseCssVarTag($rawVar);
+      if ($parsed !== null) {
+        $cssVars[] = $parsed;
+      }
+    }
+
     $attributes = [];
     foreach ($attributesRaw as $rawAttr) {
       $parsed = self::parseAttributeTag($rawAttr);
@@ -704,14 +1089,34 @@ class JsRegistryService
     }
     $attributes = self::extractDataAttributesFromExamples($examples, $attributes);
 
+    $methods = [];
+    foreach ($methodsRaw as $rawMethod) {
+      $parsed = self::parseMethodTag($rawMethod);
+      if ($parsed !== null) {
+        $methods[] = $parsed;
+      }
+    }
+
+    $events = [];
+    foreach ($eventsRaw as $evItem) {
+      $parsed = self::parseEventTag($evItem['raw'], $evItem['defaultDir']);
+      if ($parsed !== null) {
+        $events[] = $parsed;
+      }
+    }
+
     return [
       'tagModule' => $tagModule,
       'shortDescription' => $shortDescription,
       'fullDescription' => $fullDescription !== '' ? $fullDescription : $shortDescription,
+      'notes' => $notes,
       'examples' => $examples,
       'params' => $params,
       'cssClasses' => $cssClasses,
+      'cssVars' => $cssVars,
       'attributes' => $attributes,
+      'methods' => $methods,
+      'events' => $events,
       'requires' => array_values(array_unique(array_filter($requires))),
     ];
   }
@@ -821,10 +1226,14 @@ class JsRegistryService
       'shortDescription' => $docs['shortDescription'],
       'docs' => [
         'fullDescription' => $docs['fullDescription'],
+        'notes' => $docs['notes'],
         'examples' => $docs['examples'],
         'params' => $docs['params'],
         'cssClasses' => $docs['cssClasses'],
+        'cssVars' => $docs['cssVars'],
         'attributes' => $docs['attributes'],
+        'methods' => $docs['methods'],
+        'events' => $docs['events'],
         'requires' => $docs['requires'],
       ],
       'requires' => $docs['requires'],

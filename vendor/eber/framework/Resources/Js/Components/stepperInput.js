@@ -1,17 +1,81 @@
 /**
- * Input Numérico Stepper Táctil (- 1 +) (.stepper-input).
- * Botones táctiles con repetición continua segura, precisión decimal en notación científica,
- * accesibilidad por teclado libre de bloqueos tras `pointerleave`/`pointercancel` y soporte i18n.
+ * Control numérico incremental (- valor +) con pulsación mantenida y precisión decimal exacta.
  *
  * @function stepperInput
- * @description Transforma inputs `.stepper-input` en controles incrementales accesibles
- *              aptos para pantallas touch y escritorio.
+ * @description Reemplaza `<input class="stepper-input">` por grupos táctiles `role="group"`
+ *              (`.ui-stepper`) con botones `-` y `+` y campo numérico central `.ui-stepper-field`.
+ *              Soporta incrementos enteros o decimales calculando automáticamente los decimales sin
+ *              errores de punto flotante ni notación científica, repetición acelerada segura al
+ *              mantener pulsado (con cancelación limpia en `pointerup`, `pointercancel`, `pointerleave`
+ *              y `window.blur`), soporte de teclado (`ArrowUp`/`ArrowDown` sin bloqueos de foco),
+ *              desactivación automática de botones al alcanzar `min`/`max` y etiquetas i18n `t()`.
+ *
+ * @note Los atributos `aria-label` de decremento e incremento se traducen mediante `t('decrease')` y
+ *       `t('increase')`. Si `step`, `min` o `value` tienen decimales (ej. `0.25`), `inputmode` cambia
+ *       automáticamente de `'numeric'` a `'decimal'`.
  *
  * @example
- * <input type="number" name="cantidad" class="stepper-input" value="1" min="0" max="99" step="1">
+ * // @title Selector entero de cantidad entre 1 y 20 para carrito
+ * // @desc Desactiva `-` al llegar a 1 y `+` al llegar a 20; emite `input` en vivo y `change` al soltar.
+ * <input type="number"
+ *        name="cantidad"
+ *        class="stepper-input"
+ *        value="1"
+ *        min="1"
+ *        max="20"
+ *        step="1"
+ *        aria-label="Cantidad de unidades"
+ *        ui-trigger="br8">
  *
- * @css .ui-stepper, .ui-stepper-btn, .ui-stepper-field
- * @requires window.FmeUi (opcional, con respaldo integrado)
+ * @example
+ * // @title Ajuste decimal de precisión (0.25 kg) con estilos de botones ui-track
+ * // @desc Conserva formato fijo de 2 decimales (`1.50`) sin errores binarios de punto flotante (`0.30000000004`).
+ * <div class="flex-column gap10">
+ *   <input type="number"
+ *          name="peso_kg"
+ *          class="stepper-input"
+ *          value="1.50"
+ *          min="0.25"
+ *          max="15.00"
+ *          step="0.25"
+ *          ui-track="back-light">
+ *   <input type="number" name="cupo_bloqueado" class="stepper-input" value="5" readonly>
+ * </div>
+ *
+ * @example
+ * // @title Registro en jsConfig.json y cálculo de subtotal en tiempo real
+ * // @desc Registra `stepperInput` globalmente y escucha `input` para recalcular importes sin recargar.
+ * // En jsConfig.json -> functions.defer:
+ * // "stepperInput": []
+ *
+ * import { stepperInput } from './Components/stepperInput.js';
+ * const stepCtrl = stepperInput();
+ * document.querySelector('[name="cantidad"]')?.addEventListener('input', (ev) => {
+ *   console.log('Nuevo valor:', ev.target.value);
+ * });
+ *
+ * @css .stepper-input - Selector requerido en el `<input>` origen que mantiene sincronizado el valor
+ * @css .ui-stepper - Contenedor `role="group"` generado inmediatamente después del campo origen
+ * @css .ui-stepper-btn - Clase común para ambos botones decrementar e incrementar
+ * @css .ui-stepper-dec - Botón de resta situado a la izquierda
+ * @css .ui-stepper-inc - Botón de suma situado a la derecha
+ * @css .ui-stepper-field - `<input type="number">` editable en el centro del stepper
+ *
+ * @attribute min - Cota numérica inferior opcional que restringe el valor y deshabilita `-` al alcanzarse
+ * @attribute max - Cota numérica superior opcional que restringe el valor y deshabilita `+` al alcanzarse
+ * @attribute step - Tamaño de salto por pulsación o tecla (entero o decimal, default: `'1'`)
+ * @attribute value - Valor inicial; si falta o es vacío usa `min` o `0`
+ * @attribute disabled - Deshabilita botones y edición manual manteniendo el valor visible (opcional)
+ * @attribute readonly - Modo solo lectura para impedir alteración por usuario o puntero (opcional)
+ * @attribute aria-label - Etiqueta accesible propagada al campo central `.ui-stepper-field` (opcional)
+ * @attribute ui-trigger - Clases CSS aplicadas al wrapper `.ui-stepper` (opcional)
+ * @attribute ui-track - Clases CSS aplicadas a los botones `.ui-stepper-dec` y `.ui-stepper-inc` (opcional)
+ * @attribute data-stepper-initialized - Atributo interno `'true'` para evitar enlaces repetidos
+ *
+ * @method refresh() - Inicializa controles `.stepper-input` añadidos tras renderizado AJAX
+ * @method destroy() - Libera las banderas y referencias globales del controlador
+ *
+ * @requires uiFormUtils - Copia de tokens `--ui-*`, `forwardInputClasses` y traducción `t()` (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador del stepper
  */
 

@@ -1,24 +1,86 @@
 /**
- * Utilidades compartidas para componentes UI de formulario (Tokens `--ui-*`, Touch, Posicionamiento e Iconos SVG).
- *
- * Se carga en prioridad dentro de `jsConfig.json` y expone `window.FmeUi`.
- *
  * @module uiFormUtils
- * @description Provee helpers compartidos (`window.FmeUi`) para propagación de tokens `--ui-*`, portales responsivos, modo táctil e iconos SVG.
+ * @description Biblioteca compartida del núcleo (`window.FmeUi`) que centraliza la infraestructura visual e interactiva de todos los componentes de formulario (`formComponents`, `dropdown`, `datePicker`, `timePicker`, `rangeSlider`, `passwordInput`, `otpCodeInput`, `tagsInput`, `stepperInput`, `ratingInput`, `fileDropzone`, `loadImgModern`, `cropImage`).
+ *
+ * Resuelve y propaga variables CSS `--ui-*` hacia portales flotantes en `document.body`, reenvía clases utilitarias JIT desde el `<input>` oculto hacia su contenedor visual (`forwardInputClasses`), posiciona popovers evitando salir del viewport o convirtiéndolos en *bottom-sheet* en móviles (`positionFloating`), gestiona arrastres táctiles (`bindDragValue`, `bindSwipeHorizontal`) e integra `FloatingScroll` en listas largas.
+ *
+ * También unifica el ciclo de vida dinámico (`observeDynamic`) re-inicializando componentes ante mutaciones del DOM o eventos del framework (`contentUpdated`, `remoteContentUpdated`, `previewUpdated`, `functionalityReconnect`).
+ *
+ * @note Se ejecuta en `priority` dentro de `jsConfig.json` y expone `window.FmeUi`; debe cargarse antes que los componentes individuales de formulario.
+ * @note Para garantizar prioridad CSS de la vista, `forwardInputClasses` copia todas las clases personalizadas del `<input>` original (`.w100`, `.back2`, `.br12`, etc.) al wrapper visual filtrando únicamente las clases activadoras internas (`BUILTIN_INPUT_CLASSES`).
+ * @note El modo *bottom-sheet* móvil se activa cuando `window.innerWidth <= 576` o existe `.is-touch-simulated`, salvo que el campo tenga `ui-mobile-sheet="false"`.
+ *
+ * @attribute ui-accent="color" - (Opcional) Acepta utilidades del tema (`color2`, `back6`, `back-success`), variables CSS (`--mi-color`) o colores CSS válidos (`#2563eb`, `rgb(...)`); define `--ui-accent` en el componente y su popover.
+ * @attribute ui-track="color" - (Opcional) Color de fondo para pistas de sliders, barras de fuerza o switches; se resuelve y asigna a `--ui-track-bg`.
+ * @attribute ui-radius="numero" - (Opcional) Radio de borde entero en píxeles (ej. `ui-radius="14"`) aplicado a `--ui-radius`.
+ * @attribute ui-touch="numero" - (Opcional) Tamaño mínimo táctil en píxeles (ej. `ui-touch="44"`) aplicado a `--ui-touch-size`.
+ * @attribute ui-font-size="numero" - (Opcional) Tamaño de fuente entero en píxeles aplicado a `--ui-font-size`.
+ * @attribute ui-mobile-sheet="true|false" - (Opcional, defecto: "true" en <=576px) Define `"false"` en el campo para forzar popover flotante clásico incluso en pantallas móviles o simuladores táctiles.
+ * @attribute data-hide-scrollbar="true|false" - (Opcional, defecto: "false") Oculta visualmente el thumb de `FloatingScroll` dentro de popovers y listas desplegables sin perder el desplazamiento.
+ *
+ * @css .ui-field-card - Contenedor tarjeta padre usado por los componentes UI desde donde también se heredan atributos `ui-*` y variables `--ui-*`.
+ * @css .ui-floating-backdrop - Overlay semitransparente creado en `document.body` cuando un popover se muestra como *bottom-sheet* móvil (estado visible `.active`).
+ * @css .ui-sheet-handle - Barra superior de agarre visual generada para *bottom-sheets* móviles.
+ * @css .is-mobile-sheet - Clase aplicada al popover flotante cuando entra en modo *bottom-sheet* en dispositivos táctiles o `<= 576px`.
+ * @css .has-floating-scroll-box - Marca los contenedores y `<textarea>` con `FloatingScroll` adjunto para sincronizarlos en lote con `syncAllFloatingScrolls()`.
+ * @css .is-touch-simulated - Clase auxiliar en `<body>` o un contenedor (ej. preview de Theme Studio) para simular comportamiento táctil y *bottom-sheet*.
+ *
+ * @cssvar --ui-accent - Color principal de énfasis (días activos, estrellas, barra de progreso y botones primarios).
+ * @cssvar --ui-surface-bg - Color de fondo de tarjetas, popovers y paneles flotantes heredado hacia portales en `document.body`.
+ * @cssvar --ui-surface-text - Color de texto principal dentro de popovers y superficies flotantes.
+ * @cssvar --ui-surface-border - Color de borde en popovers, triggers e inputs generados.
+ * @cssvar --ui-trigger-bg - Fondo del botón o caja disparadora en selectores (`dropdown`, `datePicker`, `timePicker`).
+ * @cssvar --ui-scrollbar-color - Color del thumb de `FloatingScroll` dentro de listas y calendarios (por defecto hereda `--ui-accent` o `color2`).
+ * @cssvar --ui-scrollbar-width - Grosor en píxeles (rango `2` a `16`, defecto `6`) de la barra `FloatingScroll` en contenedores de formulario.
+ * @cssvar --ui-radius - Radio de esquina base propagado a popovers y controles generados.
+ *
+ * @method FmeUi.positionFloating(popover, trigger, options) - Posiciona un popover `position: fixed` respetando bordes del viewport o lo convierte en *bottom-sheet* en móvil.
+ * @method FmeUi.copyUiVars(sourceEl, targetEl) - Copia las 49 variables `--ui-*` y atributos `ui-*` desde el campo original hacia un portal o backdrop en `document.body`.
+ * @method FmeUi.forwardInputClasses(sourceEl, targetEl, excludeClasses) - Reenvía las clases utilitarias JIT del usuario al wrapper generado sin copiar clases activadoras internas.
+ * @method FmeUi.resolveColorValue(raw) - Convierte tokens del tema (`back6`, `color2`, `texto`, `back-danger`, `--var`, `#hex`) en valores CSS seguros.
+ * @method FmeUi.bindDragValue(trackEl, onRatioChange, options) - Vincula arrastre unificado con Pointer Events (mouse/touch/stylus) retornando un ratio `0..1` y la función de limpieza.
+ * @method FmeUi.bindSwipeHorizontal(el, onPrev, onNext, threshold) - Detecta gestos de deslizamiento horizontal táctil (ej. cambio de mes) y devuelve función de limpieza.
+ * @method FmeUi.observeDynamic(initFn) - Ejecuta `initFn()` inmediatamente y la re-ejecuta ante `MutationObserver` y eventos `contentUpdated` / `remoteContentUpdated` / `previewUpdated`.
+ * @method FmeUi.attachFloatingScroll(scrollEl, sourceInput, extraOptions) - Adjunta o actualiza `FloatingScroll` sobre listas, popovers o `<textarea>` respetando tokens `--ui-scrollbar-*`.
+ * @method FmeUi.syncAllFloatingScrolls(root) - Re-sincroniza colores, grosores y visibilidad de todas las instancias `FloatingScroll` activas tras cambios de tema o estilos.
+ *
+ * @event previewUpdated - [escucha] Re-inicializa los formularios registrados vía `observeDynamic()` tras actualizar vistas parciales.
+ * @event remoteContentUpdated - [escucha] Re-inicializa controles de formulario cuando `remoteContent` inyecta nuevo HTML por AJAX.
+ * @event contentUpdated - [escucha] Evento genérico para notificar a `FmeUi` que se insertó contenido nuevo en el DOM.
+ * @event functionalityReconnect - [escucha] Re-inicializa controles restaurados por `querie.js` tras un cambio de breakpoint.
  *
  * @example
- * // HTML - Personalización mediante atributos ui-* en inputs y formularios
- * <input type="text"
- *        class="fme-date"
- *        ui-surface="back1 texto br12 p15"
- *        ui-btn-primary="back6 textw br8">
+ * <!-- Personalización declarativa con tokens ui-* heredados en un grupo o campo -->
+ * <!-- @desc Aplica color de acento, radio y tamaño táctil mediante atributos ui-* que FmeUi propaga incluso al popover flotante. -->
+ * <div class="ui-field-card p15 br12 back1" ui-accent="color2" ui-radius="12" ui-touch="44">
+ *   <label for="fechaCita" class="ui-field-label">Fecha de cita</label>
+ *   <input id="fechaCita" type="text" class="date-picker w100 p10 br8" placeholder="Selecciona fecha">
+ * </div>
  *
  * @example
- * // JavaScript - Uso de utilidades compartidas desde window.FmeUi
- * if (window.FmeUi) {
- *   const isTouch = window.FmeUi.isTouchMode();
- *   window.FmeUi.syncAllFloatingScrolls();
- * }
+ * // Uso programático de posicionamiento flotante y arrastre Pointer Events
+ * // @desc Construye un popover personalizado con posición segura en viewport y barra de valor arrastrable.
+ * const trigger = document.getElementById('btnFiltro');
+ * const popover = document.getElementById('miPopover');
+ * window.FmeUi.copyUiVars(trigger, popover);
+ * window.FmeUi.positionFloating(popover, trigger, { alignRight: true, gap: 8, matchTriggerWidth: false });
+ *
+ * const unbindDrag = window.FmeUi.bindDragValue(document.getElementById('barraCustom'), (ratio) => {
+ *   console.log('Porcentaje seleccionado:', Math.round(ratio * 100));
+ * });
+ *
+ * @example
+ * // Integración de componentes propios con el ciclo dinámico y FloatingScroll
+ * // @desc Registra un widget propio para que se re-inicialice tras cargas AJAX y actualice su scrollbar tras cambiar el tema.
+ * window.FmeUi.observeDynamic(() => {
+ *   document.querySelectorAll('.mi-lista-scroll:not([data-ready])').forEach((lista) => {
+ *     lista.dataset.ready = '1';
+ *     window.FmeUi.attachFloatingScroll(lista, null, { width: 6 });
+ *   });
+ * });
+ *
+ * // Al cambiar tema o variables CSS dinámicamente:
+ * window.FmeUi.syncAllFloatingScrolls();
  *
  * @returns {void}
  */

@@ -1,19 +1,77 @@
 /**
- * Persistencia y restauración automática de la posición de scroll en contenedores internos.
+ * Persistencia y restauración instantánea en `sessionStorage` de la posición de scroll en contenedores por ruta.
  *
  * @function scrollMemory
- * @description Guarda en `sessionStorage` y restaura al recargar la posición de scroll en contenedores `.scroll-memory` o `[data-scroll-memory]`.
+ * @description Guarda y restaura la posición `scrollTop` de contenedores marcados con `.scroll-memory` o
+ *              `[data-scroll-memory]` usando claves únicas por elemento y `window.location.pathname`.
+ *              Evita saltos visuales mediante restauración instantánea (`scroll-behavior: auto`),
+ *              estabilización en `requestAnimationFrame` durante cargas lentas mientras el usuario no
+ *              interactúe (`_smUserInteractedSet`), soporte completo para BFCache (`pageshow`) y ajuste
+ *              seguro de `history.scrollRestoration = 'manual'`. Además, si existe un par fondo/destino
+ *              (`[data-scroll-forward-container]` → `[data-scroll-forward-target]`), redirige suavemente
+ *              rueda, teclado y gestos táctiles desde áreas exteriores hacia el panel interior scrolleable.
+ *
+ * @note Guarda automáticamente en navegación interna de enlaces `<a>` (omitiendo anclas `#`, descargas
+ *       `download`, `target` distinto de `_self` o clics con modificadores) así como en `beforeunload`
+ *       y `pagehide`.
+ * @note Expone su API completa en `window.ScrollMemory` permitiendo guardar o restaurar nodos concretos
+ *       de forma imperativa tras renderizados asíncronos.
  *
  * @example
- * // HTML - Contenedor lateral que conserva su posición de scroll al navegar
- * <aside class="scroll-memory overflow-y-scroll h400" data-scroll-memory="sidebar-nav">
- *   <ul>...</ul>
- * </aside>
+ * // @title Panel lateral y feed central independientes con memoria de scroll por ruta
+ * // @desc Conserva por separado la posición del menú lateral y del listado principal al ir y volver de un detalle.
+ * <div class="grid-2 gap20">
+ *   <aside class="scroll-memory overflow-y-scroll h400" data-scroll-memory="sidebar-nav">
+ *     <nav class="flex-column gap5"><a href="/docs/ruta-1">Introducción</a><a href="/docs/ruta-2">Seguridad</a></nav>
+ *   </aside>
+ *   <main id="docsBody" class="scroll-memory overflow-y-scroll h400" data-scroll-memory="docs-article">
+ *     <article><p>Contenido técnico extenso...</p></article>
+ *   </main>
+ * </div>
  *
- * @css .scroll-memory - Marca un contenedor desplazable para recordar su posición de scroll
- * @attribute data-scroll-memory - Identificador único de memoria en `sessionStorage` (opcional)
+ * @example
+ * // @title Redirección suave de scroll desde fondo hacia contenedor interno
+ * // @desc Permite desplazar el cuerpo central con rueda o teclado incluso con el cursor sobre el fondo exterior.
+ * <section class="back-card-container p30" data-scroll-forward-container="true">
+ *   <div class="overflow-y-scroll h500" data-scroll-forward-target="true" data-scroll-memory="user-profile">
+ *     <h2>Perfil del usuario</h2>
+ *     <p>Tarjetas, enlaces y contenido extenso...</p>
+ *   </div>
+ * </section>
  *
- * @returns {{ refresh: Function, destroy: Function, saveAll: Function, restoreAll: Function, saveElement: Function, restoreElement: Function }|undefined}
+ * @example
+ * // @title Registro en jsConfig.json y API imperativa window.ScrollMemory
+ * // @desc Habilita el rastreo automático y permite restaurar o limpiar instancias tras inyecciones AJAX.
+ * // En jsConfig.json -> functions.defer:
+ * // "scrollMemory": []
+ *
+ * import { scrollMemory } from './Components/scrollMemory.js';
+ * const mem = scrollMemory();
+ * mem?.saveAll();
+ * mem?.restoreElement(document.getElementById('docsBody'));
+ *
+ * @css .scroll-memory - Clase declarativa para recordar y restaurar automáticamente el `scrollTop` del nodo
+ * @css .overflow-y-scroll - Respaldo reconocido dentro de contenedores de perfil/vista previa heredados
+ * @css .back-card-container - Contenedor de fondo heredado compatible con redirección de scroll
+ * @css .user-profile-preview - Ámbito heredado que identifica la memoria `'user-preview'` si no hay ID explícito
+ * @css .preview-profile - Ámbito heredado que identifica la memoria `'user-profile'`
+ * @css .back-card - Contenedor heredado alternativo reconocido como `'user-profile'`
+ *
+ * @attribute data-scroll-memory - Marca el contenedor y define su clave única en `sessionStorage` por ruta (opcional)
+ * @attribute data-scroll-forward-container - Señala el contenedor exterior desde el que se reenvía rueda/teclado/táctil (opcional)
+ * @attribute data-scroll-forward-target - Señala el contenedor scrolleable destino de la redirección de fondo (opcional)
+ *
+ * @method refresh() - Vuelve a detectar contenedores rastreables y reengancha redirección de fondo
+ * @method saveAll() - Persiste de inmediato el `scrollTop` de todos los contenedores rastreados
+ * @method restoreAll() - Restaura de inmediato las posiciones guardadas de todos los contenedores
+ * @method saveElement(el) - Guarda inmediatamente la posición de un contenedor HTML concreto
+ * @method restoreElement(el) - Restaura con estabilización rAF la posición de un contenedor concreto
+ * @method destroy() - Desconecta listeners globales/de elementos, cancela timers/rAF y restaura `history.scrollRestoration`
+ *
+ * @event previewUpdated - Escuchado en `document` para reenlazar y restaurar tras recargas de vista previa
+ * @event remoteContentUpdated - Escuchado en `document` al insertar fragmentos remotos
+ *
+ * @returns {{ refresh: Function, destroy: Function, saveAll: Function, restoreAll: Function, saveElement: Function, restoreElement: Function }|undefined} Controlador o `undefined` sin `sessionStorage`
  */
 
 const _smDebounceMap = new WeakMap();

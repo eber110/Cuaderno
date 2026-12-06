@@ -1,25 +1,129 @@
 /**
- * Componente para seleccionar y recortar una imagen antes de subirla.
- * Construcción DOM 100% libre de XSS, uso eficiente de `ObjectURL` (sin DataURL base64),
- * throttle con `requestAnimationFrame`, recálculo de `minScale` y pan acotado tras rotación,
- * ARIA dialog + focus trap y estilos base en `:where(...)` `(0,0,0)`.
+ * Selector y recortador visual de imágenes en cliente mediante Canvas con zoom, pan, rotación y ARIA focus-trap.
  *
  * @function cropImage
- * @description Convierte inputs de tipo file con la clase `.selectAndCropImage` en un cargador
- *              interactivo con visor modal de recorte antes del envío.
+ * @description Mejora `<input type="file" class="selectAndCropImage">` abriendo un diálogo modal
+ *              accesible (`role="dialog"`, `aria-modal="true"`, focus-trap con `Tab`) al elegir una
+ *              imagen. Soporta encuadre cuadrado, rectangular o circular (`crop-shape="circle"`),
+ *              dimensiones finales exactas (`cropping-size="WxH"`), zoom (`1x–3x` por slider, botones
+ *              +/-, rueda o pinch-to-zoom de dos dedos), arrastre acotado por bordes, rotación opcional
+ *              en pasos de `90°` (`data-rotate="true"`), exportación Canvas de alta calidad (`0.94`)
+ *              en PNG (circular) o MIME original asignada a `input.files` mediante `DataTransfer`, e
+ *              integración directa con `autoSubmitForm` marcando `data-is-cropped="true"`.
+ *
+ * @note Añade la clase `.no-preview` en el input si deseas omitir la tarjeta `.crop-img-preview-item`
+ *       debajo del botón y gestionar la vista previa en otro bloque (ej. junto a `.process-auto-submit`).
+ * @note Los textos del modal (`data-title`, `data-save-label`, `data-cancel-label`) y sus botones
+ *       (`ui-surface`, `ui-btn-save`, `ui-btn-cancel`) admiten traducción vía `t()` y clases JIT sin
+ *       editar el código JS.
  *
  * @example
- * <input type="file"
- *        name="avatar"
- *        accept="image/*"
- *        class="selectAndCropImage btn-style-classes no-preview process-auto-submit"
- *        placeholder="Elige una imagen"
- *        cropping-size="500x500"
- *        crop-shape="circle"
- *        ui-surface="back1 texto br15 p20"
- *        ui-btn-save="back6 textw br15 p10"
- *        ui-btn-cancel="back2 texto br15 p10">
+ * // @title Avatar circular 500x500 con recorte obligatorio previo al auto-envío
+ * // @desc Muestra máscara circular SVG `.crop-mask-overlay`, oculta miniatura duplicada y espera al recorte para enviar.
+ * <form class="auto-submit" action="/perfil/avatar" method="POST" enctype="multipart/form-data">
+ *   <input type="file"
+ *          name="avatar"
+ *          accept="image/*"
+ *          class="selectAndCropImage no-preview process-auto-submit btn btn-primary"
+ *          placeholder="Subir foto de perfil"
+ *          cropping-size="500x500"
+ *          crop-shape="circle"
+ *          data-title="Ajusta tu foto de perfil"
+ *          ui-surface="br15 p20"
+ *          ui-btn-save="btn-primary bold600"
+ *          ui-btn-cancel="btn-secondary">
+ * </form>
  *
+ * @example
+ * // @title Banner panorámico 1024x512 con rotación de 90° y vista previa local
+ * // @desc Incluye botones de giro (`data-rotate="true"`), etiquetas personalizadas y tarjeta de vista previa eliminable.
+ * <input type="file"
+ *        name="banner"
+ *        accept="image/jpeg,image/webp,image/png"
+ *        class="selectAndCropImage"
+ *        placeholder="Elegir imagen de portada (1024x512)"
+ *        cropping-size="1024x512"
+ *        crop-shape="rect"
+ *        data-rotate="true"
+ *        data-save-label="Aplicar recorte"
+ *        data-cancel-label="Descartar"
+ *        ui-trigger="w100 br12">
+ *
+ * @example
+ * // @title Registro en jsConfig.json y demostración interactiva de estudio
+ * // @desc Habilita `cropImage` globalmente o dispara `fme:openCropDemo` para probar el visor sin diálogo del SO.
+ * // En jsConfig.json -> functions.defer:
+ * // "cropImage": []
+ *
+ * import { cropImage } from './Components/cropImage.js';
+ * const cropCtrl = cropImage();
+ * document.querySelector('.selectAndCropImage')?.addEventListener('change', (ev) => {
+ *   if (ev.target.dataset.isCropped === 'true') console.log('Imagen recortada lista:', ev.target.files[0]);
+ * });
+ *
+ * @css .selectAndCropImage - Selector requerido en el `<input type="file">` activador del visor modal
+ * @css .no-preview - Omite generar el bloque visual `.crop-img-preview-item` tras confirmar el recorte
+ * @css .process-auto-submit - Señala a `autoSubmitForm` que debe aguardar a `data-is-cropped="true"` antes de enviar
+ * @css .ui-crop-wrap - Contenedor flex generado alrededor del botón disparador y la vista previa
+ * @css .js-crop-img-mask - Botón disparador visible que reemplaza al input nativo manteniendo sus clases
+ * @css .is-placeholder - Estado del botón mientras no existe un archivo recortado cargado
+ * @css .js-crop-img-preview-area - Contenedor flex donde se inserta la vista previa del recorte finalizado
+ * @css .is-empty - Estado de `.js-crop-img-preview-area` cuando está vacío o oculto por `.no-preview`
+ * @css .crop-img-preview-item - Tarjeta cuadrada de vista previa con la imagen recortada (`ObjectURL`)
+ * @css .is-circle - Modificador circular aplicado a `.crop-box-outline` y `.crop-img-preview-item`
+ * @css .ui-img-delete-btn - Botón SVG para descartar la imagen ya recortada de la vista previa
+ * @css .crop-modal-overlay - Fondo modal fijo montado en `document.body` al abrir el recortador
+ * @css .active - Activa visibilidad/opacidad con transición en `.crop-modal-overlay`
+ * @css .crop-modal-card - Tarjeta dialog central del recortador (recibe `ui-surface`)
+ * @css .is-inline-preview - Modificador cuando el editor se incrusta inline en Theme Studio
+ * @css .crop-modal-title - Cabecera textual vinculada mediante `aria-labelledby`
+ * @css .crop-container - Área interactiva cuadrada donde la imagen responde a drag, rueda y pinch
+ * @css .crop-image - Elemento `<img>` transformado por `translate/rotate/scale`
+ * @css .is-ready - Aplicada a `.crop-image` tras centrar e inicializar sus dimensiones naturales
+ * @css .crop-mask - SVG superpuesto que dibuja la máscara perforada alrededor del área útil
+ * @css .crop-mask-overlay - Relleno oscuro semitransparente de la máscara SVG fuera del recorte
+ * @css .crop-box-outline - Borde guía del área exacta que será capturada en el `<canvas>`
+ * @css .crop-controls - Contenedor de barra de zoom y botones opcionales de rotación
+ * @css .crop-zoom-container - Fila con botón alejar, slider de zoom (`1`–`3`) y botón acercar
+ * @css .crop-zoom-btn - Clase común para controles circulares de zoom y rotación
+ * @css .crop-zoom-minus - Botón para reducir zoom en pasos de `-0.15`
+ * @css .crop-zoom-slider - `<input type="range">` central del zoom
+ * @css .crop-zoom-plus - Botón para ampliar zoom en pasos de `+0.15`
+ * @css .crop-rotate-row - Fila mostrada cuando `data-rotate="true"` contiene giros de 90°
+ * @css .crop-rot-left - Botón para rotar `-90°` ajustando límites mínimos de cobertura
+ * @css .crop-rot-right - Botón para rotar `+90°` ajustando límites mínimos de cobertura
+ * @css .crop-buttons - Barra de acciones inferiores Cancelar y Recortar/Guardar
+ * @css .crop-btn - Base común de ambos botones de acción del modal
+ * @css .crop-btn-save - Botón confirmar que genera el `Blob`/`File` final (recibe `ui-btn-save`)
+ * @css .crop-btn-cancel - Botón cancelar/restaurar cambios (recibe `ui-btn-cancel`)
+ * @css .ui-btn - Base estándar del framework aplicada a los botones del modal
+ * @css .ui-btn-primary - Estilo primario por defecto para Guardar
+ * @css .ui-btn-secondary - Estilo secundario por defecto para Cancelar
+ *
+ * @attribute cropping-size - Dimensiones finales de salida en píxeles `'ANCHOxALTO'` (default: `'400x400'`)
+ * @attribute crop-shape - Geometría de recorte: `'circle'` exporta PNG circular; otro valor usa rectángulo/cuadrado
+ * @attribute data-rotate - Habilita botones de rotación `±90°` cuando vale `'true'` (default: `'false'`)
+ * @attribute data-title - Título personalizado del modal (default: `'Recortar Imagen'`)
+ * @attribute data-save-label - Texto personalizado del botón guardar (default: `'Recortar y Guardar'`)
+ * @attribute data-cancel-label - Texto personalizado del botón cancelar (default: `'Cancelar'`)
+ * @attribute placeholder - Texto mostrado en el botón disparador `.js-crop-img-mask` (opcional)
+ * @attribute accept - Tipos de imagen aceptados por el navegador (opcional)
+ * @attribute disabled - Deshabilita el botón disparador impidiendo abrir el selector (opcional)
+ * @attribute ui-trigger - Clases CSS aplicadas al botón `.js-crop-img-mask` (opcional)
+ * @attribute ui-surface - Clases CSS aplicadas a `.crop-modal-card` (alias heredado: `box-image`)
+ * @attribute ui-btn-save - Clases CSS extra para `.crop-btn-save` (alias: `ui-btn-primary`, `box-btn-image`)
+ * @attribute ui-btn-cancel - Clases CSS extra para `.crop-btn-cancel` (alias: `ui-btn-secondary`)
+ * @attribute data-sandbox-demo - Si vale `'true'`, el clic dispara `fme:openCropDemo` en lugar del selector del SO
+ * @attribute data-crop-initialized - Atributo interno `'true'` que evita doble enlace
+ * @attribute data-is-cropped - Establecido internamente en `'true'` al terminar el recorte (desbloquea `.process-auto-submit`)
+ *
+ * @method refresh() - Escanea e inicializa nuevos `<input class="selectAndCropImage">`
+ * @method destroy() - Limpia el controlador global registrado en `window`
+ *
+ * @event fme:openCropDemo - Escuchado en el input con `{ detail: { imgUrl } }` para abrir el modal en modo demo
+ * @event fme:renderInlinePreview - Escuchado en el input para montar la tarjeta de recorte inline en Studio
+ *
+ * @requires uiFormUtils - Copia `--ui-*`, `forwardInputClasses`, `FloatingScroll` e iconos SVG (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador de recorte de imágenes
  */
 

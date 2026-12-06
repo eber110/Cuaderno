@@ -1,31 +1,111 @@
 /**
- * Select mejorado con búsqueda, navegación por teclado, tokens CSS (`--ui-*`),
- * exclusividad entre múltiples dropdowns, cierre automático por cambio de enfoque (`focusin`)
- * y adaptación Bottom-Sheet en móviles/pantallas táctiles.
+ * Selector desplegable accesible con búsqueda en tiempo real, teclado, FloatingScroll y adaptación Bottom-Sheet.
  *
  * @function dropdown
- * @description Mejora contenedores `.dropdown-select` con búsqueda en tiempo real, teclado, ARIA y sincronización automática con `<input type="hidden">`.
+ * @description Convierte bloques `.dropdown-select` en selectores enriquecidos con sincronización
+ *              automática hacia `<input type="hidden">`, filtrado instantáneo mediante `.dropdown-search`,
+ *              navegación completa por teclado (`ArrowUp`/`ArrowDown`/`Enter`/`Escape`), exclusividad
+ *              automática entre múltiples dropdowns/pickers, cierre por pérdida de enfoque (`focusin`),
+ *              soporte de iconos dentro de `.dropdown-selected` preservados sin destruir nodos hijos y
+ *              posicionamiento inteligente en `document.body` (o hoja inferior táctil en móviles).
+ *
+ * @note Las opciones pueden marcarse inicialmente con `.selected` y se puede incluir un `<input class="dropdown-search">`
+ *       dentro de `.dropdown-options` para activar el buscador instantáneo automático.
+ * @note Si se define `data-name`, se creará un `<input type="hidden" name="...">` automáticamente salvo que
+ *       ya exista uno dentro de `.dropdown-select`. El atributo `required` o `data-required="true"` añade
+ *       `data-ui-required="true"` al campo oculto para validación personalizada.
  *
  * @example
- * // HTML - Dropdown con campo hidden sincronizado y altura máxima configurable
- * <div class="dropdown-select" data-name="pais" data-max-height="240" data-required="true">
- *   <div class="dropdown-selected">Selecciona un país</div>
+ * // @title Dropdown con buscador interno, 6 opciones e iconos preservados
+ * // @desc Selector de país con campo de filtrado `.dropdown-search`, mensaje vacío personalizado y valor inicial.
+ * <div class="dropdown-select animated"
+ *      data-name="pais"
+ *      data-max-height="240"
+ *      data-required="true"
+ *      data-empty-text="No se encontró ningún país">
+ *   <div class="dropdown-selected">Selecciona tu país</div>
  *   <div class="dropdown-options">
+ *     <input type="text" class="dropdown-search" placeholder="Buscar país...">
  *     <div class="dropdown-option" data-value="ar">Argentina</div>
- *     <div class="dropdown-option" data-value="es">España</div>
+ *     <div class="dropdown-option" data-value="cl">Chile</div>
+ *     <div class="dropdown-option" data-value="co">Colombia</div>
+ *     <div class="dropdown-option selected" data-value="es">España</div>
  *     <div class="dropdown-option" data-value="mx">México</div>
+ *     <div class="dropdown-option" data-value="pe">Perú</div>
  *   </div>
  * </div>
  *
- * @css .dropdown-select - Contenedor principal del selector desplegable
- * @css .dropdown-selected - Disparador que muestra la opción seleccionada
- * @css .dropdown-options - Lista de opciones disponibles
- * @css .dropdown-option - Cada ítem seleccionable (usa `data-value`)
- * @attribute data-name - Nombre del `<input type="hidden">` generado automáticamente (opcional)
- * @attribute data-max-height - Altura máxima del panel en píxeles (opcional)
- * @attribute data-empty-text - Texto mostrado cuando la búsqueda no arroja coincidencias (opcional)
+ * @example
+ * // @title Múltiples selectores con exclusividad y clases ui-trigger / ui-surface
+ * // @desc Al abrir un segundo selector se cierra automáticamente el anterior; admite escucha del evento `dropdownChange`.
+ * <div class="grid-2 gap15">
+ *   <div id="ddRol" class="dropdown-select" data-name="rol" ui-trigger="br8 p10" ui-surface="shadow-lg">
+ *     <div class="dropdown-selected">Rol del usuario</div>
+ *     <div class="dropdown-options">
+ *       <div class="dropdown-option" data-value="admin">Administrador</div>
+ *       <div class="dropdown-option" data-value="editor">Editor</div>
+ *       <div class="dropdown-option" data-value="viewer">Lector</div>
+ *     </div>
+ *   </div>
+ *   <div id="ddPlan" class="dropdown-select" data-name="plan" required>
+ *     <div class="dropdown-selected">Plan contratado</div>
+ *     <div class="dropdown-options">
+ *       <div class="dropdown-option" data-value="free">Gratuito</div>
+ *       <div class="dropdown-option" data-value="pro">Profesional</div>
+ *       <div class="dropdown-option" data-value="ent">Empresarial</div>
+ *     </div>
+ *   </div>
+ * </div>
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
+ * @example
+ * // @title Registro en jsConfig.json y escucha del evento dropdownChange
+ * // @desc Configura el módulo en `functions.defer` y reacciona en JS ante cambios o cierres manuales.
+ * // En jsConfig.json -> functions.defer:
+ * // "dropdown": []
+ *
+ * import { dropdown } from './Components/dropdown.js';
+ * const ddCtrl = dropdown();
+ * document.getElementById('ddRol')?.addEventListener('dropdownChange', (ev) => {
+ *   console.log('Seleccionado:', ev.detail.value, ev.detail.label);
+ * });
+ *
+ * @css .dropdown-select - Contenedor raíz del selector personalizado
+ * @css .dropdown-selected - Caja disparadora visible que muestra la etiqueta elegida y `.dropdown-chevron`
+ * @css .dropdown-selected-label - Elemento `<span>` interno creado para preservar iconos y actualizar solo el texto
+ * @css .dropdown-chevron - Contenedor del icono flecha inyectado automáticamente al final del disparador
+ * @css .is-placeholder - Estado asignado a `.dropdown-selected` cuando no existe valor seleccionado
+ * @css .dropdown-options - Panel flotante desplegable (movido a `document.body` mientras está abierto)
+ * @css .dropdown-search - Input de filtrado opcional colocado dentro de `.dropdown-options`
+ * @css .dropdown-option - Cada opción seleccionable con atributo `data-value`
+ * @css .selected - Marca la opción actualmente seleccionada
+ * @css .is-filtered-out - Oculta opciones que no coinciden con la búsqueda activa
+ * @css .is-focused - Resalta la opción recorrida activamente mediante flechas de teclado
+ * @css .dropdown-empty - Mensaje inyectado dinámicamente cuando el buscador arroja 0 coincidencias
+ * @css .animated - Habilita transición GSAP suave al abrir y cerrar el menú si `gsap` está disponible
+ * @css .hidden - Oculta la lista desplegable cuando el selector está cerrado
+ * @css .is-mobile-sheet - Clase asignada por `uiFormUtils` en vista hoja inferior táctil
+ * @css .is-inline-preview - Modificador usado en renderizado incrustado dentro de Theme Studio
+ *
+ * @attribute data-name - Nombre del `<input type="hidden">` generado para enviar el valor en formularios (opcional)
+ * @attribute data-max-height - Altura máxima en píxeles (`>= 80`) aplicada al panel de opciones (opcional)
+ * @attribute data-required - Marca el input oculto con `data-ui-required="true"` cuando vale `'true'` (opcional)
+ * @attribute required - Alternativa booleana estándar HTML para marcar el dropdown como obligatorio (opcional)
+ * @attribute data-empty-text - Texto personalizado cuando no hay resultados en `.dropdown-search` (opcional)
+ * @attribute data-value - Valor real asociado a cada `.dropdown-option` y reflejado en `.dropdown-selected`
+ * @attribute ui-trigger - Clases CSS reenviadas directamente a `.dropdown-selected` (opcional)
+ * @attribute ui-surface - Clases CSS reenviadas directamente al contenedor flotante `.dropdown-options` (opcional)
+ * @attribute data-dropdown-initialized - Atributo interno `'true'` para evitar enlaces repetidos
+ *
+ * @method close(restoreFocus) - Cierra el dropdown activo; opcionalmente devuelve el foco al disparador
+ * @method refresh() - Inicializa selectores `.dropdown-select` añadidos dinámicamente al DOM
+ * @method destroy() - Cierra menús, cancela `requestAnimationFrame` pendientes y libera listeners globales
+ *
+ * @event dropdownChange - Disparado sobre `.dropdown-select` al elegir una opción (`detail: { value, label }`)
+ * @event fme:floatingOpen - Notificación coordinadora para cerrar otros controles flotantes abiertos
+ * @event fme:renderInlinePreview - Escuchado sobre `.dropdown-select` para vista previa incrustada
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional cuando el contenedor usa `.animated`)
+ * @requires uiFormUtils - Utilidades `window.FmeUi` para posicionamiento, tokens `--ui-*` y `FloatingScroll` (opcional)
  * @returns {{ close: Function, refresh: Function, destroy: Function }} Controlador del dropdown
  */
 

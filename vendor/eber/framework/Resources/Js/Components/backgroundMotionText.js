@@ -1,91 +1,142 @@
 /**
- * 🌌 backgroundMotionText.js
- *
- * Clase y módulo para generar fondos dinámicos en patrón (texto, símbolos o iconos SVG)
- * renderizados mediante un único Tile Canvas offscreen + Pattern de hardware (O(1) por frame).
- * Incluye rotación continua 360°, desplazamiento diagonal configurable por dirección (`tl`, `tr`, `bl`, `br`),
- * opción `stagger` (desfase del 50% en el eje X para patrón en rombo/tresbolillo) y sincronización reactiva
- * con cambio de tema (`data-theme` / `--bmt-opacity` / `--bmt-color` / `--bmt-z-index`).
- * Ejecución 100% local en el cliente con consumo mínimo de CPU/GPU y cero impacto en el servidor.
+ * Generador de fondos dinámicos en patrón Canvas (texto, símbolos o iconos SVG) acelerado por hardware.
  *
  * @function backgroundMotionText
- * @description Genera fondos dinámicos en patrón (texto o iconos SVG) con rotación, movimiento diagonal
- *              (`tl`/`tr`/`bl`/`br`), filas en rombo (`stagger`) y soporte de tema claro/oscuro.
+ * @description Renderiza fondos en patrón repetitivo sobre `document.body` o sobre contenedores
+ *              declarativos (`.background-motion-text` o `[data-bmt]`) mediante un único Tile Canvas
+ *              offscreen y `CanvasPattern` O(1) por cuadro. Soporta rotación continua de 360°,
+ *              desplazamiento diagonal configurable (`tl`, `tr`, `bl`, `br`), patrón alterno en rombo
+ *              o tresbolillo (`stagger`), lectura automática de variables CSS `--bmt-*`, reactividad
+ *              ante cambios de tema claro/oscuro (`data-theme` / `data-theme-name`), pausa automática
+ *              fuera del viewport (`IntersectionObserver`) o en pestaña oculta y respeto por
+ *              `prefers-reduced-motion: reduce`.
  *
- * @param {string} [content='•'] - Imagen SVG o texto del patrón (nombre de icono en App/Rsc/Ico/,
- *                             markup `<svg>...</svg>`, ruta `.svg` o texto plano como `'•'`).
- * @param {boolean} [rotate=false] - Si es `true`, el SVG o texto rota continuamente (360°).
- * @param {boolean} [moveBg=false] - Si es `true`, el patrón se desplaza en diagonal hacia la dirección indicada en `options.direction` (por defecto `tl`).
- * @param {Object} [options={}] - Opciones adicionales de personalización:
- * @param {string|HTMLElement} [options.target=document.body] - Contenedor destino.
- * @param {number} [options.gap] - Separación entre elementos en px (default: 28 en puntos, 36 en iconos/texto).
- * @param {number} [options.size] - Tamaño del icono o fuente en px (default: 6 en puntos, 16 en iconos/texto).
- * @param {number} [options.opacity=0.15] - Opacidad de cada elemento del patrón (0.01 a 1); si se omite usa `--bmt-opacity` del tema activo.
- * @param {string} [options.color] - Color CSS del elemento (soporta variables CSS; por defecto usa `--bmt-color` o `currentColor`).
- * @param {number} [options.rotateSpeed=35] - Velocidad de rotación en grados/segundo.
- * @param {number} [options.moveSpeed=18] - Velocidad del desplazamiento diagonal en px/segundo.
- * @param {string} [options.direction='tl'] - Dirección hacia donde se desplaza el fondo: `'tl'` (top-left), `'tr'` (top-right), `'bl'` (bottom-left) o `'br'` (bottom-right).
- * @param {number} [options.angle=0] - Ángulo inicial en grados cuando `rotate` es `false`.
- * @param {boolean} [options.stagger=false] - Si es `true`, desfasa 50% en el eje X cada fila contigua formando un patrón de rombo (tresbolillo).
- * @param {string} [options.type='auto'] - Forzar tipo de contenido: `'auto' | 'text' | 'svg' | 'icon' | 'image'`.
- * @param {number} [options.zIndex] - z-index personalizado para el lienzo del fondo.
+ * @note Acepta tres vías de uso combinables: argumentos posicionales desde `jsConfig.json`, atributos
+ *       declarativos `data-bmt-*` en cualquier bloque HTML o instanciación imperativa directa con
+ *       `new BackgroundMotionText(...)`.
+ * @note En contenedores que no sean `<body>` y tengan `position: static`, añade temporalmente
+ *       `position: relative` e `isolation: isolate`, restaurándolos íntegramente al llamar `.destroy()`.
+ *
+ * @param {string|HTMLElement|Object} [content='•'] - Texto, símbolo, nombre de icono SVG en `App/Rsc/Ico/`, markup `<svg>`, ruta `.svg` o elemento/configuración destino
+ * @param {boolean} [rotate=false] - Si es `true`, rota continuamente cada unidad del patrón 360°
+ * @param {boolean} [moveBg=false] - Si es `true`, desplaza el mosaico en diagonal según `options.direction`
+ * @param {Object} [options={}] - Opciones adicionales de diseño y rendimiento del lienzo:
+ * @param {string|HTMLElement} [options.target=document.body] - Selector CSS o nodo contenedor donde montar el lienzo `.bmt-canvas`
+ * @param {number} [options.gap] - Separación entre elementos en px (predeterminado: 28 para puntos, 36 para iconos/texto)
+ * @param {number} [options.size] - Tamaño de fuente o icono en px (predeterminado: 6 para puntos, 16 para iconos/texto)
+ * @param {number} [options.opacity=0.15] - Opacidad del patrón (`0.01` a `1`); si se omite lee `--bmt-opacity` del tema
+ * @param {string} [options.color] - Color CSS del patrón (soporta `var(...)` y `currentColor`)
+ * @param {number} [options.rotateSpeed=35] - Velocidad angular en grados por segundo cuando `rotate` es `true`
+ * @param {number} [options.moveSpeed=18] - Velocidad de desplazamiento diagonal en píxeles por segundo
+ * @param {string} [options.direction='tl'] - Dirección del desplazamiento: `'tl'`, `'tr'`, `'bl'`, `'br'` (o alias largos)
+ * @param {number} [options.angle=0] - Ángulo inicial fijo en grados cuando la rotación continua está desactivada
+ * @param {boolean} [options.stagger=false] - Activa el desfase del 50% en el eje X formando patrón romboidal
+ * @param {string} [options.type='auto'] - Fuerza la interpretación del origen: `'auto' | 'text' | 'svg' | 'icon' | 'image'`
+ * @param {string} [options.fontFamily] - Familia tipográfica utilizada cuando el patrón se dibuja como texto
+ * @param {string} [options.fontWeight='600'] - Peso tipográfico para el modo texto
+ * @param {number|null} [options.zIndex=null] - Nivel `z-index` personalizado para el elemento `<canvas>` generado
  *
  * @example
- * // 1. En jsConfig.json (global en body)
+ * // @title Configuración global en jsConfig.json con puntos o icono SVG rotando
+ * // @desc Activa el patrón sobre `document.body` desde `functions.defer` en `jsConfig.json`.
+ * // Opción minimalista en puntos:
  * "backgroundMotionText": ["•", false, true]
- * // o con icono SVG rotando, patrón en rombo y dirección hacia arriba-derecha (tr):
+ *
+ * // Opción con icono SVG, patrón romboidal (stagger) y movimiento hacia arriba-derecha:
  * "backgroundMotionText": ["asterisk", true, true, { "gap": 40, "size": 18, "opacity": 0.12, "stagger": true, "direction": "tr" }]
  *
  * @example
- * // 2. En HTML sobre cualquier contenedor
- * <div class="flex-column top-center gap0 text-protected overflow background-motion-text"
- *       data-bmt-content="asterisk"
- *       data-bmt-rotate="true"
- *       data-bmt-move="true"
- *       data-bmt-direction="tr"
- *       data-bmt-move-speed="20"
- *       data-bmt-rotate-speed="35"
- *       data-bmt-gap="36"
- *       data-bmt-size="16"
- *       data-bmt-opacity="0.15"
- *       data-bmt-stagger="true"
- *       data-bmt-color="currentColor">
- *   <h2>Contenido sobre fondo dinámico</h2>
- * </div>
+ * // @title Secciones declarativas HTML con atributos data-bmt-* y variables CSS
+ * // @desc Configura un contenedor específico sin escribir JS adicional y personaliza colores desde CSS.
+ * <style>
+ *   .hero-pattern {
+ *     --bmt-color: var(--primary);
+ *     --bmt-opacity: 0.14;
+ *     --bmt-direction: tr;
+ *     --bmt-stagger: true;
+ *   }
+ * </style>
+ * <section class="hero-pattern flex-column p40 background-motion-text"
+ *          data-bmt="asterisk"
+ *          data-bmt-content="asterisk"
+ *          data-bmt-rotate="true"
+ *          data-bmt-move="true"
+ *          data-bmt-direction="tr"
+ *          data-bmt-move-speed="20"
+ *          data-bmt-rotate-speed="35"
+ *          data-bmt-gap="36"
+ *          data-bmt-size="16"
+ *          data-bmt-opacity="0.14"
+ *          data-bmt-stagger="true"
+ *          data-bmt-font="Inter, sans-serif"
+ *          data-bmt-font-weight="600"
+ *          data-bmt-z-index="0">
+ *   <h2>Sección con fondo dinámico Hardware-Accelerated</h2>
+ *   <p>El contenido permanece nítido sobre el lienzo Canvas.</p>
+ * </section>
  *
  * @example
- * // 3. Instanciación directa en JavaScript
- * const bg = new BackgroundMotionText("•", true, true, { gap: 28, size: 8, stagger: true, direction: "tr" });
+ * // @title Control imperativo en vivo con la clase BackgroundMotionText
+ * // @desc Instancia un lienzo sobre un contenedor y ajusta dirección, pausa y destrucción en tiempo real.
+ * import { BackgroundMotionText } from './Components/backgroundMotionText.js';
+ * const bg = new BackgroundMotionText('+', true, true, {
+ *   target: '#panelHero',
+ *   gap: 32,
+ *   size: 14,
+ *   stagger: true,
+ *   direction: 'br'
+ * });
+ * bg.setDirection('tl').setStagger(false);
+ * bg.pause();
+ * // Al desmontar vista: bg.destroy();
  *
- * @attribute data-bmt - Opcional. Activa el componente declarativamente sin necesidad de agregar la clase `.background-motion-text`.
- * @attribute data-bmt-content - Opcional. Texto, símbolo, nombre de icono SVG o ruta de imagen del patrón (default: `•`).
- * @attribute data-bmt-rotate - Opcional. Activa (`true`/`false`) la rotación continua 360° de cada elemento.
- * @attribute data-bmt-move - Opcional. Activa (`true`/`false`) el desplazamiento diagonal del fondo.
- * @attribute data-bmt-direction - Opcional. Dirección hacia donde se mueve el fondo: `tl` (arriba-izquierda), `tr` (arriba-derecha), `bl` (abajo-izquierda) o `br` (abajo-derecha). Por defecto `tl`.
- * @attribute data-bmt-stagger - Opcional. Activa (`true`/`false`) el desfase del 50% en el eje X en filas contiguas formando un patrón en rombo (tresbolillo).
- * @attribute data-bmt-gap - Opcional. Separación entre elementos en píxeles.
- * @attribute data-bmt-size - Opcional. Tamaño del icono o fuente en píxeles.
- * @attribute data-bmt-opacity - Opcional. Opacidad fija del patrón (`0.01` a `1`); si se omite usa `--bmt-opacity` del tema activo.
- * @attribute data-bmt-color - Opcional. Color CSS explícito del patrón (soporta variables CSS y `currentColor`).
- * @attribute data-bmt-rotate-speed - Opcional. Velocidad de rotación en grados por segundo.
- * @attribute data-bmt-move-speed - Opcional. Velocidad del desplazamiento diagonal en píxeles por segundo.
- * @attribute data-bmt-angle - Opcional. Ángulo fijo inicial en grados cuando la rotación está desactivada.
- * @attribute data-bmt-type - Opcional. Fuerza el tipo de contenido (`auto`, `text`, `svg`, `icon`, `image`).
- * @attribute data-bmt-z-index - Opcional. Define un `z-index` personalizado para el lienzo `<canvas>`.
+ * @css .background-motion-text - Selector declarativo reconocido automáticamente para montar el patrón
+ * @css .bmt-canvas - Clase aplicada al elemento `<canvas aria-hidden="true">` inyectado
+ * @css .is-body - Modificador añadido a `.bmt-canvas` cuando el destino es `document.body`
  *
- * @css .background-motion-text - Contenedor con patrón de fondo dinámico
- * @css .bmt-canvas - Lienzo Canvas generado automáticamente
- * @css --bmt-color - Variable CSS opcional para el color del patrón
- * @css --bmt-opacity - Variable CSS opcional para la opacidad (ej. 0.15)
- * @css --bmt-gap - Variable CSS opcional para la separación en px
- * @css --bmt-size - Variable CSS opcional para el tamaño en px
- * @css --bmt-rotate-speed - Variable CSS opcional para velocidad de giro (deg/s)
- * @css --bmt-move-speed - Variable CSS opcional para velocidad diagonal (px/s)
- * @css --bmt-direction - Variable CSS opcional para la dirección del movimiento diagonal (tl, tr, bl, br)
- * @css --bmt-angle - Variable CSS opcional para el ángulo inicial en grados
- * @css --bmt-stagger - Variable CSS opcional para activar el desfase 50% en filas alternas (true/1)
- * @css --bmt-font - Variable CSS opcional para la familia tipográfica en modo texto
- * @css --bmt-z-index - Variable CSS opcional para el z-index del lienzo Canvas
+ * @cssvar --bmt-color - Color del patrón (admite variables CSS heredadas; default: `currentColor`)
+ * @cssvar --bmt-opacity - Opacidad base del patrón entre `0.01` y `1` (default: `0.15`)
+ * @cssvar --bmt-gap - Separación entre unidades del mosaico en píxeles
+ * @cssvar --bmt-size - Tamaño del símbolo, texto o icono en píxeles
+ * @cssvar --bmt-rotate-speed - Velocidad de giro continuo en grados/segundo (default: `35`)
+ * @cssvar --bmt-move-speed - Velocidad de desplazamiento diagonal en píxeles/segundo (default: `18`)
+ * @cssvar --bmt-direction - Dirección del movimiento (`tl` | `tr` | `bl` | `br`, default: `tl`)
+ * @cssvar --bmt-angle - Ángulo inicial fijo cuando `rotate` es falso (default: `0`)
+ * @cssvar --bmt-stagger - Activa filas alternas al 50% (`true` | `1`, default: `false`)
+ * @cssvar --bmt-font - Familia tipográfica en modo texto
+ * @cssvar --bmt-z-index - Nivel de apilamiento CSS para `.bmt-canvas`
+ *
+ * @attribute data-bmt - Activa el patrón declarativamente sin añadir `.background-motion-text`; admite también contenido inicial (opcional)
+ * @attribute data-bmt-content - Texto, símbolo, nombre de icono SVG o ruta de imagen del patrón (default: `•`)
+ * @attribute data-bmt-rotate - Activa la rotación continua 360° (`true` | `false`, default: `false`)
+ * @attribute data-bmt-move - Activa el desplazamiento diagonal (`true` | `false`, default: `false`)
+ * @attribute data-bmt-direction - Dirección del desplazamiento (`tl` | `tr` | `bl` | `br`, default: `tl`)
+ * @attribute data-bmt-stagger - Desfasa 50% las filas alternas formando patrón de rombo (`true` | `false`, default: `false`)
+ * @attribute data-bmt-gap - Separación entre elementos del patrón en píxeles (opcional)
+ * @attribute data-bmt-size - Tamaño del icono o fuente en píxeles (opcional)
+ * @attribute data-bmt-opacity - Opacidad explícita (`0.01` a `1`) por encima del tema (opcional)
+ * @attribute data-bmt-color - Color CSS explícito del patrón (opcional)
+ * @attribute data-bmt-rotate-speed - Velocidad angular en grados por segundo (default: `35`)
+ * @attribute data-bmt-move-speed - Velocidad de desplazamiento en píxeles por segundo (default: `18`)
+ * @attribute data-bmt-angle - Ángulo estático en grados cuando no hay rotación continua (default: `0`)
+ * @attribute data-bmt-type - Fuerza tipo de recurso (`auto` | `text` | `svg` | `icon` | `image`, default: `auto`)
+ * @attribute data-bmt-font - Familia tipográfica explícita en modo texto (opcional)
+ * @attribute data-bmt-font-weight - Peso tipográfico en modo texto (default: `600`)
+ * @attribute data-bmt-z-index - Valor `z-index` asignado al lienzo `<canvas>` (opcional)
+ * @attribute data-bmt-ready - Atributo interno `'true'` establecido al asociar la instancia al contenedor
+ *
+ * @method setContent(content, type) - Actualiza dinámicamente el texto o icono del patrón y regenera el tile
+ * @method setRotate(rotate) - Activa o detiene la rotación continua en tiempo real
+ * @method setMoveBg(moveBg) - Activa o detiene el desplazamiento diagonal del mosaico
+ * @method setDirection(direction) - Cambia la dirección del desplazamiento (`tl`, `tr`, `bl`, `br`)
+ * @method setStagger(stagger) - Activa o desactiva el patrón intercalado en rombo
+ * @method setOptions(newOptions) - Aplica un objeto parcial de opciones y regenera el sprite y el mosaico
+ * @method pause() - Pausa temporalmente el bucle `requestAnimationFrame`
+ * @method resume() - Reanuda el bucle de animación si el contenedor está visible y la pestaña activa
+ * @method destroy() - Cancela animaciones, desconecta observers, libera memoria Canvas y restaura estilos
+ *
+ * @event contentUpdated - Escuchado en `document` para inicializar nuevos nodos `.background-motion-text` o `[data-bmt]`
+ * @event remoteContentUpdated - Escuchado en `document` tras inyecciones AJAX para inicializar nodos declarativos
  *
  * @returns {BackgroundMotionText|BackgroundMotionText[]|null} Instancia(s) inicializada(s)
  */

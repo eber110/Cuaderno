@@ -1034,4 +1034,117 @@ PHP);
   }
 });
 
+$runner->test('JsRegistryService - Parser JSDoc avanzado (corchetes balanceados, >24KB, @note/@cssvar/@method/@event/@desc)', function (ModularSuiteRunner $r): void {
+  $sandbox = str_replace('\\', '/', sys_get_temp_dir() . '/frame_js_jsdoc_' . bin2hex(random_bytes(5)));
+  @mkdir($sandbox . '/App/Public/Js', 0755, true);
+
+  try {
+    // Generar bloque JSDoc > 28 KB para verificar límite de 64 KB
+    $padding = str_repeat(" * Línea de relleno para superar 24KB en la cabecera JSDoc.\n", 450);
+    $jsContent = <<<JS
+/**
+ * Resumen introductorio corto.
+ *
+ * @function demoRichWidget
+ * @description Este componente renderiza paneles interactivos con soporte completo de teclado y estilos :where().
+ *
+ * Permite personalizar colores mediante variables CSS y utilidades JIT sin usar !important.
+ * @note Requiere que el contenedor padre tenga posición relativa cuando se usa el modo flotante.
+ * @note Respeta prefers-reduced-motion desactivando transiciones automáticamente.
+ *
+ * @param {Array<string>} [options.preserveFunctionality=[]] - Selectores que permanecen funcionales aunque estén ocultos.
+ * @param {Array<string>} [options.items=['a', 'b']] - Lista inicial de elementos con corchetes y comillas.
+ * @param {Object} [options.config={}] - Mapa vacío de configuración por defecto.
+ * @param {string} [options.label="Texto con espacios"] - Etiqueta visible por defecto.
+ *
+ * @attribute data-position="right|left|top|bottom" - (Opcional, defecto: "right") Define desde qué borde se desliza el panel.
+ * @attribute data-target - (Requerido) Selector CSS del elemento destino.
+ *
+ * @css .fme-widget - Contenedor principal del widget.
+ * @cssvar --widget-bg - (Defecto: #0f172a) Color de fondo del panel.
+ *
+ * @method open(targetEl, opts) - Abre el widget programáticamente sobre el nodo indicado.
+ * @api destroy() - Limpia listeners y restaura el DOM original.
+ *
+ * @event widget:opened - [emite] Se dispara cuando finaliza la apertura.
+ * @event contentUpdated - [escucha] Re-inicializa nodos insertados dinámicamente.
+ *
+ * @example
+ * // Personalización CSS con variables del tema
+ * // @desc Demuestra cómo sobrescribir tokens del widget sin !important.
+ * :root {
+ *   --widget-bg: #1e293b;
+ * }
+ * .fme-widget {
+ *   border-radius: 12px;
+ * }
+ *
+{$padding} * @example
+ * <!-- Uso HTML final tras bloque >24KB -->
+ * <!-- @desc Verifica que extractHeaderJsDoc no trunque a 24KB. -->
+ * <div class="fme-widget" data-position="left" data-target="#app"></div>
+ */
+export function demoRichWidget() {}
+JS;
+
+    $r->assert(strlen($jsContent) > 25000, 'El archivo JS de prueba debe superar los 24 KB');
+    file_put_contents($sandbox . '/App/Public/Js/demoRichWidget.js', $jsContent);
+
+    $catalog = JsRegistryService::getCatalog($sandbox);
+    $found = null;
+    foreach ($catalog['modules'] as $mod) {
+      if ($mod['file'] === 'demoRichWidget.js') {
+        $found = $mod;
+        break;
+      }
+    }
+
+    $r->assert($found !== null, 'El módulo demoRichWidget.js debe aparecer en el catálogo');
+    $docs = $found['docs'] ?? [];
+
+    // 1. Sin duplicación de intro cuando @description tiene >= 60 chars
+    $r->assert(!str_contains((string)($docs['fullDescription'] ?? ''), 'Resumen introductorio corto'), 'fullDescription no debe duplicar intro cuando @description >= 60 chars');
+    $r->assert(str_contains((string)($docs['fullDescription'] ?? ''), 'variables CSS'), 'fullDescription debe contener los párrafos de @description');
+
+    // 2. Corchetes balanceados en @param
+    $paramsByName = [];
+    foreach ($docs['params'] ?? [] as $p) {
+      $paramsByName[$p['name']] = $p;
+    }
+    $r->assertSame('[]', $paramsByName['options.preserveFunctionality']['default'] ?? '', 'preserveFunctionality debe extraer defecto []');
+    $r->assertSame('Selectores que permanecen funcionales aunque estén ocultos.', $paramsByName['options.preserveFunctionality']['description'] ?? '', 'preserveFunctionality no debe conservar ] en descripción');
+    $r->assertSame("['a', 'b']", $paramsByName['options.items']['default'] ?? '', 'items debe extraer defecto [\'a\', \'b\'] completo');
+    $r->assertSame('{}', $paramsByName['options.config']['default'] ?? '', 'config debe extraer defecto {}');
+    $r->assertSame('"Texto con espacios"', $paramsByName['options.label']['default'] ?? '', 'label debe extraer defecto string con espacios');
+
+    // 3. @note, @cssvar, @method, @event, @attribute
+    $r->assert(count($docs['notes'] ?? []) === 2, 'Debe parsear 2 @note');
+    $r->assertSame('--widget-bg', $docs['cssVars'][0]['name'] ?? '', 'Debe parsear @cssvar');
+    $r->assertSame('#0f172a', $docs['cssVars'][0]['default'] ?? '', 'Debe extraer defecto de @cssvar');
+    $r->assert(count($docs['methods'] ?? []) === 2, 'Debe parsear @method y alias @api');
+    $r->assertSame('open(targetEl, opts)', $docs['methods'][0]['signature'] ?? '', 'Debe preservar firma con comas en @method');
+    $r->assertSame('emite', $docs['events'][0]['direction'] ?? '', 'Primer evento debe ser emite');
+    $r->assertSame('escucha', $docs['events'][1]['direction'] ?? '', 'Segundo evento debe ser escucha');
+
+    $attrsByName = [];
+    foreach ($docs['attributes'] ?? [] as $a) {
+      $attrsByName[$a['name']] = $a;
+    }
+    $r->assertSame('right|left|top|bottom', $attrsByName['data-position']['values'] ?? '', 'Debe extraer valores permitidos de @attribute');
+    $r->assertSame('right', $attrsByName['data-position']['default'] ?? '', 'Debe extraer defecto de @attribute');
+    $r->assert(($attrsByName['data-position']['optional'] ?? false) === true, 'data-position debe marcarse opcional');
+    $r->assert(($attrsByName['data-target']['optional'] ?? true) === false, 'data-target (Requerido) debe marcarse no opcional');
+
+    // 4. @example con @desc, lenguaje css y lectura > 24KB
+    $examples = $docs['examples'] ?? [];
+    $r->assert(count($examples) === 2, 'Debe parsear ambos ejemplos incluyendo el ubicado tras >24KB');
+    $r->assertSame('css', $examples[0]['lang'] ?? '', 'Primer ejemplo debe detectarse como css');
+    $r->assertSame('Demuestra cómo sobrescribir tokens del widget sin !important.', $examples[0]['description'] ?? '', 'Debe extraer @desc del primer ejemplo');
+    $r->assertSame('html', $examples[1]['lang'] ?? '', 'Segundo ejemplo (>24KB) debe detectarse como html');
+    $r->assertSame('Verifica que extractHeaderJsDoc no trunque a 24KB.', $examples[1]['description'] ?? '', 'Debe extraer @desc del segundo ejemplo');
+  } finally {
+    frameSuiteRmDir($sandbox);
+  }
+});
+
 exit($runner->finish() ? 0 : 1);

@@ -1,24 +1,80 @@
 /**
- * Input de Código OTP / Verificación 2FA (`.otp-input`).
- * Genera casillas conectadas con auto-avance, autocompletado SMS multi-dígito,
- * propagación de `disabled`/`readOnly`, reenvío de clases y delegación en grupo.
+ * Grupo de casillas conectadas para verificación 2FA / códigos OTP con pegado completo y autocompletado SMS.
  *
  * @function otpCodeInput
- * @description Transforma un input `.otp-input` en un grupo de casillas individuales para códigos de verificación 2FA/OTP.
+ * @description Convierte un único `<input class="otp-input">` en un grupo accesible `role="group"`
+ *              de `4` a `8` casillas sincronizadas. La primera celda incluye automáticamente
+ *              `autocomplete="one-time-code"` para recibir códigos SMS en iOS y Android, admite
+ *              pegado directo o relleno multi-dígito en cualquier casilla, avance automático tras
+ *              escribir, retroceso inteligente con `Backspace`, navegación lateral (`ArrowLeft`/`ArrowRight`),
+ *              propagación de estados `disabled`/`readonly`, máscara `password` opcional para PINs y
+ *              emisión de eventos `input`/`change` en el input origen con el código completo unido.
+ *
+ * @note Cuando `inputmode="numeric"` está activo (predeterminado), cualquier carácter no numérico se filtra
+ *       automáticamente tanto al teclear como al pegar desde el portapapeles; usa `inputmode="text"` para
+ *       códigos alfanuméricos.
+ * @note Los atributos `aria-label` de cada casilla usan la clave de traducción `digit_n` (ej. `"Dígito 1"`).
  *
  * @example
- * // HTML - Campo OTP numérico de 6 dígitos
+ * // @title Verificación 2FA estándar de 6 dígitos con autocompletado SMS
+ * // @desc Genera 6 casillas numéricas; pegar `"482910"` distribuye todos los dígitos automáticamente.
  * <input type="text"
  *        name="codigo_otp"
  *        class="otp-input"
+ *        aria-label="Código de verificación de 6 dígitos"
  *        data-length="6"
- *        inputmode="numeric">
+ *        inputmode="numeric"
+ *        ui-trigger="bold600">
  *
- * @css .otp-input - Clase requerida en el `<input>` para generar las casillas OTP
- * @attribute data-length - Cantidad de casillas entre `4` y `8` (defecto `'6'`, opcional)
- * @attribute data-mask - Usa `'password'` para ocultar los dígitos introducidos (opcional)
- * @attribute ui-trigger - Clases utilitarias aplicadas a cada casilla (opcional)
+ * @example
+ * // @title PIN oculto de 4 dígitos y código alfanumérico de 8 caracteres
+ * // @desc Combina `data-mask="password"` para PIN confidencial y `inputmode="text"` para cupones/tokens largos.
+ * <div class="flex-column gap15">
+ *   <input type="text"
+ *          name="pin_seguridad"
+ *          class="otp-input"
+ *          aria-label="PIN de seguridad"
+ *          data-length="4"
+ *          data-mask="password"
+ *          inputmode="numeric">
+ *   <input type="text"
+ *          name="codigo_alfanum"
+ *          class="otp-input"
+ *          aria-label="Código de activación"
+ *          data-length="8"
+ *          inputmode="text">
+ * </div>
  *
+ * @example
+ * // @title Registro en jsConfig.json y envío automático al completar dígitos
+ * // @desc Activa `otpCodeInput` globalmente y detecta cuando el campo reúne la longitud requerida.
+ * // En jsConfig.json -> functions.defer:
+ * // "otpCodeInput": []
+ *
+ * import { otpCodeInput } from './Components/otpCodeInput.js';
+ * const otpCtrl = otpCodeInput();
+ * document.querySelector('[name="codigo_otp"]')?.addEventListener('change', (ev) => {
+ *   if (ev.target.value.length === 6) console.log('OTP completo:', ev.target.value);
+ * });
+ *
+ * @css .otp-input - Clase requerida sobre el `<input>` origen que almacena el valor combinado final
+ * @css .ui-otp-group - Contenedor `role="group"` insertado delante del input con las casillas individuales
+ * @css .ui-otp-cell - Cada `<input>` individual de un único carácter generado dentro del grupo
+ *
+ * @attribute data-length - Cantidad de casillas generadas entre `4` y `8` (default: `'6'`)
+ * @attribute data-mask - Tipo de cada casilla: `'text'` visible o `'password'` oculto (default: `'text'`)
+ * @attribute inputmode - Teclado móvil y filtro de caracteres: `'numeric'` solo dígitos o `'text'` libre (default: `'numeric'`)
+ * @attribute ui-trigger - Clases CSS aplicadas a cada casilla `.ui-otp-cell` (opcional)
+ * @attribute aria-label - Etiqueta accesible propagada al grupo `role="group"` contenedor (opcional)
+ * @attribute disabled - Deshabilita todas las casillas `.ui-otp-cell` generadas (opcional)
+ * @attribute readonly - Permite ver el código sin editar ninguna casilla (opcional)
+ * @attribute data-otp-initialized - Atributo interno `'true'` que evita regenerar las casillas
+ * @attribute data-otp-index - Índice entero (`0`..`N-1`) guardado internamente en cada `.ui-otp-cell`
+ *
+ * @method refresh() - Inicializa nuevos `.otp-input` añadidos dinámicamente al DOM
+ * @method destroy() - Limpia las banderas globales de inicialización del controlador
+ *
+ * @requires uiFormUtils - Copia de tokens `--ui-*`, `forwardInputClasses` y traducción `t()` (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador del OTP input
  */
 

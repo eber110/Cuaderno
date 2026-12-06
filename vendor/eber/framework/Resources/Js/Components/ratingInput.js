@@ -1,17 +1,98 @@
 /**
- * Input de Calificación Interactiva con Estrellas / Corazones (.rating-input).
- * Soporta calificaciones enteras o medias (data-half="true"), arrastre táctil fluido
- * con Pointer Events sin *layout thrashing*, limpieza dinámica de `ui-accent`,
- * reenvío de clases y estilos base en `:where(...)` `(0,0,0)`.
+ * Selector visual de calificación con estrellas o corazones, medias puntuaciones, arrastre táctil y teclado.
  *
  * @function ratingInput
- * @description Transforma un input `.rating-input` en un selector visual de puntuación.
+ * @description Convierte `<input class="rating-input">` en controles accesibles `role="slider"`
+ *              con escala configurable entre `3` y `10` elementos (`data-max`), soporte de medias
+ *              puntuaciones (`data-half="true"`), iconos seleccionables (`star` o `heart`), borrado al
+ *              repetir clic (`data-clearable="true"`), insignia numérica en vivo (`data-show-value="true"`),
+ *              modo solo lectura (`data-readonly="true"`, `readonly` o `disabled`), arrastre por
+ *              Pointer Events sin *layout thrashing*, navegación por teclado (`Arrow*`/`Home`/`End`) y
+ *              limpieza dinámica de clases `ui-accent`.
+ *
+ * @note El atributo `ui-accent` aplica sus clases tanto a los elementos completamente rellenos (`.is-filled`)
+ *       como a la capa de media estrella (`.ui-rating-half`) cuando `data-half="true"`.
+ * @note Las etiquetas ARIA de accesibilidad (`aria-label` / `aria-labelledby`) se transfieren al
+ *       contenedor `role="slider"` y actualizan `aria-valuenow` en cada cambio.
  *
  * @example
- * <input type="hidden" name="rating" class="rating-input" value="4" data-max="5" data-half="true" data-icon="star">
+ * // @title Valoración con 5 estrellas, medias puntuaciones y etiqueta numérica visible
+ * // @desc Muestra calificación inicial 3.5/5 permitiendo medios pasos, arrastre táctil y limpieza al re-clicar.
+ * <input type="hidden"
+ *        name="puntuacion"
+ *        class="rating-input"
+ *        value="3.5"
+ *        aria-label="Valoración del producto"
+ *        data-max="5"
+ *        data-half="true"
+ *        data-clearable="true"
+ *        data-icon="star"
+ *        data-show-value="true"
+ *        ui-accent="color-warning">
  *
- * @css .ui-rating, .ui-rating-item, .is-filled, .is-half
- * @requires window.FmeUi (opcional, con respaldo integrado)
+ * @example
+ * // @title Escala de 10 corazones y resumen de reseña en modo solo lectura
+ * // @desc Usa `data-icon="heart"` editable hasta 10 puntos y una vista fija `data-readonly="true"`.
+ * <div class="flex-column gap10">
+ *   <input type="hidden"
+ *          name="satisfaccion"
+ *          class="rating-input"
+ *          value="8"
+ *          data-max="10"
+ *          data-icon="heart"
+ *          data-show-value="true"
+ *          ui-accent="color-danger"
+ *          ui-track="p2">
+ *   <input type="hidden"
+ *          name="promedio_fijo"
+ *          class="rating-input"
+ *          value="4.5"
+ *          data-half="true"
+ *          data-readonly="true"
+ *          data-show-value="true">
+ * </div>
+ *
+ * @example
+ * // @title Registro en jsConfig.json y captura de eventos de calificación
+ * // @desc Activa `ratingInput` en carga diferida y envía la puntuación elegida cuando cambia.
+ * // En jsConfig.json -> functions.defer:
+ * // "ratingInput": []
+ *
+ * import { ratingInput } from './Components/ratingInput.js';
+ * const rtCtrl = ratingInput();
+ * document.querySelector('[name="puntuacion"]')?.addEventListener('change', (ev) => {
+ *   console.log('Calificación elegida:', ev.target.value);
+ * });
+ *
+ * @css .rating-input - Clase requerida en el `<input>` oculto sincronizado con el valor elegido
+ * @css .ui-rating - Contenedor `role="slider"` que agrupa los botones de iconos e insignia
+ * @css .ui-rating-item - Cada botón visual individual dentro de la escala (`1..data-max`)
+ * @css .ui-rating-icon-box - Caja relativa que superpone el icono base y el recorte de medio punto
+ * @css .ui-rating-icon-base - Capa base del icono SVG sin rellenar
+ * @css .ui-rating-half - Capa superpuesta al 50% visible cuando el ítem adopta estado `.is-half`
+ * @css .ui-rating-value - Insignia textual (`X / N`) generada cuando `data-show-value="true"`
+ * @css .is-filled - Indica que la estrella o corazón está completamente activo
+ * @css .is-half - Indica que el elemento muestra únicamente la mitad izquierda rellena
+ *
+ * @attribute data-max - Cantidad total de elementos de la escala entre `3` y `10` (default: `'5'`)
+ * @attribute data-half - Activa pasos de media unidad (`0.5`) cuando vale `'true'` (default: `'false'`)
+ * @attribute data-clearable - Reinicia la valoración a `0` al pulsar la misma puntuación cuando vale `'true'` (opcional)
+ * @attribute data-icon - Forma del icono SVG: `'star'` o `'heart'` (default: `'star'`)
+ * @attribute data-show-value - Muestra el texto numérico `valor / máximo` cuando vale `'true'` (opcional)
+ * @attribute data-readonly - Deshabilita edición manteniendo aspecto visual sin `disabled` (opcional)
+ * @attribute disabled - Bloquea edición y marca `aria-readonly="true"` (opcional)
+ * @attribute readonly - Bloquea edición en inputs de tipo texto o numérico heredados (opcional)
+ * @attribute ui-accent - Clases de color aplicadas dinámicamente al estado relleno y medio (opcional)
+ * @attribute ui-track - Clases CSS aplicadas a cada botón `.ui-rating-item` (opcional)
+ * @attribute aria-label - Etiqueta accesible transferida al slider `.ui-rating` (opcional)
+ * @attribute aria-labelledby - Referencia ID de etiqueta accesible transferida al slider (opcional)
+ * @attribute data-rating-initialized - Atributo interno `'true'` que evita reconstrucción duplicada
+ * @attribute data-index - Índice entero de cada botón `.ui-rating-item` (`1..data-max`)
+ *
+ * @method refresh() - Inicializa nuevos inputs `.rating-input` incorporados tras cambios dinámicos
+ * @method destroy() - Limpia banderas y referencias del controlador global
+ *
+ * @requires uiFormUtils - Copia de variables `--ui-*`, `forwardInputClasses` e iconos SVG (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador del selector de calificación
  */
 

@@ -1,32 +1,122 @@
 /**
- * Componentes de Formulario HTML (Color Picker, Checkbox Switch y Textarea Estándar).
- * Soporta eventos táctiles, Bottom-Sheet móvil, tokens CSS (`--ui-*`), modo oscuro
- * `[data-theme="dark"]` y un único observador dinámico compartido.
+ * Conjunto base de controles de formulario HTML: selector de color HSL/Hex, interruptor switch y área con scroll flotante.
  *
  * @function formComponents
- * @description Inicializa selectores de color `.color-picker`, interruptores `.checkbox-switch` y áreas `.ui-textarea` con scroll flotante.
+ * @description Inicializa de manera unificada mediante un único observador dinámico compartido los
+ *              tres controles esenciales de formulario: `colorPicker()` sobre `input[type="color"].color-picker`
+ *              (con paleta de muestras personalizables, deslizador HSL, canal alfa `0–100%`, entrada
+ *              hexadecimal y previsualización CSS en vivo), `switchInput()` sobre `input[type="checkbox"].checkbox-switch`
+ *              (con soporte de `checked` nativo, `<input type="hidden">` espejo para valores desactivados,
+ *              tamaños `sm`/`md`/`lg`, gestos táctiles y teclado `Space`/`Enter`) y `standardTextareas()`
+ *              sobre `textarea.ui-textarea` con barra de desplazamiento flotante reactiva.
+ *
+ * @note Tanto `formComponents()` (recomendado en `jsConfig.json`) como las exportaciones individuales
+ *       `colorPicker()`, `switchInput()` y `standardTextareas()` comparten el registro dinámico único y
+ *       heredan variables `--ui-*` mediante `uiFormUtils.js`, adaptándose a Bottom-Sheet en móvil.
+ * @note En `.checkbox-switch`, si el HTML incluye el atributo heredado `active="1"` este prevalece; si se
+ *       omite, se respeta íntegramente el atributo booleano nativo `checked` de HTML5.
  *
  * @example
- * // HTML - Color Picker y Checkbox Switch
- * <input type="color" name="accent" class="color-picker" value="#38bdf8" data-alpha="true" data-live-target=".preview-box" data-live-prop="backgroundColor">
- * <input type="checkbox"
- *        name="notificaciones"
- *        class="checkbox-switch"
- *        data-option="si,no"
- *        data-label-on="Sí"
- *        data-label-off="No"
- *        ui-size="md">
+ * // @title Formulario completo de preferencias con Color Picker Alfa, Switches y Textarea
+ * // @desc Combina un selector de color con vista previa en vivo (`.preview-card`), dos interruptores de estado y notas largas.
+ * <form class="flex-column gap15 p20 card">
+ *   <div class="preview-card p15 br8" style="background: #3B82F6; color: #fff;">Vista previa de acento</div>
  *
- * @css .color-picker - Activa el selector avanzado de color HSL/Hex/Swatches
- * @css .checkbox-switch - Convierte un checkbox en interruptor visual animado
- * @css .ui-textarea - Aplica scroll flotante integrado en `<textarea>`
- * @attribute data-alpha - Habilita canal alfa en `.color-picker` cuando vale `'true'` (opcional)
- * @attribute data-live-target - Selector CSS destino para previsualización de color en vivo (opcional)
- * @attribute data-live-prop - Propiedad CSS destino para previsualización en vivo (defecto `'backgroundColor'`)
- * @attribute data-swatches - Lista separada por comas de colores predefinidos (opcional)
- * @attribute data-option - Valores on/off separados por coma en `.checkbox-switch` (opcional)
- * @attribute ui-size - Tamaño del switch: `'sm'`, `'md'` o `'lg'` (opcional)
+ *   <label class="flex-row gap10 align-center">
+ *     <input type="color" name="brand_color" class="color-picker" value="#3B82F6"
+ *            data-alpha="true" data-alpha-value="90"
+ *            data-swatches="#3B82F6,#10B981,#F59E0B,#EF4444,#8B5CF6,#111827"
+ *            data-live-target=".preview-card" data-live-prop="backgroundColor">
+ *     <span>#3B82F6</span>
+ *   </label>
  *
+ *   <label class="flex-row gap10 align-center">
+ *     <input type="checkbox" name="notificaciones" class="checkbox-switch"
+ *            checked data-option="si,no" data-label-on="Activadas" data-label-off="Silenciadas" ui-size="md">
+ *     <span>Notificaciones por correo</span>
+ *   </label>
+ *
+ *   <label class="flex-row gap10 align-center">
+ *     <input type="checkbox" name="mantenimiento" class="checkbox-switch" ui-size="lg">
+ *     <span>Modo mantenimiento</span>
+ *   </label>
+ *
+ *   <textarea name="observaciones" class="ui-textarea" rows="4" placeholder="Escribe detalles adicionales..."></textarea>
+ * </form>
+ *
+ * @example
+ * // @title Personalización de botones y superficie del Color Picker
+ * // @desc Aplica clases del framework al botón principal, disparador y popover flotante mediante `ui-*`.
+ * <input type="color" name="theme_accent" class="color-picker" value="#17B978"
+ *        ui-trigger="br8 p5"
+ *        ui-surface="shadow-lg br12"
+ *        ui-btn-primary="btn-success bold600">
+ *
+ * @example
+ * // @title Registro en jsConfig.json e importación modular selectiva
+ * // @desc Activa todos los componentes con `formComponents` o importa únicamente `switchInput` y escucha `fme:colorPreview`.
+ * // En jsConfig.json -> functions.defer:
+ * // "formComponents": []
+ *
+ * import { formComponents } from './Components/formComponents.js';
+ * formComponents();
+ * document.addEventListener('fme:colorPreview', (ev) => {
+ *   console.log('Color en vivo:', ev.detail.name, ev.detail.hex);
+ * });
+ *
+ * @css .color-picker - Activador sobre `<input type="color">` para abrir el selector HSL/Hex
+ * @css .checkbox-switch - Activador sobre `<input type="checkbox">` para convertirlo en interruptor
+ * @css .ui-textarea - Enlaza `FloatingScroll` dinámico a `<textarea>` multilínea
+ * @css .custom-color-picker-popover - Popover flotante del selector de color (o Bottom-Sheet en móvil)
+ * @css .ui-popover - Base visual flotante compartida adaptada a tokens `--ui-*`
+ * @css .is-inline-preview - Modificador aplicado al renderizarse incrustado en Frame Studio
+ * @css .ui-color-grid - Rejilla de botones de muestras predefinidas
+ * @css .custom-picker-swatch - Cada botón circular de color predefinido
+ * @css .active - Señala la muestra activa seleccionada dentro de `.ui-color-grid`
+ * @css .ui-color-slider-group - Contenedor de las barras HSL y alfa
+ * @css .ui-color-label - Etiqueta de cada deslizador (`Tono`, `Saturación`, `Brillo`, `Opacidad`)
+ * @css .ui-color-track - Pista con gradiente lineal interactiva arrastrable
+ * @css .ui-color-track-thumb - Tirador móvil de posición sobre cada pista
+ * @css .ui-color-alpha-checker - Fondo ajedrezado para visualizar transparencia en canal alfa
+ * @css .ui-color-footer - Fila inferior con previsualización, input hexadecimal y botón confirmar
+ * @css .ui-color-preview-dot - Muestra circular con el color compuesto resultante
+ * @css .ui-hex-input - Campo editable hexadecimal `#RRGGBB`
+ * @css .ui-btn - Clase base del botón de confirmación del selector
+ * @css .ui-btn-primary - Estilo primario aplicado al botón de aceptar
+ * @css .checkbox-switch-container - Wrapper `<label role="switch">` generado alrededor del checkbox
+ * @css .switch-sm - Variante compacta aplicada cuando `ui-size="sm"`
+ * @css .switch-lg - Variante amplia aplicada cuando `ui-size="lg"`
+ * @css .checkbox-switch-track - Carril animado del interruptor
+ * @css .checkbox-switch-thumb - Indicador deslizante interno del interruptor
+ * @css .checkbox-switch-label - Texto dinámico renderizado con `data-label-on` / `data-label-off`
+ *
+ * @attribute data-alpha - Habilita el deslizador de opacidad cuando vale `'true'` en `.color-picker` (opcional)
+ * @attribute data-alpha-value - Porcentaje de opacidad (`0`–`100`) leído/escrito sobre el dataset del color picker (default: `'100'`)
+ * @attribute data-swatches - Lista separada por comas de hexadecimales `#RRGGBB` personalizados para la paleta (opcional)
+ * @attribute data-live-target - Selector CSS cuyos nodos actualizarán su estilo en tiempo real al mover los sliders (opcional)
+ * @attribute data-live-prop - Propiedad DOM CSS modificada en `data-live-target` (default: `'backgroundColor'`)
+ * @attribute ui-surface - Clases CSS aplicadas al popover `.custom-color-picker-popover` (alias: `style-box`, `data-style-box`)
+ * @attribute ui-trigger - Clases CSS aplicadas al `<input type="color">` disparador (alias: `style-color`, `data-style-color`)
+ * @attribute ui-btn-primary - Clases extra aplicadas al botón confirmar del popover (alias: `ui-btn-save`)
+ * @attribute data-option - Par de valores `'activo,inactivo'` enviados al marcar o desmarcar `.checkbox-switch` (default: `'true,false'`)
+ * @attribute active - Atributo heredado opcional (`'1'` activado / `'2'` desactivado); si no existe se respeta `checked`
+ * @attribute ui-size - Escala visual del interruptor: `'sm'`, `'md'` o `'lg'` (default: `'md'`)
+ * @attribute data-label-on - Texto de estado visible cuando el interruptor está activado (opcional)
+ * @attribute data-label-off - Texto de estado visible cuando el interruptor está desactivado (opcional)
+ * @attribute data-cp-styled - Atributo interno `'true'` para evitar estilizado duplicado en color pickers
+ * @attribute data-switch-initialized - Atributo interno `'true'` para evitar envolver switches dos veces
+ * @attribute data-ta-scroll-initialized - Atributo interno `'true'` para evitar enlazar múltiples `FloatingScroll` al textarea
+ *
+ * @method formComponents() - Inicializa en conjunto `colorPicker`, `switchInput` y `standardTextareas`
+ * @method colorPicker() - Activa exclusivamente el selector avanzado sobre `input[type="color"].color-picker`
+ * @method switchInput() - Activa exclusivamente los interruptores sobre `input[type="checkbox"].checkbox-switch`
+ * @method standardTextareas() - Activa exclusivamente el scroll flotante sobre `textarea.ui-textarea`
+ *
+ * @event fme:colorPreview - Disparado en el input al arrastrar sliders o swatches con `{ name, hex, input }`
+ * @event fme:floatingOpen - Evento coordinador para cerrar popovers abiertos de otros controles flotantes
+ * @event fme:renderInlinePreview - Escuchado en `.color-picker` para renderizar previsualización embebida en Studio
+ *
+ * @requires uiFormUtils - Utilidades `window.FmeUi` para posicionamiento flotante, arrastre y reenvío de clases (opcional)
  * @returns {void}
  */
 

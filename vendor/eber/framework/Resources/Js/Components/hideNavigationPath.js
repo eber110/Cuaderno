@@ -1,25 +1,60 @@
 /**
- * Oculta las rutas de navegación en la barra de estado inferior del navegador.
- * Utiliza delegación O(1) en document y estilos CSS :where(a[data-href]) sin
- * modificar inline styles del enlace.
- *
- * Nota técnica: remover `href` en reposo desactiva temporalmente pseudoclases CSS
- * nativas basadas en atributo (:link, :visited, a[href]) mientras el enlace no
- * tiene interacción activa.
- *
  * @function hideNavigationPath
- * @description Remueve el atributo `href` en reposo almacenándolo en `data-href` para mantener limpia la barra de estado, restaurándolo en interacciones reales.
+ * @description Oculta las URLs de destino en la barra de estado inferior del navegador removiendo el atributo `href` de los enlaces `<a>` en reposo y guardando su ruta en `data-href`. Utiliza delegación O(1) en `document` (sin listeners individuales por enlace), restaura `href` temporalmente durante interacciones reales (`mousedown`, `contextmenu`, `focusin`, `dragstart`, `Ctrl/Shift/Meta+Click`), soporta clic central (`auxclick`), navegación por teclado (`Enter`/`Espacio`) y `MutationObserver` agrupado con `requestAnimationFrame` para enlaces añadidos dinámicamente.
+ *
+ * Por seguridad y compatibilidad funcional, omite automáticamente enlaces con atributo `download`, anclas `#...`, esquemas `javascript:`, `mailto:`, `tel:` y `sms:`. Cuando navega a `target="_blank"` o con botón central del ratón, abre la nueva pestaña con `'noopener,noreferrer'`.
+ *
+ * En CSS (`Resources/Css/moduleJsStyle.css`), `:where(a[data-href])` asigna `cursor: pointer` con especificidad `(0,0,0)` sin alterar estilos inline.
+ *
+ * @note Al remover `href` mientras el enlace está en reposo, las pseudoclases CSS nativas que dependen del atributo (`a:link`, `a:visited`, `a[href]`) no coinciden hasta que el usuario interactúa; estila tus enlaces por clase (ej. `.nav-link`, `a[data-href]`) en lugar de `a[href]`.
+ * @note Si mantienes pulsado `Ctrl`, `Shift` o `Cmd/Meta` al hacer clic, restaura `href` antes de que el navegador procese el evento para permitir "Abrir en nueva pestaña" nativamente.
+ * @note Añade `tabindex="0"` automáticamente si el enlace no tiene `tabindex`, asegurando accesibilidad por teclado tras quitar `href`.
+ *
+ * @attribute data-href="url" - (Automático, generado en runtime) Almacena la URL original extraída de `href` mientras el enlace está en reposo.
+ * @attribute download - (Nativo HTML, respetado) Los enlaces `<a href="..." download>` se excluyen automáticamente de la conversión para no interferir con descargas directas.
+ * @attribute target="_blank" - (Nativo HTML, respetado) Cuando está presente, la navegación ejecuta `window.open(url, '_blank', 'noopener,noreferrer')`.
+ * @attribute data-secure-link-bound="true" - (Automático, generado en runtime) Marca los enlaces `<a>` ya procesados para evitar re-conversión.
+ *
+ * @method hideNavigationPath() - Convierte todos los `a[href]` elegibles del DOM, activa el `MutationObserver` y listeners delegados, y retorna `{ refresh, destroy }`.
+ * @method controller.refresh() - Re-escanea manualmente el documento buscando nuevos `a[href]` para protegerlos.
+ * @method controller.destroy() - Desconecta el `MutationObserver`, cancela `rAF` pendientes y remueve todos los listeners globales.
  *
  * @example
- * // HTML - Los enlaces estándar <a href> se protegen automáticamente al activar el módulo
- * <nav>
- *   <a href="/productos">Productos</a>
- *   <a href="/contacto" target="_blank">Contacto</a>
+ * <!-- Barra de navegación y tarjetas con enlaces protegidos y excepciones omitidas -->
+ * <!-- @desc Protege rutas internas y externas target="_blank", mientras omite automáticamente anclas #, descargas, mailto: y tel:. -->
+ * <nav class="flex-row gap15 p15 back1">
+ *   <a href="/catalogo" class="color2 bold600">Catálogo</a>
+ *   <a href="/panel/reportes" class="color2 bold600">Reportes</a>
+ *   <a href="https://docs.ejemplo.com" target="_blank" class="color2">Documentación externa</a>
+ *   <a href="/archivos/brochure.pdf" download class="color2">Descargar PDF (omitido)</a>
+ *   <a href="mailto:soporte@ejemplo.com" class="color2">Email (omitido)</a>
+ *   <a href="tel:+56912345678" class="color2">Teléfono (omitido)</a>
+ *   <a href="#contacto" class="color2">Ir abajo (omitido)</a>
  * </nav>
  *
- * @attribute data-href - Almacena temporalmente la URL original del enlace mientras está en reposo
+ * @example
+ * // Estilo CSS recomendado para enlaces protegidos sin depender de a[href]
+ * // @desc Evita perder cursor o color al remover href en reposo usando selectores de clase o a[data-href].
+ * a[data-href],
+ * .nav-link {
+ *   color: var(--text-primary, #0f172a);
+ *   text-decoration: none;
+ *   transition: color 0.15s ease;
+ * }
+ * a[data-href]:hover {
+ *   color: var(--back-color6, #2563eb);
+ * }
  *
- * @returns {{ refresh: Function, destroy: Function }} Controlador del módulo
+ * @example
+ * // Activación en jsConfig.json y refresco tras contenido AJAX
+ * // @desc Aunque el MutationObserver detecta nodos nuevos automáticamente, refresh() permite forzar un escaneo síncrono.
+ * // jsConfig.json: { "functions": { "defer": { "hideNavigationPath": [] } } }
+ *
+ * const hnpCtrl = hideNavigationPath();
+ * // Si desactivas temporalmente en una vista de impresión o testing:
+ * // hnpCtrl.destroy();
+ *
+ * @returns {{ refresh: Function, destroy: Function }} Controlador singleton del módulo.
  */
 
 const _hnpRemoveTimers = typeof WeakMap !== 'undefined' ? new WeakMap() : null;

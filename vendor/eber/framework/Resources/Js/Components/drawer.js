@@ -1,26 +1,94 @@
 /**
- * Panel lateral deslizante (Drawer) accesible con overlay, bloqueo de scroll,
- * trampa de foco por teclado, soporte Escape y posiciones configurables.
- *
  * @function drawer
- * @description Controla paneles `.fme-drawer` / `[data-drawer]` abiertos mediante `[data-drawer-open="id"]` con estilos base en `:where(.fme-drawer, [data-drawer])`.
+ * @description Panel lateral o vertical deslizante accesible (`role="dialog"`, `aria-modal="true"`) con backdrop translúcido, bloqueo automático del scroll en `body`, trampa de foco por teclado (`Tab`/`Shift+Tab`), cierre con `Escape` y soporte de apertura desde cualquier borde (`right`, `left`, `top`, `bottom`).
+ *
+ * Funciona de forma declarativa mediante `[data-drawer-open="id-o-selector"]` y `[data-drawer-close]`, manteniendo un único panel activo a la vez: si se abre un segundo drawer mientras otro está abierto, realiza una transición limpia sin dejar backdrops huérfanos ni perder el bloqueo de scroll.
+ *
+ * Todos los estilos base en `Resources/Css/moduleJsStyle.css` están envueltos en `:where(.fme-drawer, [data-drawer])` y `:where(.fme-drawer-backdrop)` con especificidad `(0,0,0)`, permitiendo cambiar ancho (`width`), alto (`max-height`), padding o fondo con utilidades JIT sin `!important`.
+ *
+ * @note Marca el panel inicialmente con la clase `.hidden` para evitar destellos (FOUC) antes de abrirse; `drawer()` prepara atributos ARIA automáticamente al cargar y tras eventos `contentUpdated`, `remoteContentUpdated` y `previewUpdated`.
+ * @note Respeta `prefers-reduced-motion: reduce` eliminando retardos de transición y devolviendo siempre el foco al disparador original al cerrarse.
+ * @note El atributo `data-drawer-open` acepta tanto un `id` plano (`"filtros-drawer"`) como cualquier selector CSS válido (`"#miDrawer"`, `".drawer-carrito"`).
+ *
+ * @attribute data-drawer - (Requerido si no usas `.fme-drawer`) Marca un elemento `<aside>` o `<div>` como panel deslizante gestionado por `drawer()`.
+ * @attribute data-drawer-open="id|#selector" - (Requerido en disparador) Se coloca en botones o enlaces para abrir el drawer cuyo `id` o selector CSS coincida al hacer clic.
+ * @attribute data-drawer-close - (Opcional) Colócalo en cualquier botón "X", "Cancelar" o enlace dentro del drawer activo para cerrarlo con restauración de foco.
+ * @attribute data-position="right|left|top|bottom" - (Opcional, defecto: "right") Define desde qué borde de la pantalla se desliza el panel. Usa `"right"` para filtros/carritos, `"left"` para navegación lateral, `"bottom"` para hojas móviles (*bottom-sheet*) y `"top"` para buscadores o avisos globales.
+ * @attribute data-drawer-initialized="true" - (Automático, generado en runtime) Indica que el panel ya recibió `role="dialog"`, `aria-modal="true"` y `tabindex="-1"`.
+ *
+ * @css .fme-drawer - Clase base del panel deslizante (`position: fixed`, ancho por defecto `min(380px, 92vw)` en laterales o `max-height: 85vh` en `top`/`bottom`).
+ * @css .fme-drawer-backdrop - Overlay de fondo oscuro con desenfoque creado automáticamente en `document.body` al abrir un drawer (estado visible `.is-open`).
+ * @css .is-open - Clase añadida al panel y al backdrop cuando están activos y desplegados.
+ * @css .hidden - Clase inicial recomendada en HTML para mantener oculto el panel cerrado (restaurada automáticamente al finalizar la transición de cierre).
+ *
+ * @cssvar --body - (Defecto: #ffffff) Color de fondo base del panel `.fme-drawer`.
+ * @cssvar --text-primary - (Defecto: #111827) Color de texto base dentro del drawer.
+ *
+ * @method drawer() - Inicializa los listeners delegados globales, prepara paneles existentes y retorna `{ open, close, prepare, destroy }`.
+ * @method controller.open(panelEl) - Abre programáticamente un nodo DOM de drawer específico (cerrando cualquier otro abierto si aplica).
+ * @method controller.close() - Cierra el drawer activo con animación y devuelve el foco al elemento previo.
+ * @method controller.prepare() - Re-escanea el DOM para asignar atributos ARIA a paneles `.fme-drawer` / `[data-drawer]` recién agregados.
+ * @method controller.destroy() - Cierra el panel activo inmediatamente, limpia listeners globales y libera `window.__fmeDrawerBound`.
+ *
+ * @event contentUpdated - [escucha] Prepara automáticamente nuevos paneles `[data-drawer]` inyectados en el DOM.
+ * @event remoteContentUpdated - [escucha] Prepara paneles `[data-drawer]` cargados mediante `remoteContent`.
+ * @event previewUpdated - [escucha] Re-prepara paneles al actualizar vistas parciales o Studio.
  *
  * @example
- * // HTML - Botón disparador y panel drawer derecho
- * <button type="button" data-drawer-open="filtros-drawer">Abrir filtros</button>
- * <aside id="filtros-drawer" class="fme-drawer hidden" data-drawer data-position="right">
- *   <button type="button" data-drawer-close>Cerrar</button>
- *   <p>Contenido del drawer</p>
+ * <!-- Drawers laterales (filtros derecho y menú izquierdo) con cabecera y botones de cierre -->
+ * <!-- @desc Estructura multi-panel completa mostrando disparadores, cierre interno con data-drawer-close y posiciones izquierda/derecha. -->
+ * <div class="flex-row gap10">
+ *   <button type="button" class="p10 br8 back2" data-drawer-open="navDrawer">Menú lateral</button>
+ *   <button type="button" class="p10 br8 back6 textw" data-drawer-open="filtrosDrawer">Filtros (3)</button>
+ * </div>
+ *
+ * <aside id="navDrawer" class="fme-drawer hidden flex-column gap15" data-drawer data-position="left">
+ *   <div class="flex-row space-between center-v">
+ *     <strong>Navegación</strong>
+ *     <button type="button" data-drawer-close aria-label="Cerrar menú">✕</button>
+ *   </div>
+ *   <nav class="flex-column gap10">
+ *     <a href="/productos">Productos</a>
+ *     <a href="/ofertas">Ofertas</a>
+ *     <a href="/cuenta">Mi cuenta</a>
+ *   </nav>
  * </aside>
  *
- * @css .fme-drawer - Contenedor del panel lateral (`role="dialog"`, estado activo `.is-open`)
- * @css .fme-drawer-backdrop - Overlay de fondo (generado, estado activo `.is-open`)
- * @attribute data-drawer - Marca un elemento como panel drawer
- * @attribute data-drawer-open - ID o selector CSS del drawer a abrir al hacer clic
- * @attribute data-drawer-close - Cierra el drawer al hacer clic
- * @attribute data-position - Posición: `"right"` (default), `"left"`, `"top"`, `"bottom"`
+ * <aside id="filtrosDrawer" class="fme-drawer hidden flex-column gap15" data-drawer data-position="right">
+ *   <div class="flex-row space-between center-v">
+ *     <strong>Filtrar catálogo</strong>
+ *     <button type="button" data-drawer-close aria-label="Cerrar filtros">✕</button>
+ *   </div>
+ *   <p>Opciones de filtrado...</p>
+ *   <button type="button" class="back6 textw p10 br8" data-drawer-close>Aplicar filtros</button>
+ * </aside>
  *
- * @returns {{ open: Function, close: Function, prepare: Function, destroy: Function }|null}
+ * @example
+ * <!-- Hoja inferior móvil (bottom-sheet) y panel superior con utilidades JIT -->
+ * <!-- @desc Usa data-position="bottom" o "top" y sobrescribe ancho/fondo mediante clases JIT sin !important. -->
+ * <button type="button" data-drawer-open="#sheetOpciones">Opciones rápidas</button>
+ * <aside id="sheetOpciones" class="fme-drawer hidden back1 br15 p25" data-drawer data-position="bottom">
+ *   <div class="flex-row space-between mb15">
+ *     <span class="bold700 x18">Compartir documento</span>
+ *     <button type="button" data-drawer-close>Cerrar</button>
+ *   </div>
+ *   <div class="flex-row gap15">
+ *     <button type="button" class="p10 br8 border1">Copiar enlace</button>
+ *     <button type="button" class="p10 br8 border1">Exportar PDF</button>
+ *   </div>
+ * </aside>
+ *
+ * @example
+ * // Apertura y cierre programático con la API del controlador
+ * // @desc Abre un drawer dinámicamente tras una validación o evento JS y ciérralo al completar el guardado.
+ * const drawerCtrl = drawer();
+ * const cartPanel = document.getElementById('carritoDrawer');
+ *
+ * document.getElementById('btnAgregarCarrito')?.addEventListener('click', () => {
+ *   drawerCtrl?.open(cartPanel);
+ * });
+ *
+ * @returns {{ open: Function, close: Function, prepare: Function, destroy: Function }|null} Controlador singleton o `null` fuera del navegador.
  */
 
 const _drwPanelCloseFallbackMs = 260;

@@ -1,24 +1,98 @@
 /**
- * Selector de Hora Táctil (12h/24h, pasos configurables, Bottom-Sheet en móvil y tokens `--ui-*`).
- * Incluye soporte seguro para medianoche (`00:xx`), formateo inicial `12h` AM/PM,
- * delegación única en columnas, exclusividad entre pickers y cierre por `focusin`.
+ * Selector horario táctil por columnas independientes de hora, minutos configurables y AM/PM.
  *
  * @function timePicker
- * @description Convierte inputs `.time-picker` en selectores interactivos de hora y minuto con formato 12h o 24h.
+ * @description Convierte `<input class="time-picker">` en selectores flotantes de hora y minuto
+ *              en formato `24h` (`00:00`–`23:59`, con soporte seguro para medianoche `00:xx`) o `12h`
+ *              con columna `AM`/`PM`. Envuelve el campo en `.ui-dp-trigger-wrap` con input de solo
+ *              lectura formateado y botón de reloj, adjunta `FloatingScroll` a cada columna, respeta
+ *              `disabled`/`readonly`, aplica `data-max-height` opcional y garantiza cierre automático
+ *              ante `Escape`, `focusin` o apertura de otro selector (`fme:floatingOpen`).
+ *
+ * @note El `<input>` original almacena siempre el valor canónico en 24 horas (`HH:MM`), incluso cuando
+ *       `data-format="12h"` muestra `hh:mm AM/PM` en el visor `.ui-dp-input-display`.
+ * @note `data-step` acepta saltos entre `1` y `30` minutos (predeterminado `15`), generando dinámicamente
+ *       los botones de la columna de minutos (`00`, `15`, `30`, `45`, etc.).
  *
  * @example
- * // HTML - Selector de hora en formato 24h con saltos de 15 minutos
+ * // @title Turno en formato 12h AM/PM con intervalos de 10 minutos
+ * // @desc Muestra tres columnas (`hh`, `mm`, `AM/PM`) guardando `"14:30"` en el input real y `"02:30 PM"` en pantalla.
  * <input type="text"
- *        name="hora_cita"
+ *        name="hora_reserva"
  *        class="time-picker"
- *        value="09:00"
- *        data-format="24h"
- *        data-step="15">
+ *        value="14:30"
+ *        placeholder="Elegir horario"
+ *        data-format="12h"
+ *        data-step="10"
+ *        data-max-height="180">
  *
- * @css .time-picker - Clase requerida en el `<input>` para activar el selector de hora
- * @attribute data-format - Formato horario: `'24h'` (defecto) o `'12h'` (opcional)
- * @attribute data-step - Intervalo de minutos entre `1` y `30` (defecto `'15'`, opcional)
+ * @example
+ * // @title Horario 24h con medianoche, estado solo lectura y clases ui-*
+ * // @desc Configura salto de 5 minutos, altura máxima de columnas y estilos propios en disparador y botones.
+ * <div class="flex-column gap10">
+ *   <input type="time"
+ *          name="apertura"
+ *          class="time-picker"
+ *          value="00:15"
+ *          data-format="24h"
+ *          data-step="5"
+ *          ui-trigger="br8"
+ *          ui-surface="shadow-lg"
+ *          ui-btn-primary="bold600"
+ *          ui-btn-secondary="text-muted">
+ *   <input type="text" name="cierre_fijo" class="time-picker" value="22:00" readonly>
+ * </div>
  *
+ * @example
+ * // @title Registro en jsConfig.json y escucha de cambios horarios
+ * // @desc Activa `timePicker` globalmente y escucha el evento `change` emitido al pulsar Aceptar o Limpiar.
+ * // En jsConfig.json -> functions.defer:
+ * // "timePicker": []
+ *
+ * import { timePicker } from './Components/timePicker.js';
+ * const tpCtrl = timePicker();
+ * document.querySelector('[name="hora_reserva"]')?.addEventListener('change', (ev) => {
+ *   console.log('Hora ISO 24h:', ev.target.value);
+ * });
+ *
+ * @css .time-picker - Clase activadora en el `<input>` origen (pasa de `type="time"` a `text`)
+ * @css .ui-dp-trigger-wrap - Contenedor flex del input visible y el botón de reloj
+ * @css .ui-dp-input-display - Campo visual de solo lectura que refleja la hora en formato `12h` o `24h`
+ * @css .ui-dp-trigger-btn - Botón disparador con icono de reloj SVG
+ * @css .ui-dp-popover - Base compartida del popover flotante (o Bottom-Sheet en móvil)
+ * @css .ui-tp-popover - Especialización del popover para disposición de columnas horarias
+ * @css .is-inline-preview - Modificador aplicado cuando se previsualiza dentro de Frame Studio
+ * @css .ui-tp-columns - Contenedor grid/flex para columnas de hora y minutos
+ * @css .has-ampm - Modificador añadido a `.ui-tp-columns` cuando `data-format="12h"` activa la 3.ª columna
+ * @css .ui-tp-col - Columna scrolleable individual con `FloatingScroll` (`hour`, `minute` o `ampm`)
+ * @css .ui-tp-item - Cada botón seleccionable dentro de una columna horaria
+ * @css .active - Señala la hora, minuto o periodo AM/PM actualmente seleccionado
+ * @css .ui-dp-footer - Pie con botones Limpiar y Aceptar
+ * @css .ui-btn-secondary - Clase base del botón Limpiar
+ * @css .ui-btn-primary - Clase base del botón Aceptar
+ *
+ * @attribute data-format - Formato horario de visualización: `'24h'` o `'12h'` (default: `'24h'`)
+ * @attribute data-step - Intervalo en minutos entre botones (`1` a `30`, default: `'15'`)
+ * @attribute data-max-height - Altura máxima en px (`>= 80`) de cada columna `.ui-tp-col` (opcional)
+ * @attribute placeholder - Texto mostrado cuando no existe valor inicial en el campo (opcional)
+ * @attribute disabled - Bloquea interacción sobre el visor y botón de reloj (opcional)
+ * @attribute readonly - Bloquea apertura del selector manteniendo el valor legible (opcional)
+ * @attribute ui-trigger - Clases CSS aplicadas a `.ui-dp-input-display` (opcional)
+ * @attribute ui-surface - Clases CSS aplicadas al popover `.ui-tp-popover` (opcional)
+ * @attribute ui-btn-primary - Clases CSS extra añadidas al botón Aceptar (opcional)
+ * @attribute ui-btn-secondary - Clases CSS extra añadidas al botón Limpiar (opcional)
+ * @attribute data-tp-initialized - Atributo interno `'true'` que evita doble inicialización
+ * @attribute data-tp-col - Identificador interno de columna (`hour`, `minute` o `ampm`)
+ * @attribute data-val - Valor numérico o AM/PM almacenado internamente en cada `.ui-tp-item`
+ *
+ * @method close() - Cierra el selector de hora actualmente abierto
+ * @method refresh() - Inicializa campos `.time-picker` insertados dinámicamente
+ * @method destroy() - Cierra popovers, desmonta listeners globales y limpia el controlador
+ *
+ * @event fme:floatingOpen - Evento coordinador para cerrar otros dropdowns o pickers abiertos
+ * @event fme:renderInlinePreview - Escuchado sobre `.time-picker` para renderizar vista previa en Studio
+ *
+ * @requires uiFormUtils - Posicionamiento flotante, `FloatingScroll` por columna y reenvío de clases (opcional)
  * @returns {{ close: Function, refresh: Function, destroy: Function }} Controlador del selector de hora
  */
 

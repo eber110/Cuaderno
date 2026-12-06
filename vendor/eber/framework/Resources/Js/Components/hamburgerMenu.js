@@ -1,56 +1,100 @@
 /**
- * Menú hamburguesa para navegación móvil.
- * Incluye animaciones GSAP opcionales con clase `animated`, overlay en `:where(.hamburger-overlay)`
- * y soporte de delegación global para contenido dinámico.
- *
  * @function hamburgerMenu
- * @description Implementa un menú de navegación móvil que se activa mediante
- *              cualquier elemento con la clase .hamburger-toggle (button, div, span, p, a, etc.).
- *              El activador funciona mediante clases CSS y atributos opcionales
- *              (data-target, data-menu, aria-controls, href o proximidad DOM).
- *              Incluye animaciones GSAP opcionales, cierre con overlay o Escape, bloqueo de scroll
- *              del body con conteo de referencia y sincronización de todos los activadores asociados.
+ * @description Menú hamburguesa responsive para navegación móvil con activadores universales `.hamburger-toggle` (soporta `<button>`, `<a>`, `<div>`, `<span>`) y paneles `.hamburger-menu`. Gestiona el cierre automático al pasar a vista escritorio (`onMediaQuery('desk')` o `min-width: 993px`), bloqueo de scroll del `body` por referencia múltiple, cierre con `Escape` restaurando el foco y sincronización de `aria-expanded`/`.active` en todos los disparadores vinculados al mismo menú.
+ *
+ * Localiza el menú destino en orden de prioridad: `data-target` / `data-menu` → `aria-controls` → `href="#id"` → hermano siguiente → hermano del padre → contenedor `<header>`/`<nav>`. Al hacer clic en cualquier `<a>` dentro de `.hamburger-menu`, cierra el menú automáticamente; y dentro de `.closed-hamburger`, ignora clics en controles interactivos hijos (`.dark-mode-toggle`, `button:not(.closed-hamburger)`, `input`, `select`).
+ *
+ * Sus estilos base en `Resources/Css/styles.css` están envueltos en `:where(.hamburger-*)` con variables `--hamburger-z` y `--hamburger-overlay-bg`, permitiendo personalizar ancho, colores o dirección sin `!important`.
+ *
+ * @note Añade `.hidden` al `<nav class="hamburger-menu hidden">` para ocultarlo inicialmente; en `.hamburger-menu.animated` usa GSAP (si está disponible y no hay `prefers-reduced-motion`).
+ * @note Si el usuario cambia el tamaño de ventana hacia escritorio (`desk`), todos los menús hamburguesa abiertos se cierran automáticamente y liberan el scroll del `body`.
+ * @note En disparadores que no son `<button>` ni `<a>`, asigna automáticamente `role="button"`, `tabindex="0"` y soporte de teclado `Enter`/`Espacio`.
+ *
+ * @attribute data-target="#idMenu" - (Opcional en `.hamburger-toggle`) Selector CSS del `.hamburger-menu` que abrirá este disparador (alias de `data-menu`). Útil cuando el botón y el `<nav>` están en distintos contenedores.
+ * @attribute data-menu="#idMenu" - (Opcional en `.hamburger-toggle`) Alias alternativo de `data-target` para enlazar el activador con un menú específico por selector.
+ * @attribute aria-controls="idMenu" - (Opcional en `.hamburger-toggle`) ID del menú controlado (sin `#`) utilizado para vincular accesibilidad y localizar el menú destino.
+ *
+ * @css .hamburger-toggle - Clase activadora obligatoria en el botón o icono que abre/cierra el menú móvil.
+ * @css .hamburger-toggle.active - Estado activo añadido automáticamente a todos los activadores del menú abierto (anima las `.hamburger-line` en cruz `X`).
+ * @css .hamburger-line - Cada una de las 3 líneas decorativas dentro de `.hamburger-toggle`.
+ * @css .hamburger-menu - Contenedor del panel móvil deslizable (fijo, derecha por defecto; usar `.hidden` cuando está cerrado).
+ * @css .hamburger-menu.from-left - Modificador para deslizar el menú desde el borde izquierdo en lugar del derecho.
+ * @css .hamburger-menu.with-overlay - Crea automáticamente un fondo `.hamburger-overlay` (`.is-open`) que cierra el menú al hacer clic fuera.
+ * @css .hamburger-menu.animated - Activa animación de deslizamiento GSAP al abrir y cerrar (respeta `prefers-reduced-motion`).
+ * @css .hamburger-overlay - Fondo clicable generado dentro de `.hamburger-menu.with-overlay` cuando está abierto.
+ * @css .closed-hamburger - Clase para botones o zonas internas encargadas de cerrar el menú (respeta botones hijos interactivos como `.dark-mode-toggle`).
+ * @css .hidden - Estado cerrado/oculto del `.hamburger-menu`.
+ *
+ * @cssvar --hamburger-z - (Defecto: 1000100) Nivel `z-index` del panel `.hamburger-menu` en `styles.css`.
+ * @cssvar --hamburger-overlay-bg - (Defecto: transparent) Color de fondo del `.hamburger-overlay` cuando se usa `.with-overlay`.
+ *
+ * @method hamburgerMenu() - Enlaza la delegación global, prepara accesibilidad y devuelve `{ open, close, closeAll, refresh, destroy }`.
+ * @method controller.open(menuEl) - Abre programáticamente un elemento `.hamburger-menu`.
+ * @method controller.close(menuEl, immediate) - Cierra un menú específico (`immediate = true` omite animación GSAP).
+ * @method controller.closeAll(immediate) - Cierra todos los menús hamburguesa abiertos y restablece sus `.hamburger-toggle`.
+ * @method controller.refresh() - Re-prepara atributos ARIA y overlays tras insertar menús dinámicos en el DOM.
+ * @method controller.destroy() - Cierra menús, remueve listeners globales/media query y libera `window.__fmeHamburgerMenuBound`.
+ *
+ * @event contentUpdated - [escucha] Ejecuta `refresh()` para preparar nuevos menús agregados dinámicamente.
+ * @event remoteContentUpdated - [escucha] Ejecuta `refresh()` tras cargar contenido remoto.
+ * @event previewUpdated - [escucha] Ejecuta `refresh()` al actualizar vistas parciales.
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; usado únicamente cuando `.hamburger-menu` tiene `.animated`).
+ * @requires querie - Integración opcional con `window.onMediaQuery('desk')` para cerrar automáticamente en escritorio (usa `matchMedia` si no está presente).
  *
  * @example
- * // HTML - Activador como botón
- * <button class="hamburger-toggle" aria-label="Menú">
- *   <span class="hamburger-line"></span>
- *   <span class="hamburger-line"></span>
- *   <span class="hamburger-line"></span>
- * </button>
- * <nav class="hamburger-menu hidden">
- *   <a href="#">Inicio</a>
- *   <a href="#">Servicios</a>
- *   <a href="#">Contacto</a>
- * </nav>
+ * <!-- Navbar completa móvil con toggle de 3 líneas, overlay, cierre y enlaces -->
+ * <!-- @desc Estructura real en cabecera usando data-target, .with-overlay, .from-left y .closed-hamburger. -->
+ * <header class="flex-row space-between center-v p15 back1 border-b-1">
+ *   <a href="/" class="bold700 x18">MiMarca</a>
+ *   <button type="button" class="hamburger-toggle p8 br8" data-target="#mobileNav" aria-label="Abrir menú">
+ *     <span class="hamburger-line"></span>
+ *     <span class="hamburger-line"></span>
+ *     <span class="hamburger-line"></span>
+ *   </button>
+ * </header>
  *
- * @example
- * // HTML - Activador con data-target, overlay y botón de cierre
- * <div class="hamburger-toggle" data-target="#miMenu" aria-label="Abrir Menú">
- *   <span class="hamburger-line"></span>
- *   <span class="hamburger-line"></span>
- *   <span class="hamburger-line"></span>
- * </div>
- * <nav id="miMenu" class="hamburger-menu animated with-overlay hidden">
- *   <div class="hamburger-content">
- *     <button type="button" class="closed-hamburger" aria-label="Cerrar">✕</button>
- *     <a href="#">Enlace 1</a>
- *     <a href="#">Enlace 2</a>
+ * <nav id="mobileNav" class="hamburger-menu from-left animated with-overlay hidden back1 p25">
+ *   <div class="flex-column gap15">
+ *     <div class="flex-row space-between center-v mb10">
+ *       <span class="bold700 x18">Menú</span>
+ *       <button type="button" class="closed-hamburger p8 br8 border1" aria-label="Cerrar menú">✕</button>
+ *     </div>
+ *     <a href="/inicio" class="p8">Inicio</a>
+ *     <a href="/servicios" class="p8">Servicios</a>
+ *     <a href="/contacto" class="p8">Contacto</a>
+ *     <button type="button" class="dark-mode-toggle p8 br8 border1">Cambiar tema</button>
  *   </div>
  * </nav>
  *
- * @css .hamburger-toggle - Elemento activador del menú hamburguesa (cualquier etiqueta)
- * @css .hamburger-toggle.active - Estado activo (menú abierto)
- * @css .hamburger-line - Líneas del ícono hamburguesa
- * @css .hamburger-menu - Contenedor del menú de navegación (`--hamburger-z`)
- * @css .hamburger-menu.with-overlay - Añade overlay de fondo (`.hamburger-overlay`)
- * @css .hamburger-menu.from-left - Menú desliza desde la izquierda
- * @css .hidden - Clase para ocultar el menú
- * @css .hamburger-menu.animated - Habilita animaciones GSAP de deslizamiento
- * @css .closed-hamburger - Elemento interno para cerrar el menú (cualquier etiqueta)
+ * @example
+ * <!-- Activador simple por proximidad DOM (hermano inmediato) sin animación -->
+ * <!-- @desc Cuando el <nav class="hamburger-menu"> sigue directamente al botón, no necesitas data-target ni aria-controls. -->
+ * <div class="no-desk">
+ *   <button type="button" class="hamburger-toggle" aria-label="Navegación">
+ *     <span class="hamburger-line"></span>
+ *     <span class="hamburger-line"></span>
+ *     <span class="hamburger-line"></span>
+ *   </button>
+ *   <nav class="hamburger-menu hidden back1 p20 flex-column gap10">
+ *     <button type="button" class="closed-hamburger self-end">Cerrar</button>
+ *     <a href="/blog">Blog</a>
+ *     <a href="/precios">Precios</a>
+ *   </nav>
+ * </div>
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {{ open: Function, close: Function, closeAll: Function, refresh: Function, destroy: Function }|null}
+ * @example
+ * // Personalizar overlay con CSS y controlar el menú desde JavaScript
+ * // @desc Oscurece el fondo del overlay con --hamburger-overlay-bg y cierra el menú al completar una acción JS.
+ * // CSS:
+ * // :root { --hamburger-overlay-bg: rgba(15, 23, 42, 0.55); --hamburger-z: 9990; }
+ *
+ * const hmCtrl = hamburgerMenu();
+ * document.getElementById('btnIrCarrito')?.addEventListener('click', () => {
+ *   hmCtrl?.closeAll(false);
+ * });
+ *
+ * @returns {{ open: Function, close: Function, closeAll: Function, refresh: Function, destroy: Function }|null} Controlador singleton o `null` fuera del navegador.
  */
 
 const _hmAnimConfig = {

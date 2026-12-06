@@ -1,25 +1,78 @@
 /**
- * Cliente HTTP vanilla basado en Fetch API con inyección automática de token CSRF,
- * soporte nativo para JSON/FormData, timeout con AbortController y parseo estructurado
- * de errores HTTP (401, 419, 422, etc.).
- *
  * @module http
- * @description Wrapper `fetch` autocontenido para peticiones AJAX/API con CSRF, timeout y errores estructurados.
+ * @description Cliente HTTP vanilla del núcleo basado en `fetch` con inyección automática del token CSRF (`<meta name="csrf-token">`), serialización inteligente JSON / `FormData`, manejo de timeout mediante `AbortController` y normalización de errores HTTP estructurados (`HttpError`).
+ *
+ * Expone globalmente `window.httpRequest` y `window.httpClient` para que tanto módulos del framework (`autoSubmitForm`, `multiStepForm`) como scripts propios de la aplicación realicen peticiones AJAX/API consistentes sin repetir cabeceras ni lógica de errores.
+ *
+ * Si la respuesta no es `2xx`, lanza un `Error` enriquecido (`err.name === 'HttpError'`) con `status`, `code` (`UNAUTHORIZED`, `CSRF_MISMATCH`, `VALIDATION_ERROR`, `FORBIDDEN`, `NOT_FOUND`, `TIMEOUT`, `SERVER_ERROR`), `errors` (errores de validación por campo) y `data`.
+ *
+ * @note En métodos mutadores (`POST`, `PUT`, `PATCH`, `DELETE`), lee automáticamente `<meta name="csrf-token">` y envía la cabecera `X-CSRF-TOKEN` salvo que ya esté definida o pases `options.csrfToken`.
+ * @note Si `options.body` es un objeto plano, lo serializa con `JSON.stringify` y añade `Content-Type: application/json; charset=UTF-8`. Si envías `FormData`, `Blob`, `URLSearchParams`, `ArrayBuffer` o `string`, lo envía intacto sin forzar `Content-Type` (fundamental para subir archivos con *boundary* multipart automático).
+ * @note El timeout por defecto es de `15000` ms; al expirar aborta la petición y lanza un `HttpError` con `status: 408` y `code: 'TIMEOUT'`. Si el usuario aborta vía `options.signal` externo, lanza `AbortError` con `status: 0` y `code: 'ABORTED'`.
+ *
+ * @param {string} url - Ruta relativa o URL absoluta de destino (ej. `'/api/usuarios'` o `'perfil'`).
+ * @param {Object} [options={}] - Opciones de configuración de la petición HTTP.
+ * @param {string} [options.method='GET'] - Verbo HTTP (`'GET'`, `'POST'`, `'PUT'`, `'PATCH'`, `'DELETE'`). En `GET`/`HEAD` cualquier `body` se omite automáticamente.
+ * @param {Object|FormData|string|Blob|URLSearchParams|null} [options.body] - Carga útil de la petición. Objetos planos se serializan como JSON; `FormData` y binarios pasan sin modificar.
+ * @param {Object|Headers} [options.headers] - Cabeceras adicionales. Por defecto incluye `Accept: application/json, text/plain` (con fallback general) y `X-Requested-With: XMLHttpRequest`.
+ * @param {Record<string, any>|null} [options.params=null] - Mapa de parámetros query string que se anexan automáticamente a la URL (omitiendo valores `null` o `undefined`).
+ * @param {number} [options.timeout=15000] - Tiempo máximo de espera en milisegundos. Usa `0` para desactivar el timeout automático en subidas largas.
+ * @param {string} [options.baseURL=''] - Prefijo base para rutas relativas cuando usas `httpRequest` o una instancia `httpClient`.
+ * @param {string} [options.credentials='same-origin'] - Política de cookies de `fetch` (`'same-origin'`, `'include'`, `'omit'`).
+ * @param {string} [options.csrfToken] - Token CSRF manual que sobrescribe el valor leído desde `<meta name="csrf-token">`.
+ * @param {boolean} [options.rawResponse=false] - Si es `true`, devuelve el objeto `Response` nativo de `fetch` sin leer ni parsear el cuerpo (útil para descargar blobs o streams).
+ * @param {AbortSignal|null} [options.signal=null] - Señal externa de `AbortController` para cancelar peticiones anteriores (ej. búsqueda incremental o autoguardado).
+ *
+ * @method httpRequest(url, options) - Ejecuta una petición HTTP única y devuelve `Promise<any>` con el JSON/texto parseado (o `null` en respuestas `204 No Content`).
+ * @method httpClient(defaults) - Crea una instancia reutilizable preconfigurada con `.request(url, opts)`, `.get(url, opts)`, `.post(url, body, opts)`, `.put(url, body, opts)`, `.patch(url, body, opts)` y `.delete(url, opts)`.
  *
  * @example
- * // JavaScript - Petición directa con httpRequest()
- * const data = await httpRequest('/api/usuarios', {
- *   method: 'POST',
- *   body: { nombre: 'Ana', email: 'ana@ejemplo.com' }
+ * // Petición POST con JSON y manejo de errores estructurados (422 / 419 / 408)
+ * // @desc Envía datos JSON con CSRF automático y captura errores de validación por campo desde err.errors.
+ * try {
+ *   const res = await httpRequest('/api/clientes', {
+ *     method: 'POST',
+ *     body: { nombre: 'Lucía Pérez', email: 'lucia@empresa.com' },
+ *     timeout: 8000
+ *   });
+ *   console.log('Creado:', res);
+ * } catch (err) {
+ *   if (err.code === 'VALIDATION_ERROR') {
+ *     console.warn('Errores por campo (422):', err.errors);
+ *   } else if (err.code === 'CSRF_MISMATCH') {
+ *     location.reload();
+ *   } else if (err.code === 'TIMEOUT') {
+ *     alert('El servidor tardó demasiado en responder.');
+ *   }
+ * }
+ *
+ * @example
+ * // Cliente reutilizable con baseURL, query params y subida FormData
+ * // @desc Configura una instancia de API compartida para consultar listados paginados y subir archivos sin establecer Content-Type manual.
+ * const api = httpClient({
+ *   baseURL: '/api/v1',
+ *   timeout: 12000,
+ *   headers: { 'X-App-Client': 'web-admin' }
  * });
  *
- * @example
- * // JavaScript - Cliente reutilizable con httpClient()
- * const api = httpClient({ baseURL: '/api', timeout: 10000 });
- * const perfil = await api.get('/perfil');
- * await api.post('/avatar', new FormData(document.querySelector('form')));
+ * const listado = await api.get('/productos', { params: { page: 2, categoria: 'laptops' } });
+ * const formData = new FormData(document.querySelector('#formProducto'));
+ * await api.post('/productos/imagen', formData, { timeout: 0 });
  *
- * @returns {Promise<any>}
+ * @example
+ * // Cancelación de peticiones concurrentes con AbortController y descarga binaria
+ * // @desc Usa options.signal para cancelar búsquedas obsoletas y rawResponse: true para descargar un PDF como Blob.
+ * let currentCtrl = null;
+ * async function buscarRapido(q) {
+ *   if (currentCtrl) currentCtrl.abort();
+ *   currentCtrl = new AbortController();
+ *   return httpRequest('/api/buscar', { params: { q }, signal: currentCtrl.signal });
+ * }
+ *
+ * const pdfRes = await httpRequest('/reportes/factura.pdf', { rawResponse: true });
+ * const blob = await pdfRes.blob();
+ *
+ * @returns {Promise<any>} Datos JSON o texto plano parseados, `null` en HTTP `204`, o `Response` si `rawResponse: true`.
  */
 
 /**

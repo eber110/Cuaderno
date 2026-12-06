@@ -1,22 +1,87 @@
 /**
- * Componente AutoSubmitForm.
- *
- * Permite que los formularios con `.auto-submit` o `[data-fetch-preview]` se envíen
- * automáticamente de forma declarativa vía HTTP/AJAX, soporta `[data-show-when]`
- * condicional por formulario, métodos `GET`/`POST`, `AbortController` y timers
- * independientes por formulario (`WeakMap`), y respuestas 204/JSON/HTML.
+ * Envío automático AJAX/HTTP de formularios con debounce, AbortController, CSRF y UI condicional `data-show-when`.
  *
  * @function autoSubmitForm
- * @description Escucha eventos `change`, `input` y `submit` en formularios `.auto-submit` / `[data-fetch-preview]`.
+ * @description Gestiona formularios `.auto-submit` (envío reactivo ante `change`, `input` de texto con
+ *              *debounce* de `600 ms` y `submit`) y `[data-fetch-preview]` (envío AJAX solo al enviar
+ *              el formulario). Soporta métodos `POST`, `GET` y `HEAD` (serializando `GET` como query
+ *              string sin `File`), adjunta `X-CSRF-TOKEN` desde `<meta name="csrf-token">`, cancela
+ *              peticiones en vuelo previas por formulario mediante `AbortController` en `WeakMap`, usa
+ *              `window.httpRequest` (con respaldo `fetch`), sanitiza fragmentos HTML recibidos (`204`,
+ *              JSON `{ success, html, sidebarStatusHtml, statsHtml, formHtml }`) contra XSS y evalúa
+ *              visibilidad condicional `data-show-when="campo=v1,v2"` incluso en pasos multi-paso.
+ *
+ * @note Para evitar colisiones: ignora automáticamente formularios dentro de `.remote-container`, espera
+ *       en wizards `data-multi-step="true"` hasta alcanzar el último paso, aguarda `data-is-cropped="true"`
+ *       en inputs `.process-auto-submit` y excluye inputs o subárboles marcados con `no-auto-submit` o
+ *       `data-no-auto-submit="true"`.
+ * @note Controles con sub-inputs propios (`color-picker`, `range-slider`, `date-picker`, `time-picker`,
+ *       `tags-input`, `otp-input`) se filtran en `input` para dispararse limpiamente en su evento `change`.
  *
  * @example
- * <form class="auto-submit" action="/filtrar" method="POST">
- *   <input type="color" name="color_tema">
- *   <select name="ordenar">
- *     <option value="reciente">Reciente</option>
+ * // @title Panel de filtros automáticos GET con visibilidad condicional data-show-when
+ * // @desc Envía filtros vía GET con debounce en búsqueda y oculta el campo fechas hasta elegir "personalizado".
+ * <form class="auto-submit flex-column gap10" action="/catalogo/filtrar" method="GET">
+ *   <input type="search" name="q" placeholder="Buscar producto...">
+ *   <select name="periodo">
+ *     <option value="hoy">Hoy</option>
+ *     <option value="mes">Último mes</option>
+ *     <option value="personalizado">Rango personalizado</option>
  *   </select>
+ *   <div data-show-when="periodo=personalizado" class="grid-2 gap10">
+ *     <input type="date" name="desde">
+ *     <input type="date" name="hasta">
+ *   </div>
+ *   <input type="text" name="nota_interna" class="no-auto-submit" placeholder="No dispara envío automático">
  * </form>
  *
+ * @example
+ * // @title Editor POST con vista previa HTML/JSON sanitizada y exclusión de botón
+ * // @desc Utiliza `data-fetch-preview` para enviar vía AJAX con botón guardar sin auto-disparo en cada tecla.
+ * <form action="/perfil/guardar" method="POST" data-fetch-preview="true">
+ *   <input type="text" name="titulo" value="Mi portafolio">
+ *   <input type="color" name="tema_color" class="color-picker" data-no-auto-submit="true">
+ *   <button type="submit" class="btn btn-primary">Actualizar vista previa</button>
+ * </form>
+ *
+ * @example
+ * // @title Registro en jsConfig.json y escucha del evento fme:autoSubmitSuccess
+ * // @desc Habilita la delegación global del documento y ejecuta lógica extra al completarse el guardado AJAX.
+ * // En jsConfig.json -> functions.defer:
+ * // "autoSubmitForm": []
+ *
+ * import { autoSubmitForm } from './Components/autoSubmitForm.js';
+ * const autoCtrl = autoSubmitForm();
+ * document.addEventListener('fme:autoSubmitSuccess', (ev) => {
+ *   console.log('Respuesta recibida para:', ev.detail.form.action, ev.detail.data);
+ * });
+ *
+ * @css .auto-submit - Activa en `<form>` el envío automático en `change`, `input` (600 ms) y `submit`
+ * @css .process-auto-submit - En `<input type="file">`, difiere el envío hasta completarse `cropImage` (`data-is-cropped="true"`)
+ * @css .no-auto-submit - Excluye un campo individual o contenedor hijo de disparar envíos automáticos
+ * @css .remote-container - Contenedor de `remoteContent` excluido intencionalmente para evitar doble manejo
+ * @css .user-profile-preview - Zona opcional actualizada automáticamente cuando la respuesta incluye `data.html`
+ * @css .sidebar-profile-status - Zona opcional actualizada cuando la respuesta JSON incluye `data.sidebarStatusHtml`
+ * @css #statistics-remote - Zona opcional actualizada cuando la respuesta JSON incluye `data.statsHtml`
+ * @css .remote-content - Bloque destino rehidratado selectivamente si la respuesta incluye `data.formHtml`
+ *
+ * @attribute data-fetch-preview - Captura solo `submit` en AJAX sin enviar automáticamente en `change`/`input` (opcional)
+ * @attribute data-show-when - Expresión `'campo=val1,val2'` que muestra u oculta el bloque según el valor activo (opcional)
+ * @attribute data-no-auto-submit - Si vale `'true'` en el input o un ancestro, ignora cambios automáticos (alias: `no-auto-submit`)
+ * @attribute action - URL endpoint destino de la petición AJAX (default: URL actual)
+ * @attribute method - Verbo HTTP utilizado: `'POST'` (FormData) o `'GET'`/`'HEAD'` (query params) (default: `'POST'`)
+ * @attribute data-is-cropped - Bandera `'true'` colocada por `cropImage` tras recortar en inputs `.process-auto-submit`
+ * @attribute data-studio-preview - Si vale `'true'`, simula el envío en Frame Studio emitiendo `studio:autoSubmitSimulated`
+ *
+ * @method refresh() - Reevalúa todas las condiciones `[data-show-when]` presentes en el DOM
+ * @method destroy() - Remueve todos los listeners globales y limpia el controlador
+ *
+ * @event fme:autoSubmitSuccess - Disparado en `document` tras respuesta exitosa `{ form, data }`
+ * @event previewUpdated - Disparado en `document` después de actualizar vistas y escuchado para reevaluar condiciones
+ * @event ui:stepChanged - Escuchado en `document` al cambiar de paso para sincronizar `data-show-when`
+ * @event studio:autoSubmitSimulated - Emitido cuando `data-studio-preview="true"` intercepta el envío en Studio
+ *
+ * @requires httpRequest - Cliente HTTP recomendado con manejo de CSRF y errores (respaldo integrado con `fetch`)
  * @returns {{ refresh: Function, destroy: Function }} Controlador de auto-envío
  */
 

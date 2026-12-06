@@ -1,35 +1,91 @@
 /**
- * Sistema de modales con overlay.
- * Incluye animaciones GSAP opcionales con clase 'animated' y cierre accesible.
- *
  * @function modal
- * @description Abre modales dinámicos moviendo de forma segura el contenido del elemento
- *              hermano siguiente al disparador `.modal-btn` (evitando duplicación de IDs)
- *              y restaurándolo en el DOM original al cerrarse.
+ * @description Sistema de ventanas modales accesibles (`role="dialog"`, `aria-modal="true"`) activado declarativamente mediante `.modal-btn`. Al hacer clic en un disparador `.modal-btn`, toma su elemento hermano siguiente (`nextElementSibling`), mueve sus nodos hijos al overlay sin clonar ni duplicar `id`s y los restaura exactamente a su origen al cerrarse.
+ *
+ * Gestiona bloqueo de scroll en `<html>` y `<body>`, trampa de foco por teclado (`Tab`/`Shift+Tab`), cierre con `Escape` sobre la capa superior (soporta modales apilados), clic en el fondo lateral y limpieza automática si un overlay se elimina externamente del DOM. Tras abrirse, dispara `contentUpdated` para activar componentes anidados dentro del modal.
+ *
+ * Sus estilos base en `Resources/Css/moduleJsStyle.css` están envueltos en `:where(.modal-overlay)` y `:where(.modal-content-area)` con variables `--modal-*`, preservando todas las clases JIT de superficie (`.back1`, `.p25`, `.br15`, `.wpx500`) del contenedor oculto original.
+ *
+ * @note El nodo oculto del contenido DEBE ser el hermano inmediatamente siguiente (`nextElementSibling`) del botón `.modal-btn` y llevar `.hidden` (o `.d-none` / `.hide` / `.is-hidden`) para permanecer oculto en la vista.
+ * @note Como mueve los nodos reales en lugar de clonar HTML, los formularios, eventos JS e `id`s dentro del modal conservan su estado y no se duplican en el documento.
+ * @note `.modal-content-area` usa `pointer-events: none` mientras sus hijos usan `pointer-events: auto` para que los clics fuera de la tarjeta cierren el modal (salvo que uses `.modal-static` o `data-close-backdrop="false"`).
+ *
+ * @attribute data-close-backdrop="true|false" - (Opcional en `.modal-btn`, defecto: "true") Define `"false"` para impedir cerrar el modal al hacer clic fuera de la tarjeta (útil en formularios críticos; también soporta el alias `data-close-on-backdrop="false"` o la clase `.modal-static`).
+ * @attribute data-animated="true|false" - (Automático en `.modal-overlay`) Indica si la instancia del overlay está utilizando animación GSAP de entrada/salida.
+ *
+ * @css .modal-btn - Clase activadora en el botón o elemento que abre el modal contenido en su hermano HTML inmediato.
+ * @css .modal-btn.animated - Activa animación GSAP de escala, desplazamiento y opacidad al abrir y cerrar (respeta `prefers-reduced-motion`).
+ * @css .modal-btn.darken - Oscurece el fondo del overlay sin aplicar `backdrop-filter: blur(...)` (añade `.darken` a `.modal-overlay`).
+ * @css .modal-btn.modal-static - Impide el cierre al hacer clic sobre el overlay (equivale a `data-close-backdrop="false"`).
+ * @css .modal-close-button - Colócala en cualquier botón "Cancelar", enlace o icono "X" dentro del contenido del modal para cerrarlo al hacer clic respetando la animación GSAP y devolviendo el foco al disparador.
+ * @css .modal-overlay - Overlay fijo de pantalla completa (`role="dialog"`) generado en `document.body`.
+ * @css .modal-content-area - Contenedor flex de centrado dentro del overlay que delega clics laterales hacia el backdrop.
+ * @css .modal-source-surface - Envoltorio interno creado automáticamente cuando el nodo origen tiene clases de superficie (`.back1`, `.br15`, `.p20`, etc.) para preservar su diseño exacto.
+ * @css .modal-title - Selector reconocido junto a `h1`..`h3` para asignar automáticamente `aria-label` accesible al diálogo.
+ *
+ * @cssvar --modal-padding - (Defecto: 0) Espaciado interior alrededor del contenido dentro de `.modal-overlay` (útil en móvil, ej. `16px`).
+ * @cssvar --modal-overlay-bg - (Defecto: rgba(14, 33, 60, 0.2)) Color de fondo translúcido del overlay estándar.
+ * @cssvar --modal-overlay-blur - (Defecto: blur(5px)) Desenfoque de fondo aplicado al overlay estándar cuando no lleva `.darken`.
+ * @cssvar --modal-overlay-darken-bg - (Defecto: rgba(0, 0, 0, 0.5)) Color de fondo del overlay cuando se usa la variante `.darken`.
+ * @cssvar --modal-z - (Defecto: 99999) Nivel `z-index` del overlay modal.
+ *
+ * @method modal() - Registra la delegación global de apertura/cierre/teclado y retorna `{ closeAll }` para cerrar todos los modales abiertos.
+ * @method controller.closeAll() - Cierra programáticamente todos los `.modal-overlay` actualmente abiertos en la página.
+ *
+ * @event contentUpdated - [emite] Disparado en `document` tras insertar el contenido en `.modal-overlay` para inicializar componentes internos (sliders, tabs, inputs, etc.).
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; solo requerida cuando `.modal-btn` lleva la clase `.animated`).
  *
  * @example
- * // HTML - Sin animación
- * <button class="modal-btn">Abrir Modal</button>
- * <div class="hidden">
- *   <div class="wpx450 back1 p20 br15">Contenido del Modal</div>
+ * <!-- Modal completo con cabecera, cuerpo, formulario y botón de cierre -->
+ * <!-- @desc Estructura real con .modal-btn, nodo hermano .hidden, utilidades JIT de superficie y .modal-close-button. -->
+ * <button type="button" class="modal-btn animated back6 textw p10 pl20 pr20 br10">
+ *   Nuevo cliente
+ * </button>
+ * <div class="hidden wpx500 back1 p25 br15 shadow">
+ *   <div class="flex-row space-between center-v mb15">
+ *     <h2 class="modal-title x20 bold700">Registrar cliente</h2>
+ *     <button type="button" class="modal-close-button p5 br50 border1" aria-label="Cerrar">✕</button>
+ *   </div>
+ *   <form method="POST" action="/clientes" class="flex-column gap12">
+ *     <input type="text" name="nombre" class="w100 p10 br8 border1" placeholder="Nombre completo" required>
+ *     <input type="email" name="email" class="w100 p10 br8 border1" placeholder="correo@empresa.com" required>
+ *     <div class="flex-row end gap10 mt10">
+ *       <button type="button" class="modal-close-button p10 br8 border1">Cancelar</button>
+ *       <button type="submit" class="back6 textw p10 pl20 pr20 br8">Guardar cliente</button>
+ *     </div>
+ *   </form>
  * </div>
  *
  * @example
- * // HTML - Con animación GSAP y overlay oscuro
- * <button class="modal-btn animated darken">Abrir Modal</button>
- * <div class="hidden">
- *   <div class="wpx450 back1 p20 br15">Contenido del Modal</div>
+ * <!-- Modal estático oscuro (sin cierre por clic lateral) y cierre programático -->
+ * <!-- @desc Usa .darken y .modal-static para flujos obligatorios y closeAll() tras finalizar una petición AJAX. -->
+ * <button type="button" class="modal-btn animated darken modal-static" data-close-backdrop="false">
+ *   Confirmar suscripción
+ * </button>
+ * <div class="hidden wpx420 back1 p20 br12">
+ *   <h3 class="mb10">Pago requerido</h3>
+ *   <p class="mb15">Completa los datos para continuar.</p>
+ *   <button type="button" id="btnConfirmarModal" class="back6 textw p10 br8">Finalizar</button>
+ *   <button type="button" class="modal-close-button p10 br8">Cancelar</button>
  * </div>
  *
- * @css .modal-btn - Botón o elemento disparador que abre el modal
- * @css .modal-btn.animated - Activa animaciones GSAP de entrada y salida
- * @css .modal-btn.darken - Aplica fondo oscuro sin desenfoque al overlay
- * @css .modal-overlay - Overlay fijo de fondo (`--modal-overlay-bg`, `--modal-overlay-blur`, `--modal-z`)
- * @css .modal-content-area - Contenedor de centrado de contenido (`pointer-events: none` para delegar clicks laterales al overlay)
- * @css .modal-close-button - Botón o elemento interno que cierra el modal al hacer click
+ * @example
+ * // Personalización CSS de variables del overlay y cierre global desde JS
+ * // @desc Ajusta el desenfoque, padding responsive y cierra todos los modales abiertos después de un guardado remoto.
+ * :root {
+ *   --modal-padding: 16px;
+ *   --modal-overlay-bg: rgba(15, 23, 42, 0.45);
+ *   --modal-overlay-blur: blur(8px);
+ *   --modal-z: 100000;
+ * }
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {{ close: Function, closeAll: Function }|void}
+ * // En JavaScript:
+ * const modalCtrl = modal();
+ * // Al completar una operación asíncrona:
+ * // modalCtrl?.closeAll();
+ *
+ * @returns {{ closeAll: Function }|void} Controlador con método `closeAll()` o `undefined` fuera del navegador.
  */
 
 const _modalAnimConfig = {

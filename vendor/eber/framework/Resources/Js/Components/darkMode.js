@@ -1,29 +1,72 @@
 /**
- * Módulo de modo oscuro para el Framework.
- * Aplica `data-theme="dark"` en `<html>`, persiste la preferencia en `localStorage` y detecta la preferencia del sistema.
- *
  * @function initDarkMode
- * @description Gestiona el cambio entre tema claro y oscuro con persistencia en `localStorage` y soporte automático para botones `.dark-mode-toggle`.
+ * @description Gestor del tema claro/oscuro para el framework (exportado también como `darkMode`). Aplica o remueve `data-theme="dark"` en el elemento raíz `<html>`, persiste la elección en `localStorage` de forma segura (tolerante a modo privado o iframes restringidos) y sincroniza automáticamente todos los botones `.dark-mode-toggle` de la página.
  *
- * @param {Object} [config={}] - Opciones de configuración
- * @param {string} [config.storageKey='fme-theme'] - Clave utilizada en `localStorage`
- * @param {string} [config.toggleSelector='.dark-mode-toggle'] - Selector CSS de los botones para alternar tema
- * @param {boolean} [config.autoDetect=true] - Detecta automáticamente `prefers-color-scheme: dark` si no hay preferencia guardada
- * @param {string} [config.forceTheme] - Fuerza un tema específico (`"dark"` o `"light"`) ignorando `localStorage`
+ * Si el usuario aún no guardó preferencia, evalúa `window.fmeDefaultTheme` (`'dark'`, `'light'` o `'system'`) y la media query del sistema `prefers-color-scheme: dark` (cuando `autoDetect` está activo), reaccionando en vivo si el sistema operativo cambia de tema.
+ *
+ * La visibilidad de los iconos `.dm-icon-light` y `.dm-icon-dark` se controla mediante reglas `:where()` en `Resources/Css/moduleJsStyle.css` y la clase `.hidden` (sin inyectar `style.display` inline), permitiendo usar `display: flex` o `inline-flex` en la vista.
+ *
+ * @note Re-invocar `initDarkMode()` destruye automáticamente el controlador previo para evitar fugas de listeners en `document` y `matchMedia`.
+ * @note Re-sincroniza los iconos automáticamente cuando se inyecta HTML dinámico mediante los eventos `contentUpdated` y `remoteContentUpdated`.
+ * @note Si defines `forceTheme` (`"dark"` o `"light"`), ignora `localStorage` y la preferencia del sistema al iniciar.
+ *
+ * @param {Object} [config={}] - Opciones de configuración para el gestor de tema.
+ * @param {string} [config.storageKey='fme-theme'] - Clave utilizada en `localStorage` para recordar la preferencia del usuario. Úsala para aislar temas entre distintas aplicaciones bajo el mismo dominio.
+ * @param {string} [config.toggleSelector='.dark-mode-toggle'] - Selector CSS delegado para detectar clics en botones o switches que alternan el tema.
+ * @param {boolean} [config.autoDetect=true] - Si es `true` y no hay preferencia guardada ni `fmeDefaultTheme` fijo, detecta `prefers-color-scheme: dark` del sistema y escucha cambios en tiempo real.
+ * @param {string} [config.forceTheme] - Tema fijo opcional (`"dark"` o `"light"`) que prevalece sobre `localStorage` y el sistema operativo en el arranque.
+ *
+ * @attribute data-theme="dark" - (Automático, aplicado en `<html>`) Presente en `document.documentElement` cuando el modo oscuro está activo; se elimina en modo claro para activar las variables CSS de `:root`.
+ *
+ * @css .dark-mode-toggle - Selector por defecto en `<button>` o elementos interactivos que alternan el tema al hacer clic.
+ * @css .dm-icon-light - Elemento/icono mostrado únicamente en modo claro (oculta con `.hidden` y CSS `:where(html[data-theme="dark"]) :where(.dm-icon-light)` cuando está en oscuro).
+ * @css .dm-icon-dark - Elemento/icono mostrado únicamente en modo oscuro (visible cuando `html[data-theme="dark"]` está activo).
+ *
+ * @method initDarkMode(config) - Inicializa el gestor de tema y devuelve el controlador `{ toggle, setTheme, getTheme, destroy }`.
+ * @method controller.toggle() - Alterna entre `'dark'` y `'light'`, guarda en `localStorage` y actualiza todos los botones toggle.
+ * @method controller.setTheme(theme) - Establece `'dark'` o `'light'` explícitamente, persiste la preferencia y sincroniza iconos.
+ * @method controller.getTheme() - Retorna el tema activo actual (`'dark'` o `'light'`).
+ * @method controller.destroy() - Remueve los listeners globales (`click`, `touchstart`, `contentUpdated`, `remoteContentUpdated`, `matchMedia`) para limpieza en SPA o tests.
+ *
+ * @event contentUpdated - [escucha] Re-sincroniza los iconos `.dm-icon-light` / `.dm-icon-dark` en botones recién añadidos al DOM.
+ * @event remoteContentUpdated - [escucha] Re-sincroniza botones toggle cargados dinámicamente mediante `remoteContent`.
  *
  * @example
- * // HTML - Botón selector de modo oscuro/claro
- * <button type="button" class="dark-mode-toggle" aria-label="Cambiar tema">
- *   <span class="dm-icon-light">☀️</span>
- *   <span class="dm-icon-dark">🌙</span>
+ * <!-- Botones de cambio de tema con iconos light/dark y utilidades JIT -->
+ * <!-- @desc El componente oculta y muestra automáticamente el icono correspondiente según el tema activo sin perder flex/alineación. -->
+ * <button type="button" class="dark-mode-toggle flex-row center-center gap8 p8 br10 border1" aria-label="Cambiar tema">
+ *   <span class="dm-icon-light flex-row center-center">☀️ Modo claro</span>
+ *   <span class="dm-icon-dark flex-row center-center">🌙 Modo oscuro</span>
  * </button>
  *
- * @css .dark-mode-toggle - Selector por defecto para botones que alternan el tema
- * @css .dm-icon-light - Icono visible en modo claro
- * @css .dm-icon-dark - Icono visible en modo oscuro
- * @attribute data-theme - Atributo aplicado en `<html>` (`"dark"` cuando está activo)
+ * @example
+ * // Configuración en jsConfig.json con clave personalizada
+ * // @desc Pasa el objeto de configuración como primer argumento de initDarkMode dentro de jsConfig.json.
+ * {
+ *   "functions": {
+ *     "defer": {
+ *       "initDarkMode": [
+ *         {
+ *           "storageKey": "miapp-theme",
+ *           "toggleSelector": ".dark-mode-toggle",
+ *           "autoDetect": true
+ *         }
+ *       ]
+ *     }
+ *   }
+ * }
  *
- * @returns {{ toggle: Function, setTheme: Function, getTheme: Function, destroy: Function }}
+ * @example
+ * // Control programático con setTheme(), getTheme() y destroy()
+ * // @desc Permite cambiar el tema desde un panel de preferencias de usuario o limpiar listeners al desmontar.
+ * const themeCtrl = initDarkMode({ storageKey: 'preferencia-tema', autoDetect: true });
+ * console.log('Tema inicial:', themeCtrl.getTheme());
+ *
+ * document.getElementById('selectTema').addEventListener('change', (e) => {
+ *   themeCtrl.setTheme(e.target.value); // 'dark' | 'light'
+ * });
+ *
+ * @returns {{ toggle: Function, setTheme: Function, getTheme: Function, destroy: Function }} Controlador activo del tema.
  */
 
 const _dmDark = 'dark';

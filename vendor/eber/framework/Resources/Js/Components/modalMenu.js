@@ -1,33 +1,97 @@
 /**
- * Sistema de menús dropdown y contextuales con soporte para hover y click.
- * Incluye animaciones GSAP opcionales con clase `animated`, ajuste al viewport
- * y estilos base sobrescribibles en `:where(.content-modal-menu)`.
- *
  * @function modalMenu
- * @description Maneja menús contextuales que se posicionan automáticamente
- *              según el espacio disponible y el elemento activador.
- *              Soporta animaciones GSAP de apertura/cierre, cierre por pérdida de enfoque, Escape y contenido dinámico.
+ * @description Sistema de menús desplegables y contextuales posicionados en `fixed` respecto a un botón activador `.open-modal-menu`, tomando automáticamente su hermano inmediato `.content-modal-menu`. Soporta activación por clic o por hover (`.on-mouse` en puntero fino), exclusividad entre múltiples menús abiertos, cierre por cambio de foco (`focusin`), `Escape`, scroll externo o `resize`, y ajuste automático dentro de los bordes del viewport (*clamping*).
+ *
+ * Al abrir un menú, cierra cualquier otro `.content-modal-menu` abierto, añade `.active` y `aria-expanded="true"` al botón disparador, y aplica `data-modal-align="right"` si el botón tiene clase `.right`. Cuando pierde el foco hacia fuera del botón o del menú (por ejemplo al pulsar `Tab`), se cierra automáticamente.
+ *
+ * Sus estilos base en `Resources/Css/moduleJsStyle.css` están envueltos en `:where(.content-modal-menu)` con `z-index: var(--modal-menu-z, 900)`, permitiendo aplicar fondos, sombras, padding y bordes JIT directamente en `.content-modal-menu` sin usar `!important`.
+ *
+ * @note El nodo `.content-modal-menu` debe colocarse inmediatamente después (`nextElementSibling`) de su botón `.open-modal-menu` y comenzar con la clase `.hidden`.
+ * @note En dispositivos táctiles (`hover: none`), `.on-mouse` se ignora para hover y conmuta automáticamente a apertura por toque/clic.
+ * @note Al hacer scroll dentro del propio `.content-modal-menu` (menús largos), el menú permanece abierto; solo se cierra si se hace scroll en el documento o en otro contenedor padre.
+ *
+ * @attribute data-modal-align="right" - (Automático, generado en runtime) Aplicado sobre `.content-modal-menu` cuando el disparador tiene clase `.right` (y no `.left`) para alinear el contenido a la derecha.
+ *
+ * @css .open-modal-menu - Botón o elemento disparador obligatorio cuyo hermano siguiente debe ser `.content-modal-menu`.
+ * @css .open-modal-menu.active - Estado activo añadido al disparador mientras su menú está abierto (útil para rotar flechas o animar iconos).
+ * @css .open-modal-menu.animated - Activa animación GSAP suave en apertura y cierre (respeta `prefers-reduced-motion` y usa `killTweensOf`).
+ * @css .open-modal-menu.on-mouse - Activa apertura y cierre al pasar el cursor (`mouseenter`/`mouseleave` con retardo de `150 ms` para poder moverse hacia el panel) en dispositivos con puntero fino.
+ * @css .open-modal-menu.left - Alinea el borde izquierdo del menú con el botón (comportamiento por defecto si no es `.right`).
+ * @css .open-modal-menu.right - Alinea el borde derecho del menú con el borde derecho del botón activador.
+ * @css .open-modal-menu.bottom - Intenta desplegar el menú hacia arriba encima del botón (revierte hacia abajo automáticamente si no cabe en pantalla).
+ * @css .content-modal-menu - Panel desplegable flotante hermano del disparador (`position: fixed`, envuelto en `:where(.content-modal-menu)`).
+ * @css .hidden - Clase inicial obligatoria en `.content-modal-menu` para ocultarlo hasta su apertura.
+ *
+ * @cssvar --modal-menu-z - (Defecto: 900) Capa `z-index` aplicada a `:where(.content-modal-menu)`.
+ *
+ * @method modalMenu() - Registra la delegación global de hover, clic, foco, teclado y scroll; devuelve `{ closeAll, destroy }`.
+ * @method controller.closeAll(animate) - Cierra todos los `.content-modal-menu` abiertos (pasa `true` para animar con GSAP si corresponde).
+ * @method controller.destroy() - Cierra los menús abiertos, remueve todos los listeners globales y limpia `window.__fmeModalMenuBound`.
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; usado únicamente en disparadores con clase `.animated`).
  *
  * @example
- * // HTML - Activación por click (por defecto)
- * <button class="open-modal-menu left">Abrir</button>
- * <div class="content-modal-menu hidden">Contenido...</div>
+ * <!-- Barra de navegación con múltiples menús contextuales exclusivos (clic y hover) -->
+ * <!-- @desc Al abrir un menú o mover el foco con Tab, cualquier otro menú abierto en la barra se cierra automáticamente. -->
+ * <nav class="flex-row space-between center-v p15 back1 border-b-1">
+ *   <div class="flex-row gap15">
+ *     <div>
+ *       <button type="button" class="open-modal-menu on-mouse animated left p8 br8" aria-expanded="false">
+ *         Productos ▾
+ *       </button>
+ *       <div class="content-modal-menu hidden back1 p12 br12 border1 shadow wpx220">
+ *         <a href="/productos/web" class="block p8 br6">Aplicaciones Web</a>
+ *         <a href="/productos/cloud" class="block p8 br6">Servicios Cloud</a>
+ *         <a href="/productos/api" class="block p8 br6">API Pública</a>
+ *       </div>
+ *     </div>
+ *     <div>
+ *       <button type="button" class="open-modal-menu animated left p8 br8" aria-expanded="false">
+ *         Acciones ▾
+ *       </button>
+ *       <div class="content-modal-menu hidden back1 p12 br12 border1 shadow wpx200">
+ *         <button type="button" class="w100 p8 br6">Exportar CSV</button>
+ *         <button type="button" class="w100 p8 br6">Duplicar vista</button>
+ *       </div>
+ *     </div>
+ *   </div>
+ *
+ *   <div>
+ *     <button type="button" class="open-modal-menu right animated p8 br50 border1" aria-expanded="false">
+ *       Mi Perfil ▾
+ *     </button>
+ *     <div class="content-modal-menu hidden back1 p15 br12 border1 shadow wpx220">
+ *       <a href="/perfil" class="block p8 br6">Configuración</a>
+ *       <a href="/logout" class="block p8 br6 color-danger">Cerrar sesión</a>
+ *     </div>
+ *   </div>
+ * </nav>
  *
  * @example
- * // HTML - Activación por hover con animación GSAP
- * <button class="open-modal-menu on-mouse animated">Hover</button>
- * <div class="content-modal-menu hidden">Contenido...</div>
+ * <!-- Menú desplegado hacia arriba en barra inferior o footer (.bottom) -->
+ * <!-- @desc Posiciona el menú encima del disparador y se ajusta automáticamente al viewport si el espacio superior es insuficiente. -->
+ * <div class="p20">
+ *   <button type="button" class="open-modal-menu bottom right animated p10 br8 back2">
+ *     Opciones rápidas ▲
+ *   </button>
+ *   <div class="content-modal-menu hidden back1 p10 br10 border1 shadow wpx180">
+ *     <a href="#ayuda" class="block p8">Centro de ayuda</a>
+ *     <a href="#soporte" class="block p8">Contactar soporte</a>
+ *   </div>
+ * </div>
  *
- * @css .open-modal-menu - Botón activador del menú
- * @css .open-modal-menu.active - Estado activo del botón (para animación hamburguesa)
- * @css .open-modal-menu.animated - Activa animaciones GSAP en apertura y cierre
- * @css .content-modal-menu - Contenedor del menú (`--modal-menu-z`)
- * @css .hidden - Clase para ocultar el menú
- * @css .left/.right/.bottom - Modificadores de posición respecto al disparador
- * @css .on-mouse - Activa el modo hover en dispositivos con puntero fino
+ * @example
+ * // Personalizar z-index y cerrar menús programáticamente tras una acción
+ * // @desc Eleva --modal-menu-z por encima de cabeceras sticky y cierra menús abiertos al disparar un modal o navegación SPA.
+ * // CSS:
+ * // :root { --modal-menu-z: 1200; }
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {{ closeAll: Function, destroy: Function }|null}
+ * const menuCtrl = modalMenu();
+ * document.querySelectorAll('.content-modal-menu a').forEach((link) => {
+ *   link.addEventListener('click', () => menuCtrl?.closeAll(true));
+ * });
+ *
+ * @returns {{ closeAll: Function, destroy: Function }|null} Controlador singleton o `null` fuera del navegador.
  */
 
 const _mmAnimConfig = {

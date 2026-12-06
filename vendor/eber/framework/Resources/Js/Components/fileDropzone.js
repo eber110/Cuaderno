@@ -1,17 +1,107 @@
 /**
- * Dropzone Universal de Archivos (.file-dropzone).
- * Transforma `<input type="file">` en un área táctil/arrastrable con soporte para límites `"0"`
- * (sin límite), validación con toast, reenvío de clases, prevención de flicker en `dragleave`,
- * sincronización con `form.reset()`, delegación de borrado y limpieza de `FloatingScroll`.
+ * Zona Dropzone universal de archivos con validación MIME, límites `"0"` ilimitados y lista interactiva.
  *
  * @function fileDropzone
- * @description Mejora inputs `.file-dropzone` preservando el input nativo sincronizado vía DataTransfer.
+ * @description Mejora `<input type="file" class="file-dropzone">` generando un área táctil y
+ *              arrastrable `.ui-dropzone-area` libre de parpadeos (`dragDepth` en `dragleave`),
+ *              accesible mediante `Enter`/`Space` y sincronizada con `input.files` vía `DataTransfer`
+ *              (incluido `form.reset()`). Valida extensiones/MIME declarados en `accept`, cantidad
+ *              máxima (`data-max-files`, donde `'0'` significa sin límite) y tamaño en MB
+ *              (`data-max-size`, `'0'` ilimitado) notificando errores mediante `toast()`, renderiza
+ *              tarjetas seguras con badge de extensión `.ui-dropzone-badge`, peso formateado y botón
+ *              de borrado delegado `.ui-dropzone-remove` con `FloatingScroll`.
+ *
+ * @note Pasar `data-max-files="0"` o `data-max-size="0"` desactiva explícitamente ese límite sin
+ *       recurrir al valor predeterminado (`5` archivos / `10 MB`). Sin `multiple`, acepta solo 1 archivo.
+ * @note Soporta personalización visual directa desde HTML con `data-border-style`, `data-min-height`,
+ *       `data-icon-size`, `data-subtext` y los tokens `ui-trigger`, `ui-surface` y `ui-accent`.
  *
  * @example
- * <input type="file" name="docs[]" multiple accept=".pdf,.zip,image/*" class="file-dropzone" data-max-files="5" data-max-size="10">
+ * // @title Dropzone múltiple de documentos PDF/ZIP e imágenes con límites y subtítulo propio
+ * // @desc Acepta hasta 5 archivos de 10 MB c/u validando `accept`, mostrando badge y tamaño de cada ítem.
+ * <input type="file"
+ *        name="adjuntos[]"
+ *        multiple
+ *        accept=".pdf,.zip,image/*"
+ *        class="file-dropzone"
+ *        placeholder="Suelta tus comprobantes o haz clic aquí"
+ *        data-subtext="Formatos admitidos: PDF, ZIP e imágenes hasta 10 MB"
+ *        data-max-files="5"
+ *        data-max-size="10">
  *
- * @css .ui-dropzone-wrap, .ui-dropzone-area, .ui-dropzone-list, .ui-dropzone-item, .ui-dropzone-badge, .ui-dropzone-remove
- * @requires window.FmeUi (opcional, con respaldo integrado)
+ * @example
+ * // @title Carga masiva sin límite de cantidad ("0") y personalización visual de borde/tarjetas
+ * // @desc Configura borde punteado de 160 px de altura, icono de 32 px y tarjetas/badges estilizados.
+ * <input type="file"
+ *        name="importacion[]"
+ *        multiple
+ *        accept=".csv,.json"
+ *        class="file-dropzone"
+ *        placeholder="Importar lotes CSV/JSON sin límite"
+ *        data-max-files="0"
+ *        data-max-size="0"
+ *        data-border-style="dotted"
+ *        data-min-height="160"
+ *        data-icon-size="32"
+ *        ui-trigger="br12"
+ *        ui-surface="card p10"
+ *        ui-accent="back-primary color-white">
+ *
+ * @example
+ * // @title Registro en jsConfig.json y validación al seleccionar/eliminar archivos
+ * // @desc Habilita el dropzone globalmente y escucha `change` sobre el `<input>` sincronizado.
+ * // En jsConfig.json -> functions.defer:
+ * // "fileDropzone": []
+ *
+ * import { fileDropzone } from './Components/fileDropzone.js';
+ * const dzCtrl = fileDropzone();
+ * document.querySelector('[name="adjuntos[]"]')?.addEventListener('change', (ev) => {
+ *   console.log('Total adjuntos:', ev.target.files.length);
+ * });
+ *
+ * @css .file-dropzone - Clase requerida en el `<input type="file">` origen
+ * @css .ui-dropzone-wrap - Wrapper principal que agrupa el área de carga y el listado de archivos
+ * @css .ui-dropzone-area - Zona clickable y de soltado `role="button"` con variables `--ui-dropzone-*`
+ * @css .is-dragover - Estado visual activo mientras se arrastran archivos sobre `.ui-dropzone-area`
+ * @css .ui-dropzone-icon - Contenedor del icono SVG superior redimensionable con `data-icon-size`
+ * @css .ui-dropzone-title - Título principal del área proveniente de `placeholder` o `t('dropzone_hint')`
+ * @css .ui-dropzone-sub - Subtítulo con reglas detectadas automáticamente o texto de `data-subtext`
+ * @css .ui-dropzone-list - Contenedor scrolleable de filas de archivos seleccionados
+ * @css .is-empty - Estado de `.ui-dropzone-list` cuando no hay archivos adjuntos
+ * @css .is-inline-preview - Modificador usado en vista previa incrustada dentro de Frame Studio
+ * @css .ui-dropzone-item - Cada tarjeta/fila de archivo seleccionado (recibe clases de `ui-surface`)
+ * @css .ui-dropzone-item-main - Bloque izquierdo con badge de extensión y metadatos del archivo
+ * @css .ui-dropzone-badge - Etiqueta en mayúsculas con la extensión (`PDF`, `PNG`, `FILE`; recibe `ui-accent`)
+ * @css .ui-dropzone-item-info - Contenedor vertical con nombre y peso del archivo
+ * @css .ui-dropzone-item-name - Nombre completo seguro del archivo (`textContent`)
+ * @css .ui-dropzone-item-size - Peso legible calculado en B, KB o MB
+ * @css .ui-dropzone-remove - Botón de borrado por fila atendido por delegación única
+ *
+ * @cssvar --ui-dropzone-border-style - Estilo de borde CSS asignado desde `data-border-style`
+ * @cssvar --ui-dropzone-min-height - Altura mínima CSS asignada desde `data-min-height`
+ *
+ * @attribute multiple - Habilita selección y acumulación de múltiples archivos (opcional)
+ * @attribute accept - Reglas de extensión o MIME separadas por coma validadas al soltar o elegir (opcional)
+ * @attribute placeholder - Texto principal dentro del área Dropzone (opcional)
+ * @attribute disabled - Bloquea clics, teclado y arrastre añadiendo `aria-disabled="true"` (opcional)
+ * @attribute data-max-files - Tope de archivos en modo `multiple`; `'0'` deshabilita el límite (default: `'5'`)
+ * @attribute data-max-size - Peso máximo por archivo en MB; `'0'` deshabilita el límite (default: `'10'`)
+ * @attribute data-subtext - Subtítulo informativo fijo en lugar de las reglas generadas (opcional)
+ * @attribute data-border-style - Estilo del borde del área: `'dashed'`, `'solid'`, `'dotted'` o `'none'` (opcional)
+ * @attribute data-min-height - Altura mínima entera en píxeles para el área de soltado (opcional)
+ * @attribute data-icon-size - Tamaño cuadrado del icono SVG entre `12` y `64` px (opcional)
+ * @attribute ui-trigger - Clases CSS aplicadas al área `.ui-dropzone-area` (opcional)
+ * @attribute ui-surface - Clases CSS aplicadas a cada fila `.ui-dropzone-item` (opcional)
+ * @attribute ui-accent - Clases CSS aplicadas a cada insignia `.ui-dropzone-badge` (opcional)
+ * @attribute data-dropzone-initialized - Atributo interno `'true'` que evita doble enlace
+ * @attribute data-file-index - Índice de archivo guardado internamente en cada botón `.ui-dropzone-remove`
+ *
+ * @method refresh() - Escanea e inicializa nuevos `<input class="file-dropzone">` dinámicos
+ * @method destroy() - Limpia las banderas y referencias globales del controlador
+ *
+ * @event fme:renderInlinePreview - Escuchado en el input para renderizar archivos de ejemplo en Studio
+ *
+ * @requires uiFormUtils - Reenvío de clases, `FloatingScroll`, iconos y utilidades `--ui-*` (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador del dropzone
  */
 

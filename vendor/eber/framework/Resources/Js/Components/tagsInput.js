@@ -1,17 +1,83 @@
 /**
- * Input de Etiquetas / Chips Interactivos (.tags-input).
- * Convierte un input de texto en un campo multi-etiqueta con píldoras táctiles,
- * delegación única, `DocumentFragment`, concatenación segura en `paste` y `:where(.ui-tag-remove)`.
+ * Campo multi-etiqueta con píldoras táctiles, detección por delimitador, pegado en lote y límite configurable.
  *
  * @function tagsInput
- * @description Mejora inputs `.tags-input` sincronizando valores separados por delimitador
- *              en el input original para envío estándar de formularios.
+ * @description Transforma `<input class="tags-input">` en contenedores `.ui-tags-box` con chips
+ *              eliminables (`.ui-tag-chip`) y entrada integrada `.ui-tags-entry`. Sincroniza los
+ *              valores únicos (insensible a mayúsculas) separados por `data-separator` en el input
+ *              original para su envío normal en formularios. Soporta creación con `Enter`, tecla
+ *              delimitadora, pérdida de foco (`blur`) y pegado múltiple (`Ctrl+V` con separadores),
+ *              eliminación con `Backspace` sobre entrada vacía o botón `.ui-tag-remove`, aviso toast
+ *              al superar `data-max-tags`, modo solo lectura (`disabled`/`readonly`) y `FloatingScroll`.
+ *
+ * @note Define `data-max-tags="0"` para permitir etiquetas ilimitadas; cualquier entero positivo limita
+ *       la cantidad de chips y oculta `.ui-tags-entry` al alcanzar el tope mostrando un `toast` de alerta.
+ * @note `ui-accent` inyecta clases utilitarias directamente sobre cada `.ui-tag-chip` generado (ej. `back-primary color-white`).
  *
  * @example
- * <input type="text" name="tags" class="tags-input" value="PHP,JS" data-max-tags="8" data-separator=",">
+ * // @title Etiquetas técnicas precargadas con separador coma y límite máximo
+ * // @desc Carga chips iniciales desde `value`, limita a 8 etiquetas y colorea las píldoras con `ui-accent`.
+ * <input type="text"
+ *        name="skills"
+ *        class="tags-input"
+ *        value="PHP,JavaScript,SQL,CSS"
+ *        placeholder="Añade una tecnología y pulsa Enter o coma..."
+ *        data-max-tags="8"
+ *        data-separator=","
+ *        ui-trigger="br8 p8"
+ *        ui-accent="back-primary color-white">
  *
- * @css .ui-tags-box, .ui-tag-chip, .ui-tag-remove, .ui-tags-entry
- * @requires window.FmeUi (opcional, con respaldo integrado)
+ * @example
+ * // @title Correos separados por punto y coma sin límite y estado solo lectura
+ * // @desc Cambia el delimitador a `;`, desactiva el tope (`0`) y muestra otro bloque de lectura únicamente.
+ * <div class="flex-column gap15">
+ *   <input type="text"
+ *          name="destinatarios"
+ *          class="tags-input"
+ *          value="ana@empresa.com;luis@empresa.com"
+ *          placeholder="Pega una lista separada por ;"
+ *          data-separator=";"
+ *          data-max-tags="0">
+ *   <input type="text"
+ *          name="etiquetas_fijas"
+ *          class="tags-input"
+ *          value="Producción,Verificado,v2"
+ *          readonly>
+ * </div>
+ *
+ * @example
+ * // @title Registro en jsConfig.json y reacción a cambios de etiquetas
+ * // @desc Habilita `tagsInput` globalmente y escucha `change` sobre el `<input>` sincronizado.
+ * // En jsConfig.json -> functions.defer:
+ * // "tagsInput": []
+ *
+ * import { tagsInput } from './Components/tagsInput.js';
+ * const tagsCtrl = tagsInput();
+ * document.querySelector('[name="skills"]')?.addEventListener('change', (ev) => {
+ *   console.log('Etiquetas actuales:', ev.target.value.split(','));
+ * });
+ *
+ * @css .tags-input - Clase requerida en el `<input>` origen que mantiene la cadena final serializada
+ * @css .ui-tags-box - Contenedor visual interactivo generado inmediatamente después del `<input>`
+ * @css .ui-tag-chip - Cada píldora/etiqueta renderizada con su texto y botón de borrado
+ * @css .ui-tag-remove - Botón de eliminación dentro de cada chip con icono SVG
+ * @css .ui-tags-entry - Campo de texto interno donde el usuario teclea o pega nuevas etiquetas
+ * @css .is-hidden - Oculta `.ui-tags-entry` cuando está deshabilitado o se alcanzó `data-max-tags`
+ *
+ * @attribute data-separator - Carácter separador entre etiquetas al serializar y pegar en lote (default: `','`)
+ * @attribute data-max-tags - Tope de etiquetas permitidas; usar `'0'` para ilimitadas (default: `'10'`)
+ * @attribute placeholder - Texto de ayuda mostrado dentro de `.ui-tags-entry` (opcional)
+ * @attribute disabled - Deshabilita edición y oculta botones `.ui-tag-remove` (opcional)
+ * @attribute readonly - Mantiene las etiquetas legibles impidiendo altas o bajas (opcional)
+ * @attribute ui-trigger - Clases CSS aplicadas al contenedor `.ui-tags-box` (opcional)
+ * @attribute ui-accent - Clases CSS aplicadas individualmente a cada chip `.ui-tag-chip` (opcional)
+ * @attribute data-tags-initialized - Atributo interno `'true'` para impedir doble montaje
+ * @attribute data-tag-index - Índice de posición asignado a cada botón `.ui-tag-remove`
+ *
+ * @method refresh() - Inicializa campos `.tags-input` inyectados dinámicamente
+ * @method destroy() - Limpia las referencias y banderas globales del controlador
+ *
+ * @requires uiFormUtils - Copia de variables `--ui-*`, `forwardInputClasses` y `FloatingScroll` (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador de etiquetas
  */
 

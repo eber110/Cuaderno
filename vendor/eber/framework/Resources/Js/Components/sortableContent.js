@@ -1,29 +1,128 @@
 /**
- * Reordenamiento Drag & Drop (mouse y táctil) con soporte de bloques colapsables y sincronización de índices.
+ * Sistema de listas reordenables Drag & Drop (mouse y táctil) con animación FLIP, auto-scroll y acordeón de bloques.
  *
  * @function sortableContent
- * @description Permite reordenar ítems `.sortable-item` dentro de `.sortable-container` o `[data-sortable]` con soporte táctil y acordeón opcional.
+ * @description Permite reordenar ítems directos `.sortable-item` dentro de contenedores `.sortable-container`
+ *              o `[data-sortable]` con soporte completo para mouse (umbral `4 px`) y pantallas táctiles
+ *              (retardo anti-scroll de `500 ms` con vibración háptica opcional), clon flotante posicionado por
+ *              GPU (`translate3d`), transición FLIP optimizada en un único reflow para hermanos afectados,
+ *              auto-scroll suave en los bordes del viewport o padre scrolleable y soporte de listas anidadas
+ *              sin interferir entre sí. Integra gestión de bloques colapsables (`.content-block` o
+ *              `[data-collapsible]`) suavizada con GSAP, reindexación automática de `name`/`id`/`for`/`data-*`,
+ *              badge de estado `.sortable-sync-badge`, actualización optimista en vistas previas y emisión de
+ *              eventos `sortableChange` y `sortableUpdated`.
+ *
+ * @note Únicamente los elementos agarrados desde `.drag-handle` o `[data-drag-handle]` inician el arrastre;
+ *       se excluyen automáticamente clics sobre controles interactivos (`input`, `textarea`, `select`, `button`,
+ *       `a`, `[contenteditable]`, `.checkbox-switch`).
+ * @note El acordeón exclusivo de bloques persiste temporalmente el ID abierto en `sessionStorage`
+ *       (`active_content_block_id`) y enfoca automáticamente el primer título en bloques recién añadidos.
  *
  * @example
- * // HTML - Lista reordenable con bloques colapsables
- * <div class="sortable-container" data-sortable="bloques">
- *   <div class="sortable-item content-block is-open" id="bloque-1">
- *     <div class="content-item-header">Bloque 1</div>
- *     <div class="content-item-body">Contenido editable...</div>
- *   </div>
- *   <div class="sortable-item content-block is-collapsed" id="bloque-2">
- *     <div class="content-item-header">Bloque 2</div>
- *     <div class="content-item-body">Contenido editable...</div>
+ * // @title Lista de bloques editables colapsables con manijas drag-handle
+ * // @desc Permite arrastrar bloques desde `[data-drag-handle]`, expandir uno a la vez y actualizar cabeceras en vivo.
+ * <div class="sortable-container flex-column gap10" data-sortable="bloques" data-sortable-accordion="true">
+ *   <article class="sortable-item content-block is-open" id="content-item-0" data-type="link">
+ *     <header class="content-item-header" data-sortable-header="true">
+ *       <span class="drag-handle" data-drag-handle="true">⋮⋮</span>
+ *       <span class="item-title-label" data-sortable-title-label="true">Enlace - Documentación</span>
+ *     </header>
+ *     <div class="content-item-body" data-sortable-body="true">
+ *       <input type="text" name="content[0][title]" value="Documentación" data-sortable-title-input="true">
+ *     </div>
+ *   </article>
+ *   <article class="sortable-item content-block is-collapsed" id="content-item-1" data-type="link">
+ *     <header class="content-item-header" data-sortable-header="true">
+ *       <span class="drag-handle" data-drag-handle="true">⋮⋮</span>
+ *       <span class="item-title-label" data-sortable-title-label="true">Enlace - Repositorio</span>
+ *     </header>
+ *     <div class="content-item-body" data-sortable-body="true">
+ *       <input type="text" name="content[1][title]" value="Repositorio" data-sortable-title-input="true">
+ *     </div>
+ *   </article>
+ * </div>
+ *
+ * @example
+ * // @title Listas anidadas independientes usando data-sortable-list
+ * // @desc `_scGetDirectItems` aísla los hijos directos de cada lista evitando que ítems internos se mezclen con el padre.
+ * <div class="sortable-container" data-sortable="grupos">
+ *   <div class="sortable-item card p15">
+ *     <span class="drag-handle">⋮⋮</span> Grupo Principal A
+ *     <ul class="sortable-container mt10" data-sortable-list="sub-a">
+ *       <li class="sortable-item"><span class="drag-handle">⋮</span> Sub-elemento 1</li>
+ *       <li class="sortable-item"><span class="drag-handle">⋮</span> Sub-elemento 2</li>
+ *       <li class="sortable-item"><span class="drag-handle">⋮</span> Sub-elemento 3</li>
+ *       <li class="sortable-item"><span class="drag-handle">⋮</span> Sub-elemento 4</li>
+ *     </ul>
  *   </div>
  * </div>
  *
- * @css .sortable-container - Contenedor padre de los elementos reordenables
- * @css .sortable-item - Cada elemento arrastrable dentro de la lista
- * @css .content-block - Habilita comportamiento de bloque expandible/colapsable
- * @attribute data-sortable - Marca un contenedor reordenable y su identificador (opcional)
- * @requires gsap - GreenSock Animation Platform (opcional, para suavizar apertura/cierre)
+ * @example
+ * // @title Registro en jsConfig.json, control expand/collapse y evento sortableChange
+ * // @desc Activa `sortableContent` al cargar y sincroniza el nuevo orden hacia el servidor al recibir `sortableChange`.
+ * // En jsConfig.json -> functions.defer:
+ * // "sortableContent": []
  *
- * @returns {{ init: Function, initContainer: Function, expand: Function, collapse: Function, refresh: Function, destroy: Function }|undefined}
+ * import { sortableContent } from './Components/sortableContent.js';
+ * const scApi = sortableContent();
+ * document.querySelector('[data-sortable="bloques"]')?.addEventListener('sortableChange', (ev) => {
+ *   console.log('Nuevo orden en contenedor:', ev.detail.container, ev.detail.oldIndices);
+ * });
+ * scApi?.expand(document.getElementById('content-item-1'), true, true);
+ *
+ * @css .sortable-container - Selector principal que define un ámbito independiente de reordenamiento
+ * @css #sortable-content-list - Lista especializada de bloques de contenido con sincronización optimista en vivo
+ * @css #sortable-rrss-list - Lista especializada para reordenamiento de enlaces/iconos sociales
+ * @css .sortable-item - Cada elemento movible directo perteneciente al contenedor padre más cercano
+ * @css .drag-handle - Zona de agarre exclusiva permitida para iniciar el arrastre de un `.sortable-item`
+ * @css .dragging - Aplicada al ítem original mientras su clon flotante está en movimiento
+ * @css .is-drop-placeholder - Estilo de marcador hueco aplicado al ítem original en la lista
+ * @css .sortable-floating-avatar - Clon flotante elevado en `document.body` siguiendo el puntero con `translate3d`
+ * @css .is-sorting-items - Aplicada a `<body>` durante el arrastre para cursor/deshabilitar selección de texto
+ * @css .content-block - Habilita apertura/cierre tipo acordeón en `.sortable-item`
+ * @css .is-open - Estado expandido de un bloque `.content-block` o `[data-collapsible]`
+ * @css .is-collapsed - Estado contraído que oculta `.content-item-body`
+ * @css .content-item-header - Barra superior clickable que alterna entre `.is-open` y `.is-collapsed`
+ * @css .content-item-body - Cuerpo colapsable animado al abrir o cerrar un bloque
+ * @css .item-title-label - Texto en cabecera actualizado en tiempo real al editar títulos, URL o tipo
+ * @css .sortable-sync-badge - Badge temporal insertado sobre la lista mostrando estado de guardado
+ * @css .is-done - Estado verde de confirmación en `.sortable-sync-badge`
+ * @css .is-error - Estado de error en `.sortable-sync-badge`
+ * @css .is-leaving - Animación de salida aplicada antes de remover `.sortable-sync-badge`
+ * @css .item-syncing - Marca temporal sobre el bloque movido mientras dura la transición de guardado
+ *
+ * @attribute data-sortable - Alternativa declarativa a `.sortable-container` para registrar la lista (opcional)
+ * @attribute data-sortable-list - Selector atributo alternativo reconocido para sub-listas ordenables (opcional)
+ * @attribute data-drag-handle - Alternativa declarativa a `.drag-handle` para habilitar el agarre (opcional)
+ * @attribute data-collapsible - Alternativa a `.content-block` para permitir acordeón al hacer clic en cabecera (opcional)
+ * @attribute data-sortable-accordion - Habilita restauración y persistencia de bloque abierto en listas genéricas (opcional)
+ * @attribute data-sortable-header - Alternativa declarativa a `.content-item-header` (opcional)
+ * @attribute data-sortable-body - Alternativa declarativa a `.content-item-body` (opcional)
+ * @attribute data-sortable-title-label - Alternativa a `.item-title-label` para sincronizar título en vivo (opcional)
+ * @attribute data-sortable-title-input - Alternativa a `input[name*="[title]"]` como fuente de título en tiempo real (opcional)
+ * @attribute data-sortable-focus - Elemento enfocado automáticamente al expandir nuevos bloques añadidos (opcional)
+ * @attribute data-sortable-add-btn - Botón cuyo clic guarda `open_new_block_on_load` en `sessionStorage` (opcional)
+ * @attribute data-type - Tipo de bloque que gobierna el formato de cabecera (`product_group`, `banner`, `text`, `separator`, `product`, `campaign`, `title`, `video`, `link`)
+ * @attribute data-block-id - Identificador sincronizado en vistas previas para reordenamiento optimista DOM (opcional)
+ * @attribute data-content-index - Índice de contenido actualizado automáticamente en nodos de vista previa (opcional)
+ * @attribute data-rrss-name - Nombre de red social usado al reordenar iconos en vistas previas (opcional)
+ * @attribute data-sortable-bound - Atributo interno `'true'` que evita doble enlace sobre el mismo contenedor
+ *
+ * @method initContainer(container) - Vincula drag & drop manualmente a un nodo contenedor puntual
+ * @method expand(item, focusTitle, animate) - Expande un bloque colapsando sus hermanos directos del mismo contenedor
+ * @method collapse(item, animate, clearActive) - Contrae un bloque limpiando opcionalmente su clave activa
+ * @method refresh() - Escanea e inicializa nuevos contenedores sortables incorporados dinámicamente
+ * @method destroy() - Destruye instancias, listeners globales, aborta arrastres en curso y limpia banderas
+ *
+ * @event sortableChange - Disparado en el contenedor tras cambiar orden con `{ item, container, oldIndices }`
+ * @event sortableUpdated - Disparado en `document` simultáneamente con `{ item, container, oldIndices }`
+ * @event designDraftStateChanged - Emitido en `document` indicando cambios sin guardar `{ hasDraft: true }`
+ * @event previewUpdated - Escuchado en `document` para reenlazar contenedores tras recargas
+ * @event remoteContentUpdated - Escuchado en `document` tras cargar contenido remoto
+ * @event designDraftDiscarded - Escuchado en `document` para reinicializar listas tras descartar borrador
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional, suaviza expansión/colapso de bloques)
+ * @returns {{ init: Function, initContainer: Function, expand: Function, collapse: Function, refresh: Function, destroy: Function }|undefined} API de listas ordenables
  */
 
 const _SC_CONTAINER_SELECTOR =

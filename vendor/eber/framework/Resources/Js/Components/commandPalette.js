@@ -1,31 +1,90 @@
 /**
- * Paleta de comandos rápida (Command Palette) activada por `Ctrl+K` / `Cmd+K`
- * o disparadores `[data-command-open]`, con búsqueda en vivo y navegación por teclado.
- *
  * @function commandPalette
- * @description Inicializa la paleta de comandos `.fme-command-palette` / `[data-command-palette]` con atajo `Ctrl+K`/`Cmd+K` y estilos mockup en `:where(.fme-command-*)`.
+ * @description Paleta de comandos rápida (`Ctrl+K` / `Cmd+K` o clic en `[data-command-open]`) con búsqueda instantánea multi-campo (`label`, `description`, `group`, `keywords`), navegación por teclado (`ArrowUp`/`ArrowDown`/`Enter`/`Escape`/`Tab` trap) y accesibilidad ARIA (`role="dialog"`, `role="combobox"`, `role="listbox"`).
+ *
+ * Permite declarar comandos tanto mediante nodos HTML `[data-command-item]` como mediante un bloque JSON embebido `<script type="application/json" data-command-items>`. Al seleccionar un comando con `data-href` seguro (rutas relativas `/` o `http(s)://`), navega automáticamente; si usa `data-action`, dispara el evento `fme:command` en `document`.
+ *
+ * Sus estilos en `Resources/Css/moduleJsStyle.css` están envueltos en `:where(.fme-command-*)` para mantener especificidad `(0,0,0)` y heredan `--body` y `--text-primary` del tema activo.
+ *
+ * @note Por seguridad, `_cpIsSafeHref` bloquea URLs peligrosas (`javascript:`, `//`, `/\`) permitiendo solo rutas internas `/` o `http(s)://`.
+ * @note El overlay se crea dinámicamente en `document.body`, bloquea el scroll del `body` mientras está abierto y devuelve el foco al elemento disparador al cerrarse.
+ * @note Admite múltiples paletas en una misma aplicación indicando el selector objetivo en `data-command-open="#otraPaleta"` o llamando a `window.openCommandPalette('#otraPaleta')`.
+ *
+ * @attribute data-command-palette - (Requerido si no usas `.fme-command-palette`) Marca el contenedor fuente oculto donde residen los comandos de la aplicación.
+ * @attribute data-command-open="selector" - (Opcional) Colócalo en cualquier botón de cabecera o búsqueda para abrir la paleta al hacer clic; si lleva un selector (ej. `"#adminPalette"`), abre esa paleta específica.
+ * @attribute data-placeholder="Texto..." - (Opcional) Sobrescribe el placeholder del `<input type="search">` interno de la paleta (defecto vía `t('command_placeholder')`).
+ * @attribute data-command-items - (Opcional) Atributo en `<script type="application/json" data-command-items>` dentro de la paleta para definir un arreglo JSON `[{ label, description, href, action, group, keywords }]`.
+ * @attribute data-command-item - (Requerido en ítems HTML) Define cada fila de comando dentro de `.fme-command-palette`.
+ * @attribute data-label="Texto" - (Opcional) Título visible del comando cuando prefieres separarlo del `textContent` del nodo.
+ * @attribute data-description="Detalle" - (Opcional) Subtítulo descriptivo mostrado debajo del título en la lista de comandos.
+ * @attribute data-href="/ruta" - (Opcional) Ruta segura a la que navegará `window.location.assign()` al seleccionar el comando.
+ * @attribute data-action="nombre-accion" - (Opcional) Identificador de acción enviado en `event.detail.action` del evento `fme:command` cuando el comando no navega por URL.
+ * @attribute data-group="Sección" - (Opcional) Etiqueta tipo badge alineada a la derecha (ej. `"Navegación"`, `"Sistema"`, `"Cuenta"`).
+ * @attribute data-keywords="sinonimos" - (Opcional) Palabras clave adicionales ocultas para mejorar coincidencias al buscar.
+ *
+ * @css .fme-command-palette - Contenedor fuente declarativo (recoméndase añadir `.hidden` para ocultarlo en la vista).
+ * @css .fme-command-overlay - Overlay modal centrado en la parte superior con fondo desenfocado.
+ * @css .fme-command-dialog - Caja de diálogo de la paleta (`max-width: 560px`, `role="dialog"`).
+ * @css .fme-command-input - Campo de búsqueda superior (`role="combobox"`).
+ * @css .fme-command-list - Lista scrolleable de resultados (`max-height: 320px`, `role="listbox"`).
+ * @css .fme-command-item - Botón de fila de comando (contiene `.fme-command-item-content`, `.fme-command-item-title`, `.fme-command-item-desc`, `.fme-command-item-group`).
+ * @css .fme-command-item.is-active - Estado resaltado del comando actualmente seleccionado por teclado o cursor.
+ * @css .fme-command-empty - Mensaje centrado mostrado cuando la búsqueda no arroja resultados.
+ *
+ * @cssvar --body - (Defecto: #ffffff) Color de fondo del diálogo `.fme-command-dialog`.
+ * @cssvar --text-primary - (Defecto: #111827) Color de texto principal en input e ítems.
+ *
+ * @method commandPalette() - Registra el atajo `Ctrl+K`/`Cmd+K`, listeners de apertura y devuelve `{ open, close, destroy }`.
+ * @method openCommandPalette(rootSelector) - Abre (o cierra si ya está abierta) la paleta indicada por selector o nodo DOM. Disponible en `window.openCommandPalette`.
+ * @method closeCommandPalette() - Cierra la paleta activa y restaura el foco. Disponible en `window.closeCommandPalette`.
+ * @method controller.destroy() - Cierra la paleta y elimina todos los listeners globales y referencias en `window`.
+ *
+ * @event fme:command - [emite] Disparado en `document` al ejecutar un comando sin `data-href`; `event.detail` contiene `{ label, description, href, action, group, keywords }`.
+ *
+ * @requires lang - Traducciones opcionales vía `t()` (`command_palette`, `command_placeholder`, `command_search`, `no_commands`).
  *
  * @example
- * // HTML - Paleta declarativa con botón disparador y comandos
- * <button type="button" data-command-open>Buscar comando (Ctrl+K)</button>
- * <div class="fme-command-palette hidden" data-command-palette>
- *   <div data-command-item data-href="/dashboard" data-keywords="inicio panel">Ir al Panel</div>
- *   <div data-command-item data-action="toggle-theme" data-keywords="oscuro claro">Cambiar Tema</div>
+ * <!-- Paleta multi-grupo con enlaces data-href y acciones data-action -->
+ * <!-- @desc Define múltiples grupos de comandos buscables por título, descripción y keywords ocultas con atajo Ctrl+K. -->
+ * <button type="button" class="p8 pl15 pr15 br8 border1" data-command-open>
+ *   Buscar comando (Ctrl+K)
+ * </button>
+ *
+ * <div class="fme-command-palette hidden" data-command-palette data-placeholder="Ir a módulo o ejecutar acción...">
+ *   <div data-command-item data-href="/dashboard" data-group="Navegación" data-description="Resumen de métricas generales" data-keywords="inicio home metricas">Panel principal</div>
+ *   <div data-command-item data-href="/usuarios" data-group="Navegación" data-description="Administrar cuentas y roles" data-keywords="users clientes">Gestión de usuarios</div>
+ *   <div data-command-item data-action="toggle-theme" data-group="Sistema" data-description="Alternar entre modo claro y oscuro" data-keywords="dark light tema">Cambiar tema visual</div>
+ *   <div data-command-item data-action="clear-cache" data-group="Sistema" data-description="Purgar caché de vistas compiladas" data-keywords="limpiar cache">Limpiar caché</div>
  * </div>
  *
- * @css .fme-command-palette - Contenedor fuente de comandos
- * @css .fme-command-overlay - Modal overlay de la paleta (generado)
- * @css .fme-command-dialog - Contenedor principal de la paleta (`role="dialog"`)
- * @css .fme-command-input - Campo de búsqueda (`role="combobox"`)
- * @css .fme-command-list - Lista de opciones (`role="listbox"`)
- * @css .fme-command-item - Cada fila de comando (estado activo `.is-active`)
- * @css .fme-command-empty - Mensaje cuando no hay coincidencias
- * @attribute data-command-palette - Activa la paleta de comandos
- * @attribute data-command-open - Abre la paleta al hacer clic
- * @attribute data-command-item - Define cada acción disponible (`data-href`, `data-action`, `data-keywords`, `data-group`)
- * @requires lang - Traducciones opcionales vía `t()` (`command_palette`, `command_placeholder`, `command_search`, `no_commands`)
+ * @example
+ * <!-- Paleta alimentada por JSON embebido y apertura dedicada -->
+ * <!-- @desc Ideal cuando los comandos provienen de PHP/API y se serializan en JSON sin generar múltiples divs ocultos. -->
+ * <button type="button" data-command-open="#paletteProyectos">Cambiar de proyecto</button>
+ * <div id="paletteProyectos" class="fme-command-palette hidden" data-placeholder="Filtrar proyectos...">
+ *   <script type="application/json" data-command-items>
+ *     [
+ *       { "label": "E-commerce Principal", "description": "Producción · v2.4", "href": "/proyectos/1", "group": "Activos", "keywords": "tienda ventas" },
+ *       { "label": "Portal Clientes", "description": "Staging · v1.9", "href": "/proyectos/2", "group": "Activos", "keywords": "soporte tickets" },
+ *       { "label": "Nuevo Proyecto", "description": "Abrir asistente de creación", "action": "create-project", "group": "Acciones", "keywords": "crear nuevo" }
+ *     ]
+ *   </script>
+ * </div>
  *
- * @returns {{ open: Function, close: Function, destroy: Function }|null}
+ * @example
+ * // Escuchar el evento fme:command para ejecutar acciones JS personalizadas
+ * // @desc Conecta los comandos data-action con funciones del framework o lógica de negocio de la vista.
+ * document.addEventListener('fme:command', async (e) => {
+ *   const { action, label } = e.detail;
+ *   if (action === 'toggle-theme') {
+ *     document.querySelector('.dark-mode-toggle')?.click();
+ *   } else if (action === 'clear-cache') {
+ *     await httpRequest('/api/cache/clear', { method: 'POST' });
+ *     console.log(`Ejecutado: ${label}`);
+ *   }
+ * });
+ *
+ * @returns {{ open: Function, close: Function, destroy: Function }|null} Controlador singleton o `null` fuera del navegador.
  */
 
 let _cpActiveController = null;

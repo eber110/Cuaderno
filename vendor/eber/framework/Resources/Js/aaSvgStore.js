@@ -1,22 +1,51 @@
 /**
- * Gestor asíncrono de iconos SVG con caché en memoria desde /App/Rsc/Ico/.
- *
  * @module aaSvgStore
- * @description Carga y cachea iconos SVG en memoria para renderizarlos dinámicamente con clases y transformaciones seguras.
+ * @description Gestor asíncrono del núcleo que carga iconos SVG desde `/App/Rsc/Ico/`, los cachea en memoria compartida mediante `Map` y devuelve el marcado `<svg>` saneado listo para insertar en el DOM.
  *
- * @param {string} name_icon - Nombre del archivo SVG sin extensión (ej. 'heart-fill')
- * @param {string} [classNames=''] - Clases CSS aplicadas al elemento `<svg>` generado
- * @param {string} [transform=''] - Transformación CSS/SVG aplicada al primer `<path>`
+ * Evita solicitudes de red duplicadas cuando varios componentes (toasts, notificaciones, botones de copiar o bloques de código) solicitan el mismo icono simultáneamente, ya que almacena la promesa en curso y elimina la entrada automáticamente si el archivo no existe o es inválido.
+ *
+ * El elemento `<svg>` generado usa `fill="currentColor"` y tamaño `1em`, por lo que hereda automáticamente el color de texto (`color`) y escala con la tipografía o utilidades JIT de la vista (`.color2`, `.x25`, `.text-danger`, etc.) sin requerir `!important`.
+ *
+ * @note Solo acepta nombres seguros con caracteres alfanuméricos, `_`, `-` y subcarpetas `/`; rechaza rutas absolutas o secuencias `..` para prevenir *path traversal*.
+ * @note Extrae el `viewBox` raíz y el primer `<path d="...">` del archivo `.svg`. Si el archivo no existe, falla la red o no tiene `<svg>` válido, retorna un icono circular de error (`.svg-error-icon`) para no romper el layout.
+ * @note Si tu vista usa iconos SVG complejos con múltiples `<path>`, `<circle>` o gradientes, renderízalos directamente en PHP con el helper global `svg('nombre', 'clases')` de `Base/Helpers/Svg.php`.
+ *
+ * @param {string} name_icon - Nombre del archivo SVG ubicado en `/App/Rsc/Ico/` sin extensión `.svg` (acepta subcarpetas relativas como `'ui/heart-fill'`).
+ * @param {string} [classNames=''] - Lista de clases CSS separadas por espacios que se añaden junto a `.svg-style` en el elemento `<svg>` resultante (solo tokens seguros `[a-zA-Z0-9_-]`). Úsalo para aplicar utilidades JIT de color y tamaño.
+ * @param {string} [transform=''] - Valor opcional para el atributo SVG `transform` aplicado directamente sobre el primer `<path>` (ej. `'rotate(90 12 12)'` o `'scale(-1, 1)'`), útil para reutilizar flechas en varias direcciones.
+ *
+ * @css .svg-style - Clase base aplicada automáticamente a cada `<svg>` cargado correctamente. Úsala como selector en CSS para ajustar alineación o transiciones globales de iconos dinámicos.
+ * @css .svg-error-icon - Clase aplicada al `<svg>` rojo de respaldo cuando el icono solicitado no existe o falla al descargarse. Útil para ocultarlo o estilizar estados de fallback en desarrollo.
+ *
+ * @method svg(name_icon, classNames, transform) - Función asíncrona exportada (disponible globalmente en el bundle) que retorna `Promise<string>` con el HTML del `<svg>` listo para asignar a `innerHTML` o `insertAdjacentHTML`.
  *
  * @example
- * // HTML - Contenedor donde se inyectará el icono dinámicamente
- * <span id="iconSlot" class="color2 x25"></span>
+ * <!-- Contenedor destino en la vista para icono dinámico -->
+ * <!-- @desc Prepara un nodo HTML donde JavaScript inyectará un icono SVG heredando el color y tamaño de las utilidades JIT. -->
+ * <button type="button" id="likeBtn" class="flex-row center-center gap8 p10 br8 back2">
+ *   <span id="iconSlot" class="color2 x20" aria-hidden="true"></span>
+ *   <span>Me gusta</span>
+ * </button>
  *
  * @example
- * // JavaScript - Renderizar icono desde /App/Rsc/Ico/
- * document.getElementById('iconSlot').innerHTML = await svg('heart-fill', 'color2 x25');
+ * // Renderizado y transformación de iconos con svg()
+ * // @desc Carga el icono desde /App/Rsc/Ico/, aplica clases JIT y rota una flecha reutilizando el mismo archivo SVG.
+ * const heartHtml = await svg('heart-fill', 'color2 x24');
+ * document.getElementById('iconSlot').innerHTML = heartHtml;
  *
- * @returns {Promise<string>} HTML del elemento `<svg>` o icono de error de respaldo
+ * const arrowDownHtml = await svg('arrow-up', 'text-muted x18', 'rotate(180 12 12)');
+ * document.querySelector('.dropdown-arrow').innerHTML = arrowDownHtml;
+ *
+ * @example
+ * // Carga paralela en múltiples componentes aprovechando la caché en memoria
+ * // @desc Aunque varios botones soliciten el mismo icono a la vez, aaSvgStore realiza una única petición HTTP fetch.
+ * const slots = document.querySelectorAll('[data-icon-name]');
+ * await Promise.all(Array.from(slots).map(async (el) => {
+ *   const iconName = el.getAttribute('data-icon-name');
+ *   el.innerHTML = await svg(iconName, el.dataset.iconClass || 'x18');
+ * }));
+ *
+ * @returns {Promise<string>} HTML del elemento `<svg>` generado o del icono de error de respaldo.
  */
 
 const svgCache = new Map();

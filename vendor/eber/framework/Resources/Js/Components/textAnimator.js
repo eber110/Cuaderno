@@ -1,28 +1,82 @@
 /**
- * Librería universal de animaciones para texto y contadores numéricos en Vanilla JS.
- * Descubre e inicializa automáticamente todos los elementos con la clase `.text-animation`.
- *
  * @module textAnimator
- * @description Anima textos y contadores numéricos mediante clases `.text-animation` (scramble, typewriter, fade-blur, slide-up, split-chars y counter).
+ * @description Motor de animaciones tipográficas y contadores numéricos en Vanilla JS (`Resources/Css/text-animator.css`). Descubre automáticamente elementos `.text-animation` que no dependan de scroll (`ob-*` / `.observer`), mientras que los observados en pantalla se reproducen al instante vía `scrollObserver`.
+ *
+ * Soporta cinco efectos de entrada (`text-fade-blur`, `text-slide-up`, `text-typewriter`, `text-scramble`, `text-split-chars`), contadores numéricos con easing (`text-counter` usando `data-end` o `data-target`), animaciones continuas en bucle (`text-loop-pulse`, `text-loop-shimmer`, `text-loop-breathing`) y transiciones de salida (`animateExit`).
+ *
+ * Todas las reglas CSS en `text-animator.css` están envueltas en `:where(...)` sin `!important`, preservando colores, tamaños y alineaciones definidos con utilidades JIT en la vista. Expone la API global `window.TextAnimator`, `window.animateText`, `window.animateCounter` y `window.playTextAnimation`.
+ *
+ * @note Respeta `prefers-reduced-motion: reduce`: muestra el texto completo o el número final al instante sin intervalos ni reflows.
+ * @note En `.text-scramble`, mide `offsetWidth` y `offsetHeight` en bloque antes de animar y limpia `min-width`/`min-height` al finalizar o interrumpirse para evitar saltos de layout.
+ * @note Recuerda el último efecto en `data-text-effect` para poder re-reproducir cualquier texto con `playTextAnimation(el)` después de haber ejecutado `animateExit(el)`.
+ *
+ * @attribute data-end="1250" - (Opcional) Valor numérico objetivo final para `.text-counter` (soporta `"0"` y alias `data-target`).
+ * @attribute data-target="1250" - (Opcional) Alias alternativo de `data-end` para definir el valor final del contador numérico.
+ * @attribute data-duration="1200" - (Opcional, defecto: "1200") Duración de la animación del contador en milisegundos.
+ * @attribute data-decimals="2" - (Opcional, defecto: "0") Cantidad de decimales formateados con separador de miles durante y al final del conteo.
+ * @attribute data-prefix="$" - (Opcional) Prefijo antepuesto al número (ej. `"$"`, `"+"`); si se omite, se infiere si el texto inicial comienza por `"$"`.
+ * @attribute data-suffix="%" - (Opcional) Sufijo añadido tras el número (ej. `"%"`, `" usuarios"`); si se omite, se infiere si el texto inicial termina en `"%"`.
+ * @attribute data-anim-counter - (Opcional) Alternativa por atributo para marcar un elemento como contador numérico sin añadir `.text-counter`.
+ * @attribute data-original-text - (Automático, generado en runtime) Respaldo del texto original para re-reproducir `scramble`, `typewriter` o `split-chars`.
+ * @attribute data-text-effect - (Automático, generado en runtime) Guarda la variante detectada para permitir re-ejecuciones tras `animateExit()`.
+ * @attribute data-loop-paused="true" - (Automático, generado en runtime) Indica que el bucle continuo fue pausado por `toggleAllLoops()`.
+ *
+ * @css .text-animation - Clase base obligatoria en cualquier texto o contador gestionado por `textAnimator`.
+ * @css .text-fade-blur - Entrada con desenfoque progresivo y desplazamiento vertical suave (efecto por defecto).
+ * @css .text-slide-up - Entrada ascendente limpia desde abajo.
+ * @css .text-typewriter - Escribe el texto carácter por carácter con cursor parpadeante (`.anim-typewriter-cursor`).
+ * @css .text-scramble - Decodifica caracteres aleatorios progresivamente hasta revelar el texto final.
+ * @css .text-split-chars - Divide el texto en `<span class="anim-char-item">` y los revela de forma escalonada.
+ * @css .text-counter - Convierte el elemento en contador numérico animado desde `0` hasta `data-end` / `data-target`.
+ * @css .text-loop-pulse / .text-loop-shimmer / .text-loop-breathing - Animaciones continuas en bucle (también acepta los alias `.text-pulse`, `.text-shimmer`, `.text-breathing`).
+ * @css .is-exiting / .text-exit-fade-blur / .text-exit-slide-down / .text-exit-collapse - Clases de salida aplicadas por `animateExit()` según el tipo de entrada original.
+ *
+ * @cssvar --anim-ease-out-expo - (Defecto: cubic-bezier(0.16, 1, 0.3, 1)) Curva de aceleración de entrada en `text-animator.css`.
+ * @cssvar --anim-shimmer-color - (Defecto: rgba(255, 255, 255, 0.7)) Color del destello animado en `.text-loop-shimmer`.
+ *
+ * @method TextAnimator.playTextAnimation(el, options) - Ejecuta o re-reproduce la animación declarada en un nodo `.text-animation` (también disponible como `window.playTextAnimation`).
+ * @method TextAnimator.animateText(el, effect, options) - Anima cualquier elemento con `'scramble'`, `'typewriter'`, `'split-chars'`, `'slide-up'` o `'fade-blur'`; devuelve `Promise<void>`.
+ * @method TextAnimator.animateCounter(el, options) - Anima un contador numérico con `{ start, end, duration, decimals, prefix, suffix, easing, onUpdate, onComplete }` y retorna `{ cancel }`.
+ * @method TextAnimator.animateExit(el, options) - Anima la salida de textos o contadores (regresando el número a `0`) y devuelve `Promise<void>`.
+ * @method TextAnimator.playAllTextAnimations(container, includeObserved) - Escanea y ejecuta textos dentro de un contenedor (usa `includeObserved = true` para incluir nodos `ob-*`).
+ * @method TextAnimator.toggleAllLoops(container, forceState) - Pausa (`false`), reanuda (`true`) o alterna (`null`) los bucles `.text-loop-*` limpiando `animation-play-state` al reanudar.
+ *
+ * @requires scrollObserver - Activa automáticamente los `.text-animation` que llevan `ob-*` o están dentro de `.observer` (opcional).
  *
  * @example
- * // HTML - Efectos de texto y contador numérico
- * <h1 class="text-animation text-fade-blur">Título animado</h1>
- * <p class="text-animation text-typewriter">Texto escrito carácter a carácter</p>
- * <span class="text-animation text-counter" data-end="1250" data-prefix="$">0</span>
+ * <!-- Encabezados animados, contadores numéricos y bucles combinados con utilidades JIT -->
+ * <!-- @desc Muestra variantes tipográficas declarativas y contadores financieros sin escribir JavaScript adicional. -->
+ * <div class="flex-column gap15">
+ *   <h1 class="text-animation text-fade-blur color2 x32 bold700">Arquitectura moderna</h1>
+ *   <p class="text-animation text-scramble x18">PROCESANDO DATOS EN TIEMPO REAL</p>
+ *   <p class="text-animation text-typewriter">Despliegue completado sin tiempo de inactividad.</p>
+ *   <div class="flex-row gap25">
+ *     <span class="text-animation text-counter x28 bold700" data-end="12450.50" data-decimals="2" data-prefix="$" data-duration="1500">$0</span>
+ *     <span class="text-animation text-counter x28 bold700" data-end="99.9" data-decimals="1" data-suffix="%">0%</span>
+ *     <span class="text-animation text-loop-shimmer bold600">EN VIVO</span>
+ *   </div>
+ * </div>
  *
  * @example
- * // HTML - Efectos continuos en bucle
- * <span class="text-animation text-loop-shimmer">Brillo continuo</span>
+ * // Control programático: salida, cambio de texto y re-reproducción
+ * // @desc Anima la salida de un titular, actualiza su contenido y vuelve a reproducir su efecto con TextAnimator.
+ * const headline = document.getElementById('heroTitle');
+ * await window.TextAnimator.animateExit(headline, { duration: 400 });
+ * headline.dataset.originalText = 'Nueva versión disponible';
+ * window.TextAnimator.playTextAnimation(headline);
  *
- * @css .text-animation - Clase base requerida para inicializar cualquier animación de texto
- * @css .text-scramble / .text-typewriter / .text-fade-blur - Variantes de efecto de entrada
- * @css .text-slide-up / .text-split-chars / .text-counter - Variantes de desplazamiento y contador
- * @css .text-loop-pulse / .text-loop-shimmer / .text-loop-breathing - Animaciones continuas en bucle
- * @attribute data-end - Valor numérico final para `.text-counter` (opcional, alias de `data-target`)
- * @attribute data-target - Valor numérico final para `.text-counter` (opcional)
- * @attribute data-prefix - Prefijo de texto para `.text-counter` (opcional)
- * @attribute data-suffix - Sufijo de texto para `.text-counter` (opcional)
+ * @example
+ * // Pausar y reanudar bucles continuos y contador con callback
+ * // @desc Usa toggleAllLoops() al ocultar una pestaña y animateCounter() con formato personalizado en onUpdate.
+ * window.TextAnimator.toggleAllLoops(document.getElementById('bannerPromo'), false);
+ *
+ * const counterCtrl = window.animateCounter(document.getElementById('kpiUsers'), {
+ *   start: 0,
+ *   end: 8420,
+ *   duration: 1800,
+ *   suffix: ' activos',
+ *   onComplete: () => console.log('Conteo KPI finalizado')
+ * });
  *
  * @returns {void}
  */

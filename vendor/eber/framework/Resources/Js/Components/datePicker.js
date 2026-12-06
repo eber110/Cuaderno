@@ -1,37 +1,114 @@
 /**
- * Selector de Fechas Interactivo (fecha única, rango de fechas, hora opcional y presets rápidos).
- * Soporta swipe táctil entre meses, Bottom-Sheet en móvil, delegación de eventos,
- * validación de `min`/`max`, `disabled`/`readOnly`, exclusividad entre pickers y tokens CSS `:where(...)`.
+ * Selector de fechas y rangos táctil con calendario interactivo, presets rápidos y selector de hora opcional.
  *
  * @function datePicker
- * @description Transforma inputs `.date-picker` en selectores interactivos de fecha única o rango con soporte táctil y presets.
+ * @description Mejora `<input class="date-picker">` creando un disparador compuesto `.ui-dp-trigger-wrap`
+ *              con campo visual legible, botón calendario y popover (o Bottom-Sheet móvil). Soporta
+ *              selección simple (`data-mode="single"`), selección de rango (`data-mode="range"` enviando
+ *              `YYYY-MM-DD - YYYY-MM-DD`), formatos de visualización (`YYYY-MM-DD`, `DD/MM/YYYY`, `MM-DD`),
+ *              selector rápido de meses al pulsar el título, botones de presets (`Hoy`, `Ayer`, `Últimos 7 días`,
+ *              `Este mes`), deslizamiento horizontal táctil entre meses, restricción de cotas `min`/`max`,
+ *              estados `disabled`/`readonly`, cierre por `Escape`/`focusin` y exclusividad entre pickers.
+ *
+ * @note El campo `<input>` original conserva siempre el valor normalizado ISO (`YYYY-MM-DD` o `YYYY-MM-DD HH:MM`)
+ *       para su envío fiable al backend, mientras `.ui-dp-input-display` muestra al usuario el formato de `data-format`.
+ * @note Si se definen `min` o `max` en formato `YYYY-MM-DD`, los días fuera de rango y los chips de presets o botón
+ *       `Hoy` incompatibles quedan automáticamente deshabilitados.
  *
  * @example
- * // HTML - Selector de fecha única con hora y presets
+ * // @title Fecha única con formato DD/MM/YYYY, hora incluida y presets rápidos
+ * // @desc Muestra chips rápidos (Hoy/Ayer), selector de hora inline y formateo visual localizado en español.
  * <input type="text"
- *        name="fecha_inicio"
- *        class="date-picker"
- *        placeholder="Seleccionar fecha"
+ *        name="fecha_cita"
+ *        class="date-picker ui-input"
+ *        value="2026-08-15 10:30"
+ *        placeholder="Selecciona fecha y hora"
  *        data-mode="single"
  *        data-format="DD/MM/YYYY"
  *        data-time="true"
  *        data-presets="true">
  *
  * @example
- * // HTML - Selector de rango de fechas con límites min/max
+ * // @title Rango de fechas con límites min/max, presets de periodo y personalización ui-*
+ * // @desc Permite elegir fecha de inicio y fin validando cotas del año fiscal y estila los botones del pie.
  * <input type="text"
- *        name="periodo"
+ *        name="periodo_reporte"
  *        class="date-picker"
+ *        placeholder="Desde — Hasta"
  *        data-mode="range"
- *        min="2025-01-01"
- *        max="2026-12-31">
+ *        data-format="DD/MM/YYYY"
+ *        data-presets="true"
+ *        min="2026-01-01"
+ *        max="2026-12-31"
+ *        ui-trigger="br8"
+ *        ui-surface="shadow-xl br12"
+ *        ui-btn-primary="bold600"
+ *        ui-btn-secondary="text-muted">
  *
- * @css .date-picker - Clase requerida en el `<input>` para activar el selector de fechas
- * @attribute data-mode - Modo de selección: `'single'` (defecto) o `'range'` (opcional)
- * @attribute data-format - Formato visual: `'YYYY-MM-DD'`, `'DD/MM/YYYY'` o `'MM-DD'` (opcional)
- * @attribute data-time - Muestra selector de hora cuando vale `'true'` en modo único (opcional)
- * @attribute data-presets - Muestra botones rápidos (Hoy, Ayer, Últimos 7 días) si vale `'true'` (opcional)
+ * @example
+ * // @title Control programático, estados readonly/disabled y registro en jsConfig.json
+ * // @desc Registra `datePicker` en `functions.defer` y permite cerrar/refrescar controles cargados dinámicamente.
+ * // En jsConfig.json -> functions.defer:
+ * // "datePicker": []
  *
+ * import { datePicker } from './Components/datePicker.js';
+ * const dpCtrl = datePicker();
+ * // Si un input tiene disabled o readonly, el calendario no se abrirá al hacer clic:
+ * // <input type="text" class="date-picker" value="2026-05-01" readonly>
+ * dpCtrl.refresh();
+ *
+ * @css .date-picker - Clase requerida sobre el `<input>` origen (pasa automáticamente de `type="date"` a `text`)
+ * @css .ui-dp-trigger-wrap - Contenedor flex generado delante del input original para alojar visor y botón
+ * @css .ui-dp-input-display - Input de solo lectura que muestra la fecha formateada y recibe clases heredadas
+ * @css .ui-dp-trigger-btn - Botón con icono de calendario situado dentro del disparador
+ * @css .ui-dp-popover - Panel flotante del calendario (o Bottom-Sheet en pantallas pequeñas)
+ * @css .is-inline-preview - Modificador aplicado al renderizarse en previsualización incrustada
+ * @css .ui-dp-header - Cabecera con flechas anterior/siguiente y título mensual clickable
+ * @css .ui-dp-nav-btn - Botones de navegación mensual o anual
+ * @css .ui-dp-title-btn - Botón central de mes/año que alterna hacia la vista rápida de 12 meses
+ * @css .ui-dp-presets - Fila de chips rápidos superiores cuando `data-presets="true"`
+ * @css .ui-dp-chip - Cada botón rápido (`Hoy`, `Ayer`, `Últimos 7 días`, `Este mes`)
+ * @css .ui-dp-weekdays - Cabecera semanal abreviada (`Lu`–`Do`)
+ * @css .ui-dp-weekday - Celda individual de día de semana
+ * @css .ui-dp-days - Cuadrícula mensual de días seleccionables
+ * @css .ui-dp-months-grid - Cuadrícula de 12 meses al alternar vista mediante `.ui-dp-title-btn`
+ * @css .ui-dp-day - Cada botón numérico de día o mes
+ * @css .empty - Huecos iniciales vacíos de alineación de semana dentro de `.ui-dp-days`
+ * @css .today - Resalta la fecha actual en la cuadrícula del mes
+ * @css .selected - Día seleccionado o extremos inicial/final en modo rango
+ * @css .in-range - Días intermedios resaltados entre el inicio y fin de un rango
+ * @css .ui-dp-time-row - Fila inferior con etiqueta e input horario cuando `data-time="true"`
+ * @css .ui-dp-time-label - Etiqueta de hora traducible junto al campo `<input type="time">`
+ * @css .ui-dp-time-input - Input horario interno sincronizado con la fecha única elegida
+ * @css .ui-dp-footer - Pie con botones Limpiar y Hoy/Aceptar
+ * @css .ui-btn-secondary - Estilo base para el botón Limpiar
+ * @css .ui-btn-primary - Estilo base para el botón Hoy / Aceptar
+ *
+ * @attribute data-mode - Modo de selección: `'single'` (fecha única) o `'range'` (rango de fechas) (default: `'single'`)
+ * @attribute data-format - Formato mostrado en `.ui-dp-input-display`: `'YYYY-MM-DD'`, `'DD/MM/YYYY'` o `'MM-DD'` (default: `'YYYY-MM-DD'`)
+ * @attribute data-time - Muestra selector de hora cuando vale `'true'` y `data-mode` no es `'range'` (default: `'false'`)
+ * @attribute data-presets - Muestra barra superior de accesos rápidos cuando vale `'true'` (default: `'false'`)
+ * @attribute min - Fecha mínima permitida en formato ISO `YYYY-MM-DD` (opcional)
+ * @attribute max - Fecha máxima permitida en formato ISO `YYYY-MM-DD` (opcional)
+ * @attribute placeholder - Texto de ayuda mostrado en `.ui-dp-input-display` cuando está vacío (opcional)
+ * @attribute disabled - Deshabilita disparador, edición y apertura del popover (opcional)
+ * @attribute readonly - Permite lectura visual pero bloquea la apertura interactiva del calendario (opcional)
+ * @attribute ui-trigger - Clases CSS aplicadas al campo visible `.ui-dp-input-display` (opcional)
+ * @attribute ui-surface - Clases CSS aplicadas al popover `.ui-dp-popover` (opcional)
+ * @attribute ui-btn-primary - Clases CSS extra para el botón Hoy / Aceptar (opcional)
+ * @attribute ui-btn-secondary - Clases CSS extra para el botón Limpiar (opcional)
+ * @attribute data-dp-initialized - Atributo interno `'true'` que impide doble inicialización del input
+ * @attribute data-dp-iso - Fecha ISO asignada internamente a cada botón `.ui-dp-day`
+ * @attribute data-dp-month - Índice de mes (`0`–`11`) asignado en la vista rápida `.ui-dp-months-grid`
+ *
+ * @method close() - Cierra inmediatamente el popover del calendario activo si existe
+ * @method refresh() - Inicializa nuevos `<input class="date-picker">` incorporados al DOM
+ * @method destroy() - Cierra calendarios, elimina listeners globales y libera el controlador
+ *
+ * @event fme:floatingOpen - Coordinador entre componentes flotantes para cerrar otros popovers activos
+ * @event fme:renderInlinePreview - Escuchado en `.date-picker` para renderizar calendario inline en Theme Studio
+ *
+ * @requires uiFormUtils - Posicionamiento flotante, gestos swipe horizontal, `FloatingScroll` y reenvío de clases (opcional)
  * @returns {{ close: Function, refresh: Function, destroy: Function }} Controlador del selector de fechas
  */
 

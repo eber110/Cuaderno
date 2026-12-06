@@ -1,44 +1,88 @@
 /**
- * Diálogo de confirmación asíncrono basado en Promise con accesibilidad ARIA,
- * soporte de teclado (Escape, Tab trap) y variante visual destructiva (`danger`).
- *
  * @function confirmDialog
- * @description Muestra un modal de confirmación accesible que resuelve a `true` (confirmar) o `false` (cancelar) con estilos mockup en `:where(.fme-confirm-*)`.
+ * @description Diálogo modal de confirmación asíncrono basado en `Promise<boolean>` (disponible también como `window.confirmDialog`). Permite reemplazar `window.confirm()` nativo con una interfaz accesible (`role="alertdialog"`, `aria-modal="true"`, trampa de foco `Tab`/`Shift+Tab`, cierre por `Escape` en pila LIFO y bloqueo de scroll del `body` con conteo de referencias).
  *
- * @param {Object} [options={}] Configuración del diálogo.
- * @param {string} [options.title] Título del diálogo (usa `t('confirm_title')` por defecto).
- * @param {string} [options.message] Mensaje descriptivo (usa `t('confirm_message')` por defecto).
- * @param {string} [options.confirmText] Texto del botón de confirmación (usa `t('confirm_action')` por defecto).
- * @param {string} [options.cancelText] Texto del botón de cancelación (usa `t('cancel')` por defecto).
- * @param {boolean} [options.danger=false] Si es `true`, resalta el botón de confirmación como acción destructiva.
- * @param {boolean} [options.closeOnBackdrop=true] Permite cancelar haciendo clic fuera del diálogo.
- * @param {string} [options.overlayClass=''] Clases CSS adicionales para el overlay.
- * @param {string} [options.dialogClass=''] Clases CSS adicionales para el contenedor del diálogo.
- * @param {string} [options.titleClass=''] Clases CSS adicionales para el título.
- * @param {string} [options.messageClass=''] Clases CSS adicionales para el mensaje.
- * @param {string} [options.actionsClass=''] Clases CSS adicionales para el contenedor de acciones.
- * @param {string} [options.confirmClass=''] Clases CSS adicionales para el botón de confirmación.
- * @param {string} [options.cancelClass=''] Clases CSS adicionales para el botón de cancelación.
+ * Todos sus estilos base en `Resources/Css/moduleJsStyle.css` usan `:where(.fme-confirm-*)` con especificidad `(0,0,0)` y soportan `prefers-reduced-motion`. Además, cada región del diálogo acepta clases adicionales (`overlayClass`, `dialogClass`, `titleClass`, `messageClass`, `actionsClass`, `confirmClass`, `cancelClass`) para aplicar utilidades JIT directamente desde JS sin `!important`.
+ *
+ * Cuando `danger: true`, enfoca automáticamente el botón de cancelación por seguridad y aplica `.fme-confirm-btn-danger` al botón de confirmación. Los textos omitidos toman sus valores traducidos mediante `t()` (`confirm_title`, `confirm_message`, `confirm_action`, `cancel`).
+ *
+ * @note Inserta título y mensaje mediante `textContent` (100 % seguro contra XSS).
+ * @note Soporta múltiples diálogos apilados: mantiene una pila `_cdOpenStack` para que `Escape` cierre solo el diálogo superior y un contador `_cdLockCount` para no restaurar el scroll del `body` prematuramente.
+ * @note Al cerrarse, devuelve automáticamente el foco teclado al elemento que disparó la acción si sigue conectado al DOM.
+ *
+ * @param {Object} [options={}] - Objeto de configuración del diálogo de confirmación.
+ * @param {string} [options.title] - Encabezado principal del modal. Si se omite o es vacío, usa `t('confirm_title', {}, 'Confirmar acción')`.
+ * @param {string} [options.message] - Texto explicativo de la acción y sus consecuencias. Si se omite o es vacío, usa `t('confirm_message', {}, '¿Estás seguro de que deseas continuar?')`.
+ * @param {string} [options.confirmText] - Etiqueta del botón de confirmación. Por defecto usa `t('confirm_action', {}, 'Confirmar')`.
+ * @param {string} [options.cancelText] - Etiqueta del botón de cancelación. Por defecto usa `t('cancel', {}, 'Cancelar')`.
+ * @param {boolean} [options.danger=false] - Activa el estilo destructivo (`.fme-confirm-btn-danger`) y coloca el foco inicial en el botón Cancelar para prevenir confirmaciones accidentales en eliminaciones o revocaciones.
+ * @param {boolean} [options.closeOnBackdrop=true] - Si es `true`, hacer clic fuera del cuadro del diálogo resuelve la promesa en `false`. Ponlo en `false` para decisiones obligatorias.
+ * @param {string|Array<string>} [options.overlayClass=''] - Clases CSS o utilidades JIT adicionales aplicadas a `.fme-confirm-overlay` (ej. para ajustar blur o fondo del backdrop).
+ * @param {string|Array<string>} [options.dialogClass=''] - Clases CSS adicionales aplicadas a `.fme-confirm-dialog` (ej. `'back1 br20 p25 max-w-500'`).
+ * @param {string|Array<string>} [options.titleClass=''] - Clases CSS adicionales para el elemento `<h3>` del título (ej. `'x20 color2'`).
+ * @param {string|Array<string>} [options.messageClass=''] - Clases CSS adicionales para el `<p>` del mensaje (ej. `'x15 text-muted'`).
+ * @param {string|Array<string>} [options.actionsClass=''] - Clases CSS adicionales para el contenedor flex de botones `.fme-confirm-actions`.
+ * @param {string|Array<string>} [options.confirmClass=''] - Clases CSS adicionales para el botón de confirmación (ej. `'back6 textw br10'`).
+ * @param {string|Array<string>} [options.cancelClass=''] - Clases CSS adicionales para el botón de cancelación (ej. `'border2 br10'`).
+ *
+ * @css .fme-confirm-overlay - Overlay fijo de pantalla completa con `backdrop-filter`; recibe `.is-open` para animar la entrada.
+ * @css .fme-confirm-dialog - Tarjeta centrada con `role="alertdialog"`, ancho máximo `440px` y animación de escala/traslación en `:where(.fme-confirm-dialog)`.
+ * @css .fme-confirm-title - Encabezado `<h3>` del diálogo enlazado por `aria-labelledby`.
+ * @css .fme-confirm-message - Párrafo `<p>` descriptivo enlazado por `aria-describedby`.
+ * @css .fme-confirm-actions - Contenedor flex alineado a la derecha con los botones Cancelar y Confirmar.
+ * @css .fme-confirm-cancel - Botón secundario de cancelación que resuelve la promesa a `false`.
+ * @css .fme-confirm-accept - Botón principal de confirmación que resuelve la promesa a `true`.
+ * @css .fme-confirm-btn-danger - Modificador aplicado al botón de aceptar cuando `options.danger === true` (usa `--danger`).
+ *
+ * @cssvar --body - (Defecto: #ffffff) Color de fondo del cuadro `.fme-confirm-dialog`.
+ * @cssvar --text-primary - (Defecto: #111827) Color de texto del diálogo.
+ * @cssvar --back-color6 - (Defecto: #2563eb) Color de fondo del botón `.fme-confirm-accept` en modo normal.
+ * @cssvar --danger - (Defecto: #dc2626) Color de fondo del botón `.fme-confirm-btn-danger` cuando `danger: true`.
+ * @cssvar --transition - (Defecto: 0.15s ease) Duración de transición hover de los botones.
+ *
+ * @method confirmDialog(options) - Abre el diálogo de confirmación y devuelve `Promise<boolean>` (`true` si el usuario confirma, `false` si cancela, pulsa `Escape` o hace clic en el backdrop). Disponible también en `window.confirmDialog`.
+ *
+ * @requires lang - Traducciones opcionales vía `t()` para las claves `confirm_title`, `confirm_message`, `confirm_action` y `cancel`.
  *
  * @example
- * // JavaScript - Confirmación estándar o destructiva con async/await
- * const ok = await confirmDialog({
- *   title: 'Eliminar registro',
- *   message: 'Esta acción no se puede deshacer.',
- *   confirmText: 'Eliminar',
- *   cancelText: 'Cancelar',
- *   danger: true
+ * // Confirmación destructiva asíncrona junto a httpRequest()
+ * // @desc Protege una eliminación irreversible con danger: true, bloqueo de backdrop accidental y petición DELETE.
+ * document.getElementById('btnEliminarCuenta').addEventListener('click', async () => {
+ *   const confirmado = await confirmDialog({
+ *     title: 'Eliminar proyecto',
+ *     message: 'Se borrarán todos los archivos, sesiones y backups asociados. Esta acción no se puede deshacer.',
+ *     confirmText: 'Sí, eliminar',
+ *     cancelText: 'Conservar',
+ *     danger: true,
+ *     closeOnBackdrop: false
+ *   });
+ *
+ *   if (!confirmado) return;
+ *   await httpRequest('/api/proyectos/42', { method: 'DELETE' });
  * });
- * if (ok) {
- *   // Ejecutar eliminación
+ *
+ * @example
+ * // Personalización visual con clases JIT y configuración en jsConfig.json
+ * // @desc Aplica utilidades del proyecto directamente sobre el diálogo y botones sin escribir CSS adicional.
+ * const publicar = await confirmDialog({
+ *   title: 'Publicar cambios en producción',
+ *   message: 'Los usuarios verán la nueva versión inmediatamente.',
+ *   confirmText: 'Publicar ahora',
+ *   dialogClass: 'back1 br20 p25',
+ *   titleClass: 'x20 bold700',
+ *   confirmClass: 'back-success textw br10 pl20 pr20',
+ *   cancelClass: 'border2 br10'
+ * });
+ *
+ * @example
+ * // Uso con traducciones automáticas i18n (sin pasar textos fijos)
+ * // @desc Si omites title, message, confirmText o cancelText, confirmDialog resuelve las claves desde lang.js (window.t).
+ * const continuar = await confirmDialog({ danger: false });
+ * if (continuar) {
+ *   console.log('Usuario confirmó la acción estándar');
  * }
  *
- * @css .fme-confirm-overlay - Overlay de fondo del diálogo (estado activo `.is-open`)
- * @css .fme-confirm-dialog - Contenedor principal con `role="alertdialog"`
- * @css .fme-confirm-btn-danger - Estilo destructivo cuando `danger: true`
- * @requires lang - Traducciones opcionales vía `t()` (`confirm_title`, `confirm_message`, `confirm_action`, `cancel`)
- *
- * @returns {Promise<boolean>} Resuelve `true` si se confirma o `false` si se cancela/cierra.
+ * @returns {Promise<boolean>} Promesa que resuelve a `true` al pulsar Confirmar o a `false` al cancelar/cerrar.
  */
 
 const _cdTransitionFallbackMs = 200;

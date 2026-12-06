@@ -1,20 +1,63 @@
 /**
- * Botón flotante para volver al inicio de la página.
- *
  * @function toUp
- * @description Crea un botón accesible "scroll to top" (`<button type="button" id="toUp">`) que aparece al superar una pantalla de scroll y se oculta tras inactividad (respetando hover y foco).
+ * @description Genera automáticamente un botón flotante accesible `<button type="button" id="toUp">` para regresar suavemente al inicio de la página (`window.scrollTo`). Permanece oculto mientras el usuario está en la parte superior, aparece al superar una altura de pantalla (`window.scrollY > window.innerHeight`) y se oculta tras 1 segundo de inactividad del ratón manteniendo visibilidad mientras tenga hover o foco de teclado.
  *
- * @param {string} [class_style=''] - Clases CSS adicionales para personalizar el botón
+ * Sus estilos base en `Resources/Css/moduleJsStyle.css` están envueltos en `:where(#toUp)` con especificidad `(0,0,0)`, de modo que cualquier clase utilitaria pasada en `class_style` (ej. `'back6 textw shadow br50'`) o regla CSS propia de la vista sobrescribe colores, tamaño y posición sin `!important`.
+ *
+ * @note Protegido contra doble inicialización verificando si `#toUp` ya existe en el DOM; si se invoca antes de que exista `document.body`, espera automáticamente a `DOMContentLoaded`.
+ * @note Carga el icono `arrow-up` asíncronamente mediante `svg('arrow-up', 'svg-style')` con un SVG inline de respaldo inmediato para evitar parpadeos sin icono.
+ * @note Respeta `prefers-reduced-motion: reduce`: realiza el scroll instantáneamente (`behavior: 'auto'`) y omite la transición de opacidad.
+ *
+ * @param {string|Array<string>} [class_style=''] - Clases CSS o utilidades JIT aplicadas directamente al botón `#toUp` (p. ej. `'back6 textw shadow x18'`). Se configura habitualmente como primer argumento en `jsConfig.json`.
+ *
+ * @css #toUp - Botón flotante circular (`45px`, `border-radius: 50%`, `position: fixed`) con estilos de baja especificidad `:where(#toUp)`.
+ * @css #toUp.is-visible - Estado activo visible aplicado al superar una pantalla de scroll o mover el ratón tras haber bajado.
+ * @css #toUp.hidden - Estado oculto por completo (`display: none`) cuando el usuario está arriba o finalizó la transición de salida por inactividad.
+ *
+ * @cssvar --to-up-bottom - (Defecto: 20px) Distancia desde el borde inferior de la ventana donde se fija `#toUp`.
+ * @cssvar --to-up-right - (Defecto: 10px) Distancia desde el borde derecho de la ventana donde se fija `#toUp`.
+ * @cssvar --to-up-z - (Defecto: 1000) Nivel `z-index` del botón flotante; súbelo si queda debajo de barras fijas o footers pegajosos.
+ * @cssvar --transition-slow - (Defecto: 0.25s ease-in-out) Duración de transición de opacidad, visibilidad y transformación al aparecer/ocultarse.
+ *
+ * @method toUp(class_style) - Crea y monta `#toUp` en `document.body` y retorna `{ element, show, hide, destroy }`.
+ * @method controller.show() - Muestra el botón programáticamente activando `.is-visible` y `aria-hidden="false"`.
+ * @method controller.hide() - Oculta el botón manualmente iniciando la transición de salida.
+ * @method controller.destroy() - Cancela timers/rAF, elimina listeners de `window` y botón, y remueve `#toUp` del DOM.
+ *
+ * @requires aaSvgStore - Carga asíncrona opcional del icono `arrow-up` vía `svg()` (usa icono integrado si no está disponible).
+ * @requires lang - Traducción opcional de la etiqueta accesible `scroll_to_top` vía `t()` (defecto `'Volver arriba'`).
  *
  * @example
- * // En jsConfig.json
- * "toUp": ["color2 flex flex-row center-center shine-hover"]
+ * // Activación en jsConfig.json con utilidades JIT de tema
+ * // @desc Configura el botón flotante para iniciarse en defer con colores, sombra y efecto hover del framework.
+ * {
+ *   "functions": {
+ *     "defer": {
+ *       "toUp": ["back6 textw shadow hover-scale border-none"]
+ *     }
+ *   }
+ * }
  *
- * @css #toUp - Botón flotante estilizado con `:where(#toUp)` (100% sobrescribible desde la vista)
- * @requires aaSvgStore - Carga asíncrona opcional del icono `arrow-up` con fallback SVG integrado
- * @requires lang - Traducción opcional de `scroll_to_top` vía `t()`
+ * @example
+ * // Personalización de posición y z-index con variables CSS
+ * // @desc Desplaza el botón encima de un chat flotante o barra inferior móvil sin usar !important.
+ * :root {
+ *   --to-up-bottom: 76px;
+ *   --to-up-right: 20px;
+ *   --to-up-z: 1500;
+ * }
+ * #toUp {
+ *   width: 52px;
+ * }
  *
- * @returns {{ element: HTMLButtonElement, show: Function, hide: Function, destroy: Function }|null}
+ * @example
+ * // Control programático en JavaScript y limpieza con destroy()
+ * // @desc Instancia manualmente el botón, fuerza su visualización o destrúyelo al desmontar una vista SPA.
+ * const scrollBtn = toUp('back2 color1 p10');
+ * // scrollBtn.show();
+ * // scrollBtn.destroy();
+ *
+ * @returns {{ element: HTMLButtonElement, show: Function, hide: Function, destroy: Function }|null} Controlador del botón creado o `null` fuera del navegador.
  */
 
 const _toUpHideDelayMs = 320;

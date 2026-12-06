@@ -1,51 +1,93 @@
 /**
- * Carrusel/slider de imágenes con efectos de transición.
- * Soporta modo básico, deslizamiento (.carousel-slide), desvanecimiento (.carousel-fade)
- * y bucle continuo infinito (.carousel-slide-continuous), con cascada CSS `:where(...)`
- * sobrescribible y soporte de GSAP + gestos táctiles/ratón + teclado.
+ * Carrusel / slider responsivo con transiciones modulares y Loop continuo infinito.
  *
  * @function carousel
- * @description Slider con navegación, autoplay seguro y efectos de transición opcionales.
+ * @description Inicializa sliders `.carousel` soportando cuatro modos de presentación: intercambio
+ *              instantáneo básico, deslizamiento lateral (`.carousel-slide`), desvanecimiento cruzado
+ *              (`.carousel-fade`) y carrusel infinito con clonación automática de extremos
+ *              (`.carousel-slide-continuous`). Gestiona autoplay seguro que se pausa en hover,
+ *              pestaña oculta o fuera del viewport, gestos táctiles/ratón, navegación por teclado
+ *              (`ArrowLeft`/`ArrowRight`), separación entre slides (`data-spacing`), indicadores
+ *              `.carousel-dots` autogenerados y animación fluida opcional mediante GSAP sobre base
+ *              CSS `:where(...)` sobrescribible.
+ *
+ * @note El modo `.carousel-slide-continuous` clona internamente el primer y último slide usando
+ *       `.carousel-clone` y alterna `.is-instant` para reposicionar el bucle sin saltos visuales.
+ * @note Cuando se define `data-spacing` > 0 en modo continuo o slide, cada slide envuelve su contenido
+ *       en `.carousel-item-content` para aplicar el espaciado sin alterar el ancho del track.
  *
  * @example
- * // HTML - Básico (sin animación)
- * <div class="carousel" data-autoplay="5000">
+ * // @title Carrusel continuo infinito con espaciado y puntos indicadores
+ * // @desc Configura un carrusel de 4 tarjetas en bucle infinito con separación de 20 px, autoplay de 4.5 s y controles laterales.
+ * <div class="carousel carousel-slide-continuous" data-autoplay="4500" data-spacing="20">
  *   <div class="carousel-inner">
- *     <div class="carousel-item active">Slide 1</div>
- *     <div class="carousel-item">Slide 2</div>
+ *     <div class="carousel-item active"><article class="card"><h4>Módulo 1</h4><p>Diseño adaptable.</p></article></div>
+ *     <div class="carousel-item"><article class="card"><h4>Módulo 2</h4><p>Carga diferida.</p></article></div>
+ *     <div class="carousel-item"><article class="card"><h4>Módulo 3</h4><p>Soporte táctil.</p></article></div>
+ *     <div class="carousel-item"><article class="card"><h4>Módulo 4</h4><p>Integración GSAP.</p></article></div>
  *   </div>
- *   <button class="carousel-prev">‹</button>
- *   <button class="carousel-next">›</button>
+ *   <button type="button" class="carousel-prev" aria-label="Anterior">‹</button>
+ *   <button type="button" class="carousel-next" aria-label="Siguiente">›</button>
  *   <div class="carousel-dots"></div>
  * </div>
  *
  * @example
- * // HTML - Con efecto slide (deslizamiento)
- * <div class="carousel carousel-slide" data-autoplay="4000">...</div>
+ * // @title Slider Hero con efecto fade y navegación por teclado
+ * // @desc Presenta 3 banners superpuestos con transición por opacidad (`.carousel-fade`) y cambio automático cada 4 segundos.
+ * <section class="carousel carousel-fade" data-autoplay="4000">
+ *   <div class="carousel-inner">
+ *     <div class="carousel-item active"><img src="/App/Rsc/Img/hero-1.webp" alt="Portada 1"></div>
+ *     <div class="carousel-item"><img src="/App/Rsc/Img/hero-2.webp" alt="Portada 2"></div>
+ *     <div class="carousel-item"><img src="/App/Rsc/Img/hero-3.webp" alt="Portada 3"></div>
+ *   </div>
+ *   <button type="button" class="carousel-prev" aria-label="Slide anterior">‹</button>
+ *   <button type="button" class="carousel-next" aria-label="Slide siguiente">›</button>
+ *   <div class="carousel-dots"></div>
+ * </section>
  *
  * @example
- * // HTML - Con efecto fade (desvanecimiento)
- * <div class="carousel carousel-fade" data-autoplay="4000">...</div>
+ * // @title Registro en jsConfig.json y ciclo de vida programático
+ * // @desc Activa `carousel` globalmente y permite reinicializar sliders inyectados dinámicamente con `.refresh()`.
+ * // En jsConfig.json -> functions.defer:
+ * // "carousel": []
  *
- * @example
- * // HTML - Con slide continuo infinito
- * <div class="carousel carousel-slide-continuous" data-autoplay="4000">...</div>
+ * import { carousel } from './Components/carousel.js';
+ * const sliderCtrl = carousel();
+ * // Tras insertar un nuevo .carousel en el DOM:
+ * sliderCtrl.refresh();
  *
- * @example
- * // HTML - Con separación entre slides (20px)
- * <div class="carousel carousel-slide-continuous" data-spacing="20">...</div>
+ * @css .carousel - Contenedor principal del slider y alcance de eventos de teclado/puntero
+ * @css .carousel-slide - Activa la transición horizontal deslizante finita entre diapositivas
+ * @css .carousel-fade - Activa la transición por desvanecimiento de opacidad entre diapositivas
+ * @css .carousel-slide-continuous - Activa el deslizamiento circular infinito clonando los extremos
+ * @css .carousel-inner - Pista interna que agrupa las diapositivas del carrusel
+ * @css .carousel-item - Cada diapositiva individual dentro de `.carousel-inner`
+ * @css .carousel-item-content - Contenedor interno creado automáticamente cuando se aplica `data-spacing`
+ * @css .carousel-clone - Clase asignada a los clones extremos generados en modo continuo
+ * @css .active - Marca la diapositiva y el punto indicador actualmente visibles
+ * @css .carousel-prev - Botón de navegación hacia la diapositiva anterior
+ * @css .carousel-next - Botón de navegación hacia la diapositiva siguiente
+ * @css .carousel-dots - Contenedor donde se generan los botones indicadores por slide
+ * @css .carousel-dot - Cada botón indicador de diapositiva generado dinámicamente
+ * @css .is-gsap-animated - Clase temporal aplicada mientras GSAP anima la transición
+ * @css .is-dragging - Estado activo durante el arrastre manual con ratón o gesto táctil
+ * @css .is-instant - Desactiva temporalmente la transición CSS para saltos invisibles en modo infinito
  *
- * @css .carousel - Contenedor principal
- * @css .carousel-slide - Activa efecto de deslizamiento
- * @css .carousel-fade - Activa efecto de desvanecimiento
- * @css .carousel-slide-continuous - Activa deslizamiento continuo infinito
- * @css .carousel-inner - Contenedor de slides
- * @css .carousel-item - Cada slide
- * @css .carousel-prev/.carousel-next - Botones de navegación
- * @attribute data-autoplay - Intervalo de autoplay en ms
- * @attribute data-spacing - Separación entre slides en píxeles
+ * @attribute data-autoplay - Intervalo en milisegundos (> 0) para avance automático seguro entre slides (opcional)
+ * @attribute data-spacing - Separación horizontal en píxeles entre diapositivas en modos deslizantes (default: `0`)
+ * @attribute data-carousel-initialized - Atributo interno `'true'` que evita doble inicialización en el mismo nodo
+ * @attribute data-carousel-ready - Atributo interno `'true'` aplicado cuando el track queda calculado y visible (anti-FOUC)
+ * @attribute data-spacing-applied - Atributo interno que registra el espaciado ya envuelto sobre `.carousel-item-content`
+ * @attribute data-index - Índice numérico asignado automáticamente a cada botón `.carousel-dot`
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
+ * @method refresh() - Reescanea el DOM para inicializar nuevos nodos `.carousel` añadidos dinámicamente
+ * @method destroy() - Detiene temporizadores, observadores GSAP/Intersection y listeners de los sliders activos
+ *
+ * @event contentUpdated - Escuchado en `document` para reinicializar carruseles tras actualizaciones AJAX
+ * @event remoteContentUpdated - Escuchado en `document` al insertar fragmentos desde `remoteContent.js`
+ * @event previewUpdated - Escuchado en `document` para refrescar sliders en vistas previas de estudio
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; si no existe usa transiciones CSS)
  * @returns {{ refresh: Function, destroy: Function }} Controlador del carrusel
  */
 

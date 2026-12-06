@@ -1,32 +1,72 @@
 /**
- * Code Block - Módulo de bloques de código.
+ * Formateador visual de bloques de código dentro de contenido editorial `.post-content`.
  *
  * @function codeBlock
- * @description Envuelve cada elemento <code> dentro de .post-content
- *              con un wrapper visual que incluye una barra de cabecera
- *              con el nombre del lenguaje y un botón para copiar el código.
+ * @description Mejora automáticamente elementos `<code>` de bloque contenidos en `.post-content`
+ *              (excluyendo código en línea dentro de `p`, `li`, `td`, `th`, `span` o `a`),
+ *              resolviendo el nombre del lenguaje desde `data-lang`, clases `language-*`/`lang-*`
+ *              o texto traducido de respaldo. Formatea JSON válido con indentación de 2 espacios,
+ *              normaliza el sangrado común conservando la estructura en lenguajes sensibles a la
+ *              indentación (`python`, `yaml`, `makefile`, `pug`, `sass`, `nim`, `haskell`) o con
+ *              `data-preserve-indent`, y envuelve el bloque en `.code-block` con cabecera, icono SVG
+ *              dinámico y botón `.code-copy-btn` que muestra `.copied` durante 2 segundos.
  *
- *              Detecta el lenguaje en este orden:
- *              1. Atributo data-lang="js"
- *              2. Clase CSS language-* o lang-* (ej: class="language-typescript")
- *              3. Fallback: t('code') / "código"
+ * @note Los bloques ya procesados dentro de `.code-block` no se vuelven a envolver al llamar `refresh()`.
+ * @note El icono del botón copiar utiliza `svg('copy')` y `svg('check')` si `aaSvgStore` está activo,
+ *       con respaldo SVG en línea automático si el store aún no se ha inicializado.
  *
  * @example
- * // HTML básico — sin lenguaje
- * <code>const x = 1;</code>
+ * // @title Artículo con múltiples bloques PHP, TypeScript y JSON autoformateado
+ * // @desc Demuestra detección por `data-lang`, clase `language-*` y formateo automático de JSON en línea.
+ * <article class="post-content flex-column gap15">
+ *   <code data-lang="php">&lt;?php
+ *     $user = AuthModule::user();
+ *     return $this-&gt;json(['ok' =&gt; true, 'user' =&gt; $user]);</code>
+ *   <code class="language-typescript">export interface ApiResult { ok: boolean; total: number; }</code>
+ *   <code data-lang="json">{"status":"ok","items":["core","studio","cli"]}</code>
+ * </article>
  *
- * // HTML con lenguaje vía clase
- * <code class="language-typescript">const x: number = 1;</code>
+ * @example
+ * // @title Bloque Python / YAML preservando indentación estructural
+ * // @desc Emplea `lang-*` o `data-preserve-indent` para mantener intacta la jerarquía de espacios.
+ * <div class="post-content">
+ *   <code class="lang-yaml" data-preserve-indent="true">
+ *     services:
+ *       app:
+ *         php: "8.3"
+ *         env: production
+ *   </code>
+ * </div>
  *
- * // HTML con lenguaje vía data-attr
- * <code data-lang="php">echo "hola";</code>
+ * @example
+ * // @title Registro en jsConfig.json y reevaluación en vistas dinámicas
+ * // @desc Activa `codeBlock` al finalizar la carga y actualiza contenido inyectado vía AJAX con `.refresh()`.
+ * // En jsConfig.json -> functions.defer:
+ * // "codeBlock": []
  *
- * @css .code-block        — Wrapper principal
- * @css .code-block-header — Barra superior
- * @css .code-block-lang   — Label del lenguaje
- * @css .code-copy-btn     — Botón copiar
- * @css .copied            — Estado al haber copiado (se agrega 2s)
+ * import { codeBlock } from './Components/codeBlock.js';
+ * const codeCtrl = codeBlock();
+ * document.addEventListener('remoteContentUpdated', () => codeCtrl.refresh());
  *
+ * @css .post-content - Contenedor editorial obligatorio dentro del cual se escanean los `<code>` de bloque
+ * @css .code-block - Wrapper principal generado alrededor de la cabecera y la etiqueta `<pre>`
+ * @css .code-block-header - Barra superior con el indicador del lenguaje y el botón para copiar
+ * @css .code-block-lang - Etiqueta que muestra el lenguaje detectado (en mayúsculas/estilo compacto)
+ * @css .code-copy-btn - Botón de acción para copiar el código del bloque al portapapeles
+ * @css .copy-btn - Clase compartida asignada al botón de copia (excluida de `copyToClipboard.js`)
+ * @css .code-copy-icon - Contenedor SVG del icono copiar / verificación dentro del botón
+ * @css .code-copy-label - Texto descriptivo del botón copiar que cambia temporalmente al copiar
+ * @css .copied - Clase aplicada durante 2 segundos a `.code-copy-btn` tras copiar con éxito
+ * @css .language-* - Prefijo estándar CSS para indicar el lenguaje (ej. `language-javascript`)
+ * @css .lang-* - Prefijo corto alternativo para indicar el lenguaje (ej. `lang-php`)
+ *
+ * @attribute data-lang - Lenguaje explícito del bloque con máxima prioridad sobre las clases CSS (opcional)
+ * @attribute data-preserve-indent - Mantiene sin recortar las líneas y sangrías cuando vale `'true'` (opcional)
+ *
+ * @method refresh() - Escanea nuevamente `.post-content code` para formatear bloques añadidos al DOM
+ * @method destroy() - Remueve el listener delegado de copia del documento y reinicia la bandera activa
+ *
+ * @requires aaSvgStore - Resolución opcional de iconos `'copy'` y `'check'` mediante `svg()`
  * @returns {{ refresh: Function, destroy: Function }} Controlador de bloques de código
  */
 

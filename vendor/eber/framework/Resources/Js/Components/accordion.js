@@ -1,49 +1,110 @@
 /**
- * Sistema de paneles colapsables (accordion).
- * Incluye animaciones GSAP opcionales con clase `animated`, soporte para apertura múltiple
- * (`.open-all` / `.multi`), apertura inicial controlada por `.accordion-header.open`,
- * aislamiento en acordeones anidados y accesibilidad por teclado.
- *
  * @function accordion
- * @description Permite expandir y colapsar secciones de contenido.
- *              Por defecto solo un ítem permanece abierto a la vez; con `.open-all` o `.multi`
- *              los ítems abiertos se mantienen activos hasta que el usuario los cierre manualmente.
- *              Si algún `.accordion-header` incluye la clase `.open`, solo el primero con `.open`
- *              dentro de cada acordeón iniciará abierto.
+ * @description Sistema de paneles colapsables (acordeón) con aislamiento estricto para acordeones anidados, accesibilidad automática (`role="button"`, `tabindex="0"`, `aria-expanded`, teclado `Enter`/`Espacio`), soporte de animación GSAP opcional (`.animated`) y reglas base `:where(.accordion-header)` / `:where(.accordion-content.hidden)` sin `maxHeight` inline.
+ *
+ * **Reglas de apertura inicial y exclusividad:**
+ * - Por defecto es **exclusivo** (abrir un ítem cierra los demás hermanos del mismo `.accordion`). Añade `.open-all` (o su alias `.multi`) en `.accordion` para permitir mantener varios ítems abiertos al mismo tiempo.
+ * - Si algún `.accordion-header` tiene la clase `.open`, **únicamente el primer `.accordion-header.open`** dentro de cada contenedor iniciará expandido; si ninguno lleva `.open` ni `.accordion-item.active`, todos iniciarán cerrados.
+ *
+ * @note Cada `.accordion` aísla sus propios `.accordion-item` mediante `.closest('.accordion')`, por lo que puedes anidar un acordeón dentro del `.accordion-content` de otro sin interferencias.
+ * @note Si colocas un `<input>`, `<textarea>` o `<select>` dentro de un `.accordion-header`, pulsar `Espacio` o `Enter` sobre ese campo no colapsará el panel accidentalmente.
+ * @note Limpia siempre `height`, `opacity` y `overflow` con `clearProps` al terminar la animación GSAP y respeta `prefers-reduced-motion: reduce`.
+ *
+ * @attribute data-accordion-initialized="true" - (Automático, generado en runtime) Marca los contenedores `.accordion` cuyo estado inicial y ARIA ya fueron configurados.
+ *
+ * @css .accordion - Contenedor principal del grupo de paneles colapsables.
+ * @css .accordion.open-all - Modificador opt-in que permite mantener múltiples ítems abiertos simultáneamente sin cerrar los anteriores (recomendado frente a `.multi`).
+ * @css .accordion.multi - Alias retrocompatible de `.open-all` para apertura múltiple simultánea.
+ * @css .accordion.animated - Activa transición suave de altura y opacidad mediante GSAP al expandir/colapsar.
+ * @css .accordion-item - Contenedor de cada par cabecera + panel colapsable.
+ * @css .accordion-item.active - Clase añadida al ítem actualmente expandido (también soportada en HTML inicial si no hay `.open` en cabeceras).
+ * @css .accordion-header - Cabecera clicable/enfocable del ítem (`cursor: pointer` vía `:where()`).
+ * @css .accordion-header.open - Marca declarativamente el ítem que debe iniciar abierto (solo el primero con `.open` se abre al inicio).
+ * @css .accordion-content - Panel de contenido del ítem (añade `.hidden` en HTML para evitar destellos antes de inicializar).
+ * @css .hidden - Oculta los `.accordion-content` cerrados (`display: none` vía `:where()`).
+ *
+ * @method accordion() - Inicializa todos los `.accordion` del DOM, registra delegación global y retorna `{ open, close, toggle, refresh, destroy }`.
+ * @method controller.open(itemEl) - Expande programáticamente un `.accordion-item` respetando `.open-all` / exclusividad y `.animated`.
+ * @method controller.close(itemEl) - Colapsa programáticamente un `.accordion-item`.
+ * @method controller.toggle(itemEl) - Alterna el estado abierto/cerrado de un `.accordion-item`.
+ * @method controller.refresh() - Inicializa nuevos acordeones añadidos dinámicamente al DOM.
+ * @method controller.destroy() - Remueve todos los listeners globales y libera `window.__fmeAccordionBound`.
+ *
+ * @event contentUpdated - [escucha] Ejecuta `refresh()` para inicializar acordeones insertados dinámicamente.
+ * @event remoteContentUpdated - [escucha] Ejecuta `refresh()` tras cargas AJAX con `remoteContent`.
+ * @event previewUpdated - [escucha] Ejecuta `refresh()` al actualizar vistas parciales.
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; usado únicamente cuando `.accordion` incluye `.animated`).
  *
  * @example
- * // HTML - Modo acordeón simple (solo uno abierto a la vez)
- * <div class="accordion">
- *   <div class="accordion-item">
- *     <div class="accordion-header">Título 1</div>
- *     <div class="accordion-content hidden">Contenido...</div>
+ * <!-- Acordeón exclusivo de 3 preguntas frecuentes con el 1.º ítem abierto -->
+ * <!-- @desc Modo por defecto: al abrir la pregunta 2 o 3, la pregunta abierta anteriormente se cierra automáticamente. -->
+ * <div class="accordion animated flex-column gap10">
+ *   <div class="accordion-item border1 br10 back1">
+ *     <div class="accordion-header open p15 bold600 flex-row space-between">
+ *       <span>¿Cómo configuro los métodos de pago?</span>
+ *       <span>▾</span>
+ *     </div>
+ *     <div class="accordion-content p15 border-t-1">
+ *       Accede al panel de facturación y selecciona tus pasarelas activas.
+ *     </div>
+ *   </div>
+ *   <div class="accordion-item border1 br10 back1">
+ *     <div class="accordion-header p15 bold600 flex-row space-between">
+ *       <span>¿Puedo exportar mis facturas en PDF?</span>
+ *       <span>▾</span>
+ *     </div>
+ *     <div class="accordion-content hidden p15 border-t-1">
+ *       Sí, cada pedido genera un comprobante PDF descargable al instante.
+ *     </div>
+ *   </div>
+ *   <div class="accordion-item border1 br10 back1">
+ *     <div class="accordion-header p15 bold600 flex-row space-between">
+ *       <span>¿Cuál es el horario de soporte técnico?</span>
+ *       <span>▾</span>
+ *     </div>
+ *     <div class="accordion-content hidden p15 border-t-1">
+ *       Nuestro equipo atiende de lunes a viernes de 09:00 a 18:00 hs.
+ *     </div>
  *   </div>
  * </div>
  *
  * @example
- * // HTML - Múltiples ítems abiertos (open-all) e inicio abierto con clase open
- * <div class="accordion open-all animated">
- *   <div class="accordion-item">
- *     <div class="accordion-header">Título 1</div>
- *     <div class="accordion-content hidden">Contenido 1...</div>
+ * <!-- Modo múltiple (.open-all) con acordeón anidado aislado -->
+ * <!-- @desc Con .open-all varios paneles permanecen abiertos a la vez y el acordeón interno funciona de forma independiente. -->
+ * <div class="accordion open-all animated flex-column gap10">
+ *   <div class="accordion-item border1 br10 p15">
+ *     <div class="accordion-header open bold600">Sección A: Seguridad y Sub-opciones</div>
+ *     <div class="accordion-content mt10">
+ *       <div class="accordion flex-column gap8">
+ *         <div class="accordion-item border1 br8 p10">
+ *           <div class="accordion-header">Sub-panel A1</div>
+ *           <div class="accordion-content hidden mt8">Detalle A1 aislado del padre.</div>
+ *         </div>
+ *         <div class="accordion-item border1 br8 p10">
+ *           <div class="accordion-header">Sub-panel A2</div>
+ *           <div class="accordion-content hidden mt8">Detalle A2 aislado del padre.</div>
+ *         </div>
+ *       </div>
+ *     </div>
  *   </div>
- *   <div class="accordion-item">
- *     <div class="accordion-header open">Título 2 (inicia abierto)</div>
- *     <div class="accordion-content hidden">Contenido 2...</div>
+ *   <div class="accordion-item border1 br10 p15">
+ *     <div class="accordion-header bold600">Sección B: Notificaciones</div>
+ *     <div class="accordion-content hidden mt10">Preferencias de alertas por correo y webhook.</div>
  *   </div>
  * </div>
  *
- * @css .accordion - Contenedor principal
- * @css .accordion.open-all - Mantiene ítems abiertos al abrir otros (equivalente a `.multi`)
- * @css .accordion.multi - Alias retrocompatible de `.open-all`
- * @css .accordion.animated - Activa animaciones GSAP
- * @css .accordion-item - Cada panel individual
- * @css .accordion-header - Cabecera clickeable (soporta `.open` para iniciar abierto)
- * @css .accordion-content - Contenido colapsable
- * @css .active - Indica item expandido
+ * @example
+ * // Control programático con open(), close(), toggle() y refresh()
+ * // @desc Expande o colapsa un ítem específico desde JS tras validar un paso o cargar ítems nuevos por AJAX.
+ * const accCtrl = accordion();
+ * const primerItem = document.querySelector('.accordion-item');
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {{ open: Function, close: Function, toggle: Function, refresh: Function, destroy: Function }|null}
+ * document.getElementById('btnExpandirPrimero')?.addEventListener('click', () => {
+ *   if (primerItem) accCtrl?.open(primerItem);
+ * });
+ *
+ * @returns {{ open: Function, close: Function, toggle: Function, refresh: Function, destroy: Function }|null} Controlador singleton o `null` fuera del navegador.
  */
 
 const _accAnimConfig = {

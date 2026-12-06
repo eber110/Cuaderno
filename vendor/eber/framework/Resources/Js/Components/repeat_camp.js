@@ -1,30 +1,99 @@
 /**
- * Campos de formulario repetibles multi-instancia.
- * Soporta múltiples grupos en la misma página (`.repeat-group` o `#create-repeat`), `<input>`/`<select>`/`<textarea>`,
- * límite configurable, delegación en botones eliminar y reajuste eficiente de `FloatingScroll`.
+ * Generador de grupos repetibles multi-instancia para `<input>`, `<select>` y `<textarea>`.
  *
  * @function repeat_camp
- * @description Permite duplicar y eliminar dinámicamente campos `.repeat-camp` dentro de un grupo `.repeat-group`.
+ * @description Transforma campos plantilla `.repeat-camp` alojados dentro de contenedores independientes
+ *              `.repeat-group` (o `#create-repeat` por retrocompatibilidad) en bloques dinámicos que
+ *              permiten añadir y eliminar filas con límite máximo configurable y contador restante
+ *              actualizado en vivo. Clona el campo plantilla preservando únicamente el `id` original en
+ *              la primera fila, quita `required` de copias secundarias, renumera placeholders de nuevas
+ *              filas (`Opción N`), soporta `FloatingScroll` en `.repeat-rows-wrap`, aplica estilos
+ *              diferenciados a los botones (`data-add-variant` / `ui-btn-*`) y delega el borrado de filas.
  *
- * @param {number|string} [limit=10] - Límite máximo de filas por defecto si no se define `data-max`
+ * @note Pueden convivir múltiples `.repeat-group` independientes en el mismo formulario, cada uno con
+ *       su propio `data-max` y botón de alta, deshabilitándose automáticamente al agotar el cupo.
+ * @note Las claves i18n usadas por defecto son `add_option` (con `:remaining`), `option_n` (`:n`) y
+ *       `remove_item` para los botones `.repeat-btn-remove`.
+ *
+ * @param {number|string} [limit=10] - Tope máximo de filas por grupo cuando el campo plantilla no especifica `data-max`
  *
  * @example
- * // HTML - Grupo de campos repetibles con límite y etiqueta personalizada
+ * // @title Múltiples grupos repetibles independientes con select, input y textarea
+ * // @desc Combina un listado de teléfonos (`max=4`) y un selector de idiomas repetible en el mismo formulario.
+ * <form class="flex-column gap20">
+ *   <div class="repeat-group">
+ *     <input type="tel"
+ *            id="telPrincipal"
+ *            name="telefonos[]"
+ *            class="repeat-camp"
+ *            placeholder="Teléfono principal"
+ *            required
+ *            data-max="4"
+ *            data-add-label="+ Añadir teléfono"
+ *            data-add-variant="secondary"
+ *            ui-trigger="br8">
+ *   </div>
+ *
+ *   <div class="repeat-group">
+ *     <select name="idiomas[]" class="repeat-camp" data-max="3" data-add-label="+ Idioma">
+ *       <option value="es">Español</option>
+ *       <option value="en">Inglés</option>
+ *       <option value="pt">Portugués</option>
+ *     </select>
+ *   </div>
+ * </form>
+ *
+ * @example
+ * // @title Personalización estética completa mediante atributos ui-* y evento change
+ * // @desc Estiliza el contenedor, los campos clonados y el botón de borrado `.repeat-btn-remove`.
  * <div class="repeat-group">
- *   <input type="text"
- *          name="telefonos[]"
- *          class="repeat-camp"
- *          placeholder="Teléfono"
- *          data-max="5"
- *          data-add-label="+ Agregar teléfono">
+ *   <textarea name="notas[]"
+ *             class="repeat-camp"
+ *             rows="2"
+ *             placeholder="Nota inicial..."
+ *             data-max="6"
+ *             ui-surface="p15 card br12"
+ *             ui-trigger="w100"
+ *             ui-btn-primary="bold600"
+ *             ui-btn-remove="text-danger"></textarea>
  * </div>
  *
- * @css .repeat-group - Contenedor de cada grupo independiente de campos repetibles
- * @css .repeat-camp - Campo plantilla que se clonará en cada fila nueva
- * @attribute data-max - Límite máximo de elementos para este grupo (opcional)
- * @attribute data-add-label - Texto personalizado del botón para agregar filas (opcional)
- * @attribute data-add-variant - Estilo del botón agregar: `'primary'` o `'secondary'` (opcional)
+ * @example
+ * // @title Registro en jsConfig.json con límite global personalizado
+ * // @desc Configura un límite predeterminado de 8 filas desde `jsConfig.json` o refresca tras cargar AJAX.
+ * // En jsConfig.json -> functions.defer:
+ * // "repeat_camp": [8]
  *
+ * import { repeat_camp } from './Components/repeat_camp.js';
+ * const repeatCtrl = repeat_camp(8);
+ * repeatCtrl.refresh();
+ *
+ * @css .repeat-group - Contenedor independiente de cada conjunto repetible (recomendado en lugar de `#create-repeat`)
+ * @css .repeat-camp - Campo plantilla inicial (`<input>`, `<select>` o `<textarea>`) dentro del grupo
+ * @css .repeat-container - Contenedor generado internamente con el botón alta y el bloque de filas
+ * @css .repeat-btn-add - Botón que clona una nueva fila mientras queden plazas disponibles
+ * @css .ui-btn - Clase base del botón alta junto a `.ui-btn-primary` o `.ui-btn-secondary`
+ * @css .ui-btn-primary - Variante visual primaria por defecto del botón alta
+ * @css .ui-btn-secondary - Variante visual secundaria activada con `data-add-variant="secondary"` o `ui-btn-secondary`
+ * @css .repeat-rows-wrap - Envoltorio scrolleable que contiene todas las filas `.repeat-row`
+ * @css .repeat-row - Cada fila individual con el campo clonado y su botón de borrado (desde la 2.ª fila)
+ * @css .repeat-camp-input - Clase aplicada a cada campo dentro de `.repeat-row` sustituyendo a `.repeat-camp`
+ * @css .repeat-btn-remove - Botón SVG de eliminación generado automáticamente en filas adicionales
+ *
+ * @attribute data-max - Límite numérico máximo de filas permitido específicamente para ese grupo (opcional)
+ * @attribute data-add-label - Texto personalizado prefijado al contador ` (N)` del botón añadir (opcional)
+ * @attribute data-add-variant - Fuerza variante visual del botón añadir: `'primary'` o `'secondary'` (opcional)
+ * @attribute ui-surface - Clases CSS aplicadas al contenedor `.repeat-container` (opcional)
+ * @attribute ui-trigger - Clases CSS reenviadas a cada campo `.repeat-camp-input` clonado (opcional)
+ * @attribute ui-btn-primary - Clases CSS extra para `.repeat-btn-add` en variante primaria (alias: `ui-btn-add`)
+ * @attribute ui-btn-secondary - Activa variante secundaria y añade sus clases al botón añadir (opcional)
+ * @attribute ui-btn-remove - Clases CSS aplicadas al botón `.repeat-btn-remove` de cada fila eliminable (opcional)
+ * @attribute data-repeat-initialized - Atributo interno `'true'` que evita reconstruir el grupo
+ *
+ * @method refresh() - Inicializa nuevos grupos `.repeat-group` insertados dinámicamente en el DOM
+ * @method destroy() - Limpia el controlador global registrado en `window`
+ *
+ * @requires uiFormUtils - Copia de tokens `--ui-*`, utilidades de clases, `FloatingScroll` e iconos (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador de campos repetibles
  */
 

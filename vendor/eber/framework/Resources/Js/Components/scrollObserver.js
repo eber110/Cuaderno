@@ -1,29 +1,74 @@
 /**
- * Módulo Universal de Intersection Observer.
- * Gestiona de forma desacoplada y reactiva la detección de scroll en el viewport para animaciones, textos y callbacks.
- *
  * @module scrollObserver
- * @description Observa contenedores `.observer` y elementos autónomos `ob-*` para activar animaciones y callbacks al entrar en el viewport.
+ * @description Motor universal de detección de scroll basado en `IntersectionObserver` con pools compartidos por `(root, rootMargin)` para evitar crear decenas de observadores independientes. Activa automáticamente animaciones en contenedores `.observer`, elementos autónomos `ob-*` / `[data-observe]` y textos `.text-animation` al entrar en el viewport.
+ *
+ * Soporta umbrales granulares responsive (`ob-20`, `ob-desk-50`, `ob-mid-30`, `ob-sml-10`), retardos (`dl-200`, `dl-desk-150`, `dl-1s`) y duraciones (`dur-400`, `duration-1s`), además de compatibilidad total con elementos `<svg>` mediante lectura segura de clases (`getAttribute('class')`).
+ *
+ * También expone `window.observe(target, onEnter, options)` y `window.ScrollObserver` para observar nodos desde JavaScript con soporte de `once`, `infinite`, `onLeave` y el evento personalizado `inview`.
+ *
+ * @note Cuando un elemento es hijo de `.observer`, todo el grupo comparte una sola observación sobre el contenedor padre y cada hijo dispara en su propio porcentaje `ob-N`; fuera de `.observer`, cada elemento `ob-*` o `[data-observe]` se observa de forma autónoma.
+ * @note Si pasas un callback `onEnter` a `observe()`, el módulo no fuerza la animación por defecto `'fadeIn'` (solo ejecuta tu callback salvo que indiques `effect` o clases de animación explícitas).
+ * @note Cada activación marca `data-ob-animated="true"`, añade `.animated` y emite un único evento `inview` burbujeante.
+ *
+ * @attribute data-observe - (Opcional) Fuerza la observación autónoma de scroll en un elemento aunque no tenga clase `ob-*`. Útil junto a `data-animate` o para escuchar el evento `inview`.
+ * @attribute data-ob-threshold="0..1" - (Opcional, defecto: "0.15") Umbral numérico de intersección entre `0` y `1` cuando no se usa una clase `ob-N` (ej. `"0.4"`).
+ * @attribute data-ob-delay="250|250ms|0.25s" - (Opcional) Retardo antes de ejecutar la animación; si no lleva sufijo `'s'`, se interpreta en milisegundos.
+ * @attribute data-animate="fadeIn|..." - (Opcional) Efecto de animación específico para el nodo observado (si se deja vacío, aplica `'fadeIn'`).
+ * @attribute data-animate-delay="0.3" - (Opcional) Retardo en segundos antes de ejecutar la animación del elemento.
+ * @attribute data-animate-duration="0.8" - (Opcional) Duración en segundos de la animación.
+ * @attribute data-animate-infinite="true|false" - (Opcional, defecto: "false") Mantiene la observación activa indefinidamente en lugar de desconectarla tras la primera entrada.
+ * @attribute data-ob-animated="true" - (Automático, generado en runtime) Marca que el elemento ya fue activado por el observador.
+ *
+ * @css .observer - Contenedor padre que coordina múltiples hijos animados al entrar en pantalla en una única suscripción compartida.
+ * @css .ob-0 .. .ob-100 - Porcentaje de visibilidad requerido respecto al alto del viewport (`ob-desk-N`, `ob-mid-N`, `ob-sml-N` para variantes por breakpoint).
+ * @css .dl-100 .. .dl-1000 - Retardo de activación en milisegundos (acepta unidad `ms` o `s` y prefijos `dl-desk-`, `dl-mid-`, `dl-sml-`, ej. `.dl-250`).
+ * @css .dur-400 / .duration-1s - Clases abreviadas para configurar duración de animación directamente desde el HTML (también admite `.animate-fast`, `.animate-slow`, `.animate-slower`).
+ * @css .text-animation - Al estar dentro de `.observer` o llevar `ob-*`, `scrollObserver` delega su reproducción a `window.TextAnimator.playTextAnimation()`.
+ *
+ * @method observe(target, onEnter, options) - Observa un selector, `Element` o `NodeList`; `options` acepta `{ threshold, root, rootMargin, once, infinite, effect, delay, duration, onLeave }`. Disponible como `window.observe`.
+ * @method unobserve(target) - Detiene la observación de uno o más elementos y desconecta el pool compartido automáticamente si queda vacío.
+ * @method initScrollObserver() - Escanea el DOM buscando `.observer`, `[class*="ob-"]` y `[data-observe]` no enlazados aún (idempotente por nodo).
+ * @method extractThreshold(el) - Calcula el umbral numérico `0..1` a partir de clases `ob-*` o `data-ob-threshold`.
+ *
+ * @event inview - [emite] Disparado en el elemento observado (`bubbles: true`) la primera vez que cumple el umbral; `event.detail` incluye `{ element, entry, ratio, options }`.
+ *
+ * @requires animations - Invoca `window.animate()` cuando el elemento observado tiene efecto visual (opcional).
+ * @requires textAnimator - Invoca `window.TextAnimator.playTextAnimation()` en elementos `.text-animation` observados (opcional).
  *
  * @example
- * // HTML - Contenedor observado con retardo y animación al entrar en pantalla
- * <section class="observer">
- *   <div class="slide-in-bottom ob-20 dl-150">Elemento animado al hacer scroll</div>
+ * <!-- Contenedor .observer con múltiples hijos escalonados y texto animado -->
+ * <!-- @desc Activa tarjetas y un título text-animation de forma escalonada usando retardos dl-* y umbrales ob-*. -->
+ * <section class="observer flex-column gap20 p30">
+ *   <h2 class="text-animation text-fade-blur ob-15">Resultados del trimestre</h2>
+ *   <div class="grid col-3 gap15">
+ *     <div class="card p20 slide-in-bottom ob-20 dl-100 dur-500">Métrica 1</div>
+ *     <div class="card p20 slide-in-bottom ob-20 dl-200 dur-500">Métrica 2</div>
+ *     <div class="card p20 slide-in-bottom ob-20 dl-300 dur-500">Métrica 3</div>
+ *   </div>
  * </section>
  *
  * @example
- * // JavaScript - Callback personalizado al entrar un selector en el viewport
- * window.observe('.mi-tarjeta', (el) => {
+ * // Observación programática con onEnter, onLeave y unobserve()
+ * // @desc Ejecuta lógica personalizada al entrar y salir de pantalla (por ejemplo pausar un video o cargar analíticas).
+ * const videoCard = document.querySelector('#promoVideoCard');
+ * window.observe(videoCard, (el, entry) => {
  *   el.classList.add('is-visible');
- * }, { threshold: 0.25, once: true });
+ *   console.log('Visible con ratio:', entry?.intersectionRatio);
+ * }, {
+ *   threshold: 0.35,
+ *   once: false,
+ *   rootMargin: '0px 0px -60px 0px',
+ *   onLeave: (el) => el.classList.remove('is-visible')
+ * });
  *
- * @css .observer - Contenedor cuyos hijos animables se activan al entrar en pantalla
- * @css .ob-0 .. .ob-100 - Porcentaje de visibilidad requerido (ej. `.ob-25`)
- * @css .dl-100 .. .dl-1000 - Retardo de activación en milisegundos (ej. `.dl-200`)
- * @attribute data-ob-threshold - Umbral numérico personalizado entre `0` y `1` (opcional)
- * @attribute data-ob-delay - Retardo personalizado en milisegundos (opcional)
- * @attribute data-animate-delay - Retardo personalizado en segundos (opcional)
- * @attribute data-animate-duration - Duración personalizada en segundos (opcional)
+ * @example
+ * // Escuchar el evento nativo inview sobre elementos autónomos [data-observe]
+ * // @desc Ideal para disparar carga perezosa o contadores sin acoplar callbacks al inicializar.
+ * document.addEventListener('inview', (e) => {
+ *   if (e.target.matches('[data-lazy-widget]')) {
+ *     e.target.textContent = 'Widget cargado al entrar en pantalla';
+ *   }
+ * });
  *
  * @returns {void}
  */

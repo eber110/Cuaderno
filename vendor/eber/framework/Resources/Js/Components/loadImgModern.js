@@ -1,29 +1,92 @@
 /**
- * Input de imágenes con vistas previas, zona Dropzone opcional y reordenamiento táctil/mouse.
- * Construye DOM seguro sin XSS en `placeholder`, respeta el atributo `multiple` y `form.reset()`,
- * reutiliza `ObjectURL` sin parpadeos al reordenar, usa `translate3d` en arrastre y CSS `:where(...)`.
+ * Selector moderno de imágenes con Dropzone opcional, vista previa y reordenamiento táctil por arrastre.
  *
  * @function loadImgModern
- * @description Transforma inputs de archivo `.loadImgModern` en botones o zonas Dropzone con vista previa y reordenamiento táctil.
+ * @description Mejora `<input type="file" class="loadImgModern">` convirtiéndolo en botón o área
+ *              Dropzone ampliada (`data-dropzone="true"`) con miniaturas generadas vía `ObjectURL`
+ *              cacheadas en `WeakMap` (sin Base64 pesado ni parpadeos), eliminación individual de
+ *              archivos, validación de tope (`data-max-files`) y peso en MB (`data-max-size`) con
+ *              alertas `toast()`, contador opcional `.cantImgLoad` (`data-note`), reordenamiento
+ *              táctil/ratón mediante clon flotante `translate3d`, sincronización continua con el input
+ *              nativo vía `DataTransfer`, limpieza segura al ejecutar `form.reset()` y soporte CSS `:where(...)`.
+ *
+ * @note Cuando el `<input>` omite `multiple`, seleccionar o soltar un nuevo archivo reemplaza al anterior
+ *       revocando su `ObjectURL` previo. Con `multiple` activo se filtran duplicados automáticamente.
+ * @note Al reordenar las miniaturas arrastrándolas sobre `.js-load-img-preview-area`, tanto la lista visual
+ *       como `input.files` se reindexan manteniendo el orden exacto para el `POST` del servidor.
  *
  * @example
- * // HTML - Dropzone múltiple con límite de archivos y tamaño
+ * // @title Dropzone múltiple de imágenes con reordenamiento táctil y contador
+ * // @desc Permite subir hasta 6 imágenes (máx. 5 MB c/u), reordenarlas arrastrando y mostrar resumen `.cantImgLoad`.
  * <input type="file"
  *        name="galeria[]"
  *        accept="image/*"
  *        multiple
  *        class="loadImgModern"
- *        placeholder="Arrastra tus imágenes aquí"
+ *        placeholder="Arrastra tus fotos aquí o pulsa para explorar"
  *        data-dropzone="true"
  *        data-max-files="6"
- *        data-max-size="5">
+ *        data-max-size="5"
+ *        data-note="mt10 text-muted"
+ *        ui-trigger="br12 p20">
  *
- * @css .loadImgModern - Clase requerida en el `<input type="file">`
- * @attribute data-dropzone - Renderiza una zona Dropzone ampliada cuando vale `'true'` (opcional)
- * @attribute data-max-files - Número máximo de imágenes permitidas (opcional)
- * @attribute data-max-size - Peso máximo por archivo en MB (opcional)
- * @attribute data-note - Clases CSS adicionales para la nota informativa de carga (opcional)
+ * @example
+ * // @title Botón compacto de imagen única sin zona Dropzone
+ * // @desc Renderiza un botón accesible estándar con límite de 2 MB que sustituye la imagen al volver a elegir.
+ * <input type="file"
+ *        name="portada"
+ *        accept=".webp,.png,.jpg"
+ *        class="loadImgModern btn btn-secondary"
+ *        placeholder="Cambiar imagen de portada"
+ *        data-max-size="2">
  *
+ * @example
+ * // @title Registro en jsConfig.json y escucha del orden final tras arrastrar
+ * // @desc Activa `loadImgModern` globalmente y escucha `change` cada vez que se agregan, quitan o reordenan fotos.
+ * // En jsConfig.json -> functions.defer:
+ * // "loadImgModern": []
+ *
+ * import { loadImgModern } from './Components/loadImgModern.js';
+ * const imgCtrl = loadImgModern();
+ * document.querySelector('[name="galeria[]"]')?.addEventListener('change', (ev) => {
+ *   console.log('Imágenes listas:', ev.target.files.length);
+ * });
+ *
+ * @css .loadImgModern - Clase requerida sobre el `<input type="file">` origen
+ * @css .ui-loadimg-wrap - Contenedor flex generado alrededor del disparador y las miniaturas
+ * @css .js-load-img-mask - Botón o área Dropzone visible que delega el clic hacia el `<input>` real
+ * @css .is-placeholder - Estado presente cuando aún no hay archivos cargados en el selector
+ * @css .ui-dropzone-area - Estilo Dropzone aplicado a `.js-load-img-mask` cuando `data-dropzone="true"`
+ * @css .ui-dropzone-icon - Contenedor del icono SVG de subida en modo Dropzone
+ * @css .is-dragover - Estado resaltado mientras un archivo externo se arrastra sobre el área Dropzone
+ * @css .js-load-img-preview-area - Rejilla flexible donde se renderizan las miniaturas `ObjectURL`
+ * @css .is-empty - Estado de `.js-load-img-preview-area` cuando no existen imágenes seleccionadas
+ * @css .is-inline-preview - Modificador usado en demostraciones embebidas de Theme Studio
+ * @css .load-img-preview-item - Tarjeta individual de cada imagen con soporte de arrastre reordenable
+ * @css .is-demo - Marca miniaturas simuladas durante la previsualización de Studio
+ * @css .ui-img-delete-btn - Botón de eliminación situado sobre cada tarjeta de vista previa
+ * @css .cantImgLoad - Insignia opcional con el conteo de archivos activada mediante `data-note`
+ * @css .ui-sortable-floating - Clon flotante posicionado en `document.body` durante el arrastre de miniaturas
+ * @css .is-dragging-source - Atenúa la miniatura original en su hueco destino mientras se arrastra el clon
+ *
+ * @attribute data-dropzone - Renderiza área arrastrable ampliada cuando vale `'true'` (default: botón simple)
+ * @attribute data-max-files - Cantidad máxima de archivos en modo `multiple` (`0` = sin límite, opcional)
+ * @attribute data-max-size - Tamaño máximo permitido por archivo expresado en megabytes (`MB`) (opcional)
+ * @attribute data-note - Presencia activa el resumen `.cantImgLoad` con sus clases CSS extra (opcional)
+ * @attribute multiple - Atributo HTML5 para admitir varias imágenes y permitir reordenamiento por arrastre (opcional)
+ * @attribute accept - Filtro nativo de tipos MIME o extensiones para el selector de archivos (opcional)
+ * @attribute placeholder - Texto de ayuda del botón o zona Dropzone (opcional)
+ * @attribute disabled - Bloquea la apertura del diálogo de archivos desde el disparador (opcional)
+ * @attribute ui-trigger - Clases CSS aplicadas directamente al disparador `.js-load-img-mask` (opcional)
+ * @attribute data-initialized - Atributo interno `'true'` que evita reconstrucción duplicada
+ * @attribute data-index - Índice numérico actualizado en cada `.load-img-preview-item` tras reordenar
+ *
+ * @method refresh() - Inicializa inputs `.loadImgModern` agregados dinámicamente al DOM
+ * @method destroy() - Limpia las banderas y referencias globales del controlador
+ *
+ * @event fme:renderInlinePreview - Escuchado en el input para mostrar tarjetas demo en Frame Studio
+ *
+ * @requires uiFormUtils - Copia de variables `--ui-*`, `forwardInputClasses`, `FloatingScroll` e iconos (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador del selector de imágenes
  */
 

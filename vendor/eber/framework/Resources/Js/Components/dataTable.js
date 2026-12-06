@@ -1,45 +1,101 @@
 /**
- * Tabla interactiva vanilla con ordenación por columna, búsqueda en tiempo real y paginación cliente.
- *
  * @function dataTable
- * @description Mejora tablas HTML marcadas con `.fme-datatable` o `[data-datatable]` sin dependencias externas y con estilos mockup en `:where(.fme-datatable*)`.
+ * @description Convierte tablas HTML estáticas marcadas con `.fme-datatable` o `[data-datatable]` en tablas interactivas con ordenación por columna (`text`, `number`, `date`), búsqueda instantánea indexada en memoria (con debounce automático en tablas > 50 filas) y paginación en cliente sin reconstruir botones en cada render.
+ *
+ * Permite usar un buscador generado automáticamente (`data-searchable="true"`) o vincular un input externo personalizado (`data-table-search` / `data-table-target="#id"`). En columnas ordenables, soporta valores crudos mediante `data-sort-value` (útil cuando la celda muestra moneda formateada o fechas legibles como `"06 Dic 2026"`).
+ *
+ * Todos sus estilos base en `Resources/Css/moduleJsStyle.css` usan `:where(.fme-datatable*)` con especificidad `(0,0,0)` y consumen `--body`, permitiendo estilizar bordes, cabeceras, paginación y filas desde las utilidades JIT de la vista sin `!important`.
+ *
+ * @note Las columnas ordenables reciben automáticamente `tabindex="0"` y `aria-sort` (`none`, `ascending`, `descending`) para operar con `Enter` o `Espacio`.
+ * @note Al ordenar números, normaliza automáticamente separadores decimales y de miles tanto en formato anglo (`1,250.50`) como europeo/latino (`1.250,50`) e ignora símbolos de moneda (`$`, `€`).
+ * @note Usa `data-page-size="0"` si quieres conservar búsqueda y ordenación pero mostrar todas las filas sin barra de paginación.
+ *
+ * @attribute data-datatable - (Requerido si no usas `.fme-datatable`) Activa el componente sobre un contenedor envolvente o directamente sobre `<table>`.
+ * @attribute data-page-size="10" - (Opcional, defecto: "10") Cantidad de filas visibles por página. Define `"0"` para desactivar la paginación conservando búsqueda y ordenamiento.
+ * @attribute data-searchable="true|false" - (Opcional, defecto: "false") Si es `"true"` y no existe un input `[data-table-search]` asociado, genera automáticamente la barra `.fme-datatable-toolbar` encima de la tabla.
+ * @attribute data-sort="text|number|date" - (Opcional en `<th>`) Habilita ordenamiento al hacer clic o pulsar `Enter`/`Espacio` en la columna indicando el algoritmo (`"text"` con `localeCompare`, `"number"` o `"date"` con `Date.parse`).
+ * @attribute data-sortable - (Opcional en `<th>`) Alternativa equivalente a `data-sort="text"` para habilitar ordenación alfabética simple.
+ * @attribute data-sort-value="valor" - (Opcional en `<td>`) Valor crudo usado para ordenar la celda (por ejemplo un timestamp ISO `"2026-12-06"` o número limpio `"1490.50"`) distinto al texto formateado visible.
+ * @attribute data-table-search - (Opcional en `<input>`) Marca un campo de búsqueda propio dentro del contenedor (o fuera de él junto a `data-table-target`) en lugar del buscador autogenerado.
+ * @attribute data-table-target="#idTabla" - (Opcional junto a `data-table-search`) Vincula un buscador ubicado fuera del contenedor `.fme-datatable` hacia el `id` de la tabla destino.
+ * @attribute data-empty-text="Texto" - (Opcional, defecto: `t('table_empty')`) Mensaje mostrado en `.fme-datatable-empty` cuando la búsqueda no coincide con ninguna fila.
+ *
+ * @css .fme-datatable - Contenedor principal de la tabla (o la propia `<table>` si se aplica directo).
+ * @css .fme-datatable-toolbar - Barra superior flex generada para alojar el buscador cuando `data-searchable="true"`.
+ * @css .fme-datatable-search - Input `<input type="search">` generado automáticamente dentro de la barra de herramientas.
+ * @css .fme-datatable-pagination - Contenedor flex inferior con el resumen de registros y botones de navegación.
+ * @css .fme-datatable-info - Texto informativo con el rango visible (ej. `"Mostrando 1-5 de 24"`).
+ * @css .fme-datatable-nav - Grupo de botones Anterior / Indicador de página / Siguiente.
+ * @css .fme-datatable-prev - Botón `<button type="button">` para retroceder de página (deshabilitado en página 1).
+ * @css .fme-datatable-next - Botón `<button type="button">` para avanzar de página (deshabilitado en la última página).
+ * @css .fme-datatable-page - Indicador textual `página / total` entre los botones de navegación.
+ * @css .fme-datatable-empty - Fila `<tr>` automática mostrada cuando el filtro deja `0` resultados (contiene `.fme-datatable-empty-cell`).
+ *
+ * @cssvar --body - (Defecto: #ffffff) Color de fondo base aplicado a `.fme-datatable-search`.
+ *
+ * @method dataTable() - Inicializa todas las tablas `.fme-datatable` / `[data-datatable]` del DOM y retorna `{ refresh, destroy }`.
+ * @method controller.refresh() - Re-escanea el DOM para mejorar tablas nuevas agregadas dinámicamente.
+ * @method controller.destroy() - Limpia listeners de búsqueda/cabeceras y timers en todas las tablas activas.
+ *
+ * @event contentUpdated - [escucha] Escanea e inicializa tablas nuevas tras inserciones dinámicas en el DOM.
+ * @event remoteContentUpdated - [escucha] Escanea tablas cargadas vía `remoteContent`.
+ * @event previewUpdated - [escucha] Re-inicializa tablas al actualizar vistas parciales.
+ *
+ * @requires lang - Traducciones opcionales vía `t()` (`table_empty`, `search`, `table_search_label`, `table_showing`, `prev`, `next`).
  *
  * @example
- * // HTML - Tabla con ordenación, buscador automático y paginación de 10 filas
- * <div class="fme-datatable" data-datatable data-page-size="10" data-searchable="true">
- *   <table>
+ * <!-- Tabla completa con 6 filas, ordenación mixta (texto/número/fecha), búsqueda y paginación -->
+ * <!-- @desc Muestra ordenamiento por data-sort y data-sort-value con buscador automático y 3 filas por página. -->
+ * <div class="fme-datatable back1 p15 br12 border1" data-datatable data-page-size="3" data-searchable="true" data-empty-text="No se encontraron pedidos">
+ *   <table class="w100">
  *     <thead>
  *       <tr>
- *         <th data-sort="text">Nombre</th>
- *         <th data-sort="number">Edad</th>
- *         <th>Acciones</th>
+ *         <th data-sort="text">Cliente</th>
+ *         <th data-sort="number">Total</th>
+ *         <th data-sort="date">Fecha</th>
+ *         <th>Estado</th>
  *       </tr>
  *     </thead>
  *     <tbody>
- *       <tr><td>Ana</td><td>28</td><td>Editar</td></tr>
- *       <tr><td>Luis</td><td>34</td><td>Editar</td></tr>
+ *       <tr><td>Ana Morales</td><td data-sort-value="1250.50">$1,250.50</td><td data-sort-value="2026-11-12">12 Nov 2026</td><td>Pagado</td></tr>
+ *       <tr><td>Luis Herrera</td><td data-sort-value="480.00">$480.00</td><td data-sort-value="2026-12-01">01 Dic 2026</td><td>Pendiente</td></tr>
+ *       <tr><td>Carla Méndez</td><td data-sort-value="3190.75">$3,190.75</td><td data-sort-value="2026-10-20">20 Oct 2026</td><td>Pagado</td></tr>
+ *       <tr><td>Jorge Silva</td><td data-sort-value="890.20">$890.20</td><td data-sort-value="2026-12-04">04 Dic 2026</td><td>Enviado</td></tr>
+ *       <tr><td>Sofía Castro</td><td data-sort-value="150.00">$150.00</td><td data-sort-value="2026-09-15">15 Sep 2026</td><td>Pagado</td></tr>
+ *       <tr><td>Diego Navarro</td><td data-sort-value="2400.00">$2,400.00</td><td data-sort-value="2026-11-28">28 Nov 2026</td><td>Pendiente</td></tr>
  *     </tbody>
  *   </table>
  * </div>
  *
- * @css .fme-datatable - Contenedor principal de la tabla interactiva
- * @css .fme-datatable-toolbar - Barra superior de búsqueda (generada o vinculada)
- * @css .fme-datatable-search - Input de búsqueda
- * @css .fme-datatable-pagination - Controles de paginación (generados)
- * @css .fme-datatable-info - Resumen de registros visibles
- * @css .fme-datatable-nav - Grupo de botones de navegación
- * @css .fme-datatable-prev - Botón página anterior
- * @css .fme-datatable-next - Botón página siguiente
- * @css .fme-datatable-page - Indicador de página actual / total
- * @css .fme-datatable-empty - Fila de estado vacío
- * @attribute data-datatable - Activa el componente sobre un contenedor o `<table>`
- * @attribute data-page-size - Filas por página (opcional, `0` desactiva paginación; default: `10`)
- * @attribute data-searchable - Si es `"true"`, genera buscador automático (opcional)
- * @attribute data-sort - En `<th>`: `"text"`, `"number"` o `"date"` para habilitar ordenación
- * @attribute data-empty-text - Mensaje mostrado cuando no hay coincidencias (opcional)
- * @requires lang - Traducciones opcionales vía `t()` (`table_empty`, `search`, `table_search_label`, `table_showing`, `prev`, `next`)
+ * @example
+ * <!-- Buscador externo personalizado vinculado por data-table-target sin paginación -->
+ * <!-- @desc Conecta un input diseñado libremente en la barra superior de la vista hacia una tabla con data-page-size="0". -->
+ * <div class="flex-row space-between mb15">
+ *   <h3>Inventario</h3>
+ *   <input type="search" class="p8 br8 border1" data-table-search data-table-target="#tablaInventario" placeholder="Filtrar SKU o producto...">
+ * </div>
+ * <div id="tablaInventario" class="fme-datatable" data-page-size="0">
+ *   <table class="w100">
+ *     <thead><tr><th data-sort="text">SKU</th><th data-sort="text">Producto</th><th data-sort="number">Stock</th></tr></thead>
+ *     <tbody>
+ *       <tr><td>SKU-101</td><td>Teclado Mecánico</td><td>42</td></tr>
+ *       <tr><td>SKU-102</td><td>Monitor 27"</td><td>15</td></tr>
+ *       <tr><td>SKU-103</td><td>Mouse Inalámbrico</td><td>89</td></tr>
+ *     </tbody>
+ *   </table>
+ * </div>
  *
- * @returns {{ refresh: Function, destroy: Function }|null}
+ * @example
+ * // Inicialización manual tras cargar filas vía AJAX/Fetch
+ * // @desc Llama a dtCtrl.refresh() después de inyectar una tabla nueva o usa dispatchEvent('contentUpdated').
+ * const dtCtrl = dataTable();
+ * async function cargarReporte() {
+ *   const html = await httpRequest('/api/reportes/tabla');
+ *   document.getElementById('slotReporte').innerHTML = html;
+ *   dtCtrl?.refresh();
+ * }
+ *
+ * @returns {{ refresh: Function, destroy: Function }|null} Controlador singleton o `null` fuera del navegador.
  */
 
 const _dtSearchDebounceThreshold = 50;

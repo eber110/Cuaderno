@@ -21,7 +21,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     <div class="ts-section-title"><span>Filtros de Vista</span></div>
     <div class="ts-control-group" style="margin-bottom:8px;">
       <label class="ts-label">Buscar componente o archivo</label>
-      <input type="text" id="jsModSearchInput" class="ts-input-text" placeholder="ej. modal, gsap, chart..." oninput="renderJsModulesStage()">
+      <input type="text" id="jsModSearchInput" class="ts-input-text" placeholder="ej. modal, open-all, data-drawer, httpRequest..." oninput="renderJsModulesStage()">
     </div>
     <div class="ts-control-group">
       <label class="ts-label">Estado</label>

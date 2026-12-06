@@ -1,28 +1,86 @@
 /**
- * Sistema de Animación Híbrido (CSS / GSAP).
- * Provee compatibilidad fluida entre clases de animación CSS del framework y GSAP.
- *
  * @module animations
- * @description Registra efectos GSAP equivalentes a las clases de CSS, expone `window.animate()` con fallback transparente e inicializa animaciones al hacer scroll.
+ * @description Sistema híbrido de animaciones CSS y GSAP del framework. Registra los efectos GSAP equivalentes a las clases CSS nativas (`fadeIn`, `slideInLeft/Right/Top/Bottom`, `zoomIn/Out`, `scaleIn/Out`, `bounceIn/Out`, `spin`, `pulse`, `pulseOnce`), expone `window.animate(element, effect, options)` con fallback transparente a keyframes CSS y activa interacciones de ratón (`.hover-*`) por delegación global.
+ *
+ * En scroll, coordina contenedores `.observer` y clases `ob-*` delegando en `scrollObserver.js`, y procesa elementos autónomos `[data-animate]` usando `ScrollTrigger` (si GSAP está cargado) o un `IntersectionObserver` único compartido con `WeakMap`.
+ *
+ * Al finalizar cualquier animación GSAP (o interacción `.hover-*`), limpia automáticamente las propiedades inline temporales mediante `clearProps` para que las utilidades JIT y estilos de vista mantengan el control visual.
+ *
+ * @note Respeta automáticamente `prefers-reduced-motion: reduce`: marca `.animated` al instante e invoca `options.onComplete()` sin animar (salvo que pases `ignoreReducedMotion: true`).
+ * @note Evita mezclar `[data-animate]` en nodos que ya están dentro de `.observer` o llevan clase `ob-*`: en esos casos `scrollObserver.js` toma el control exclusivo para no disparar la animación dos veces.
+ * @note GSAP y `ScrollTrigger` son 100 % opcionales; si no están cargados en el proyecto, `window.animate()` conmuta automáticamente al equivalente CSS (`.fade-in`, `.slide-in-bottom`, etc.) usando variables `--animate-duration`, `--animate-delay` y `--animate-ease`.
+ *
+ * @attribute data-animate="fadeIn|slideInBottom|..." - (Opcional, defecto: "fadeIn") Activa animación declarativa al cargar o entrar en viewport usando el efecto GSAP/CSS indicado (`fadeIn`, `fadeOut`, `slideInLeft`, `slideInRight`, `slideInTop`, `slideInBottom`, `slideOutLeft`, `slideOutRight`, `slideOutTop`, `slideOutBottom`, `zoomIn`, `zoomOut`, `scaleIn`, `scaleOut`, `bounceIn`, `bounceOut`, `spin`, `pulse`, `pulseOnce`).
+ * @attribute data-animate-trigger="scroll|load" - (Opcional, defecto: "scroll") Define si `[data-animate]` se dispara al entrar en pantalla (`"scroll"`) o inmediatamente al cargar la página (`"load"`).
+ * @attribute data-animate-duration="0.6" - (Opcional) Duración de la animación en segundos para `[data-animate]` (ej. `"0.8"`).
+ * @attribute data-animate-delay="0.2" - (Opcional) Retardo previo en segundos antes de iniciar la animación (ej. `"0.15"`).
+ * @attribute data-animate-ease="power2.out" - (Opcional) Curva de aceleración GSAP o CSS (`"back.out(1.5)"`, `"cubic-bezier(...)"`, etc.).
+ * @attribute data-animate-infinite="true|false" - (Opcional, defecto: "false") Si es `"true"` (o si el elemento lleva la clase `.animate-infinite`), repite la animación indefinidamente (`repeat: -1`).
+ *
+ * @css .animated - Clase añadida al elemento tras iniciar/completar la animación (también marca visibilidad inicial en CSS).
+ * @css .fade-in / .fade-out - Clases de aparición y desvanecimiento por opacidad.
+ * @css .slide-in-left / .slide-in-right / .slide-in-top / .slide-in-bottom - Clases de entrada con desplazamiento direccional.
+ * @css .zoom-in / .scale-in / .bounce-in - Clases de entrada con escala o rebote elástico.
+ * @css .animate-infinite - Modificador CSS equivalente a `data-animate-infinite="true"` para repetir animaciones continuamente.
+ * @css .hover-scale / .hover-scale-soft / .hover-shrink - Interacciones de escala al pasar el cursor (mejoradas con GSAP cuando está cargado).
+ * @css .hover-lift / .hover-lift-ns / .hover-press - Elevación con o sin sombra al hacer hover y hundimiento táctil al presionar.
+ * @css .hover-slide-right / .hover-tilt / .hover-spin / .hover-glow / .hover-arrow - Interacciones especiales de desplazamiento lateral, inclinación, giro, brillo y flecha hija (`svg`/`i`).
+ * @css .gsap-loaded - Clase añadida automáticamente en `<html>` cuando GSAP está disponible en `window.gsap`.
+ *
+ * @cssvar --animate-duration - (Opcional) Duración CSS asignada en fallback cuando `animate()` recibe `options.duration`.
+ * @cssvar --animate-delay - (Opcional) Retardo CSS asignado en fallback cuando `animate()` recibe `options.delay`.
+ * @cssvar --animate-ease - (Opcional) Función de temporización CSS asignada en fallback cuando `animate()` recibe `options.ease`.
+ * @cssvar --hover-scale - (Defecto: 1.05) Factor de escala aplicado por `.hover-scale`.
+ * @cssvar --hover-scale-soft - (Defecto: 1.02) Factor de escala sutil aplicado por `.hover-scale-soft`.
+ * @cssvar --hover-scale-shrink - (Defecto: 0.95) Factor de reducción aplicado por `.hover-shrink`.
+ * @cssvar --hover-y - (Defecto: -6px) Desplazamiento vertical aplicado por `.hover-lift` y `.hover-lift-ns`.
+ * @cssvar --hover-x - (Defecto: 6px) Desplazamiento horizontal aplicado por `.hover-slide-right`.
+ * @cssvar --hover-rotate-tilt - (Defecto: -3deg) Ángulo de inclinación aplicado por `.hover-tilt`.
+ * @cssvar --hover-shadow - (Defecto: 0 10px 20px rgba(0, 0, 0, 0.15)) Sombra proyectada en `.hover-lift`.
+ * @cssvar --hover-glow-color - (Defecto: rgba(255, 255, 255, 0.4)) Color del resplandor `drop-shadow` en `.hover-glow`.
+ * @cssvar --hover-duration-in - (Defecto: 250ms) Duración de entrada (en ms) para interacciones `.hover-*`.
+ * @cssvar --hover-duration-out - (Defecto: 350ms) Duración de salida (en ms) para interacciones `.hover-*`.
+ *
+ * @method animate(element, effectName, options) - Anima un elemento o selector CSS usando GSAP o fallback CSS; acepta `{ duration, delay, ease, infinite, rotation, clearProps, ignoreReducedMotion, onComplete }`. Disponible también como `window.animate`.
+ * @method initAnimations() - Registra efectos GSAP, activa hover por delegación e inicializa `[data-animate]` y `scrollObserver`.
+ * @method initGsapHoverAnimations() - Activa los listeners delegados globales para todas las clases `.hover-*` cuando GSAP está presente.
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; sin GSAP usa transiciones/keyframes CSS nativos).
+ * @requires scrollObserver - Módulo hermano invocado para procesar `.observer` y clases `ob-*` (opcional).
  *
  * @example
- * // HTML - Animación declarativa al entrar en viewport o al hacer hover
- * <div class="fade-in ob-20">Aparece suavemente al hacer scroll</div>
- * <button class="hover-scale">Botón con escala al pasar el cursor</button>
+ * <!-- Animaciones declarativas al hacer scroll, al cargar e interacciones hover -->
+ * <!-- @desc Combina atributos data-animate con clases ob-* e interacciones hover-* sin escribir JavaScript manual. -->
+ * <section class="flex-column gap20">
+ *   <h2 data-animate="slideInBottom" data-animate-trigger="load" data-animate-duration="0.7">
+ *     Bienvenido al catálogo
+ *   </h2>
+ *   <div class="grid col-3 gap15 observer">
+ *     <article class="card p20 hover-lift hover-press slide-in-bottom ob-20 dl-100">Tarjeta 1</article>
+ *     <article class="card p20 hover-lift hover-press slide-in-bottom ob-20 dl-200">Tarjeta 2</article>
+ *     <article class="card p20 hover-lift hover-press slide-in-bottom ob-20 dl-300">Tarjeta 3</article>
+ *   </div>
+ * </section>
  *
  * @example
- * // JavaScript - Ejecutar animación programática sobre un elemento
- * window.animate(document.querySelector('.card'), 'slideInBottom', { duration: 0.6 });
+ * // Animación programática con window.animate() y callback onComplete
+ * // @desc Dispara una secuencia controlada tras una acción del usuario (ej. mostrar confirmación o eliminar tarjeta del DOM).
+ * const card = document.querySelector('#pedido-104');
+ * window.animate(card, 'bounceIn', {
+ *   duration: 0.55,
+ *   delay: 0.1,
+ *   onComplete: () => console.log('Tarjeta animada y estilos inline limpios')
+ * });
  *
- * @css .fade-in / .slide-in-bottom / .zoom-in - Clases de animación de entrada
- * @css .hover-scale / .hover-lift / .hover-press - Animaciones interactivas al hacer hover o clic
- * @attribute data-animate - Nombre personalizado del efecto de animación (opcional, ej. `fadeIn`)
- * @attribute data-animate-trigger - Modo de disparo: `scroll` (defecto) o `load` (opcional)
- * @attribute data-animate-duration - Duración en segundos (opcional)
- * @attribute data-animate-delay - Retardo en segundos (opcional)
- * @attribute data-animate-ease - Función de easing GSAP/CSS (opcional)
- * @attribute data-animate-infinite - Repetir indefinidamente si es `"true"` (opcional)
- * @requires gsap - GreenSock Animation Platform (opcional, usa fallback CSS si no está presente)
+ * @example
+ * // Personalización CSS de variables hover y rotación preservada
+ * // @desc Ajusta la intensidad y duración de .hover-lift y .hover-glow localmente sin sobrescribir reglas globales.
+ * .tarjeta-destacada {
+ *   --hover-y: -10px;
+ *   --hover-shadow: 0 18px 32px rgba(37, 99, 235, 0.22);
+ *   --hover-duration-in: 180;
+ *   --hover-glow-color: rgba(56, 189, 248, 0.55);
+ * }
  *
  * @returns {void}
  */

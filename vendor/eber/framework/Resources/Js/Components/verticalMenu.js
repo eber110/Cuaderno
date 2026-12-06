@@ -1,45 +1,101 @@
 /**
- * Componente Vertical Menu - Módulo de menús de navegación colapsables para sidebar.
- * Soporta transiciones animadas con GSAP si el contenedor tiene la clase 'animated'.
- * Permite definir clases personalizadas para los estados activos mediante atributos
- * `active-principal` y `active-item` (incluso múltiples clases separadas por espacios),
- * modos múltiples con `.multi` / `.open-all`, estado inicial `.open` en cabeceras/ítems
- * y persistencia en `localStorage`.
- *
  * @function verticalMenu
- * @description Activa menús verticales con acordeones que expanden sub-ítems
- *              y administran clases de estado activo tanto para cabeceras
- *              como para sub-enlaces de forma declarativa y retrocompatible.
+ * @description Sistema de menús laterales colapsables por árbol de grupos (`.vertical-menu-item` → `.vertical-menu-header` + `.vertical-menu-content`) y enlaces directos (`.vertical-menu-link`). Administra clases de estado activo personalizables mediante `active-principal` y `active-item` (acepta múltiples clases separadas por espacio), soporte de apertura múltiple (`.open-all` / `.multi`) o exclusiva por defecto, estado inicial `.open` y persistencia automática de la sección remota activa en `localStorage` por ruta.
+ *
+ * Al expandir un grupo `.vertical-menu-item` que no tiene ningún enlace activo dentro, selecciona y hace clic automáticamente en su primer `.vertical-menu-link` hijo. Cuando se usan enlaces con `data-remote="idPanel"`, sincroniza automáticamente la cabecera y contenido activo entre todos los `.vertical-menu` de la página.
+ *
+ * Sus estilos base en `Resources/Css/moduleJsStyle.css` usan `:where(.vertical-menu-header)`, `:where(.vertical-menu-link)` y `:where(.vertical-menu-content.hidden)` sin `maxHeight` inline ni `!important`.
+ *
+ * @note En modo exclusivo (sin `.open-all`/`.multi`), si varios `.vertical-menu-header` llevan `.open`, solo el primero iniciará abierto; si agregas `.open-all` (o `.multi`), todos los marcados con `.open` permanecerán desplegados.
+ * @note En `.vertical-menu-header`, además del propio nodo cabecera, aplica las clases de `active-principal` también a su primer hijo (`header.firstElementChild`) para resaltar iconos o textos internos.
+ * @note La persistencia en `localStorage` (`vertical_menu_active_<pathname>`) está protegida con `try/catch` para entornos privados y requiere que exista en el DOM el nodo `#id` apuntado por `data-remote`.
+ *
+ * @attribute active-principal="clase1 clase2" - (Opcional en `.vertical-menu`, defecto: "active") Lista de clases CSS separadas por espacio que se añaden a la `.vertical-menu-header` activa y a su primer hijo.
+ * @attribute active-item="clase1 clase2" - (Opcional en `.vertical-menu`, defecto: "active") Lista de clases CSS separadas por espacio aplicadas al `.vertical-menu-link` seleccionado.
+ * @attribute data-remote="idPanel" - (Opcional en `.vertical-menu-link`) Vincula el enlace con un panel `.remote-content#idPanel` y guarda la selección en `localStorage` por URL.
+ * @attribute data-menu-ready="true" - (Automático, generado en runtime) Indica que el menú completó su hidratación inicial sin animar durante la carga.
+ *
+ * @css .vertical-menu - Contenedor principal del menú vertical (soporta aislamiento si hay varios menús en la página).
+ * @css .vertical-menu.animated - Activa animación GSAP suave de altura y opacidad al abrir/cerrar submenús.
+ * @css .vertical-menu.open-all - Modificador opt-in para permitir múltiples submenús abiertos a la vez sin colapsar los demás.
+ * @css .vertical-menu.multi - Alias retrocompatible de `.open-all`.
+ * @css .vertical-menu-item - Grupo contenedor de una cabecera colapsable y su sublista de enlaces (admite `.open` inicial).
+ * @css .vertical-menu-header - Cabecera interactiva (`role="button"`, `aria-expanded`) que expande/colapsa su grupo; admite `.open` para iniciar expandido.
+ * @css .vertical-menu-content - Contenedor colapsable de los sub-enlaces `.vertical-menu-link` (iniciar con `.hidden` si parte cerrado).
+ * @css .vertical-menu-link - Enlace o ítem seleccionable (tanto dentro de un submenú como en la raíz de `.vertical-menu`).
+ * @css .open - Clase aplicada al `.vertical-menu-item` expandido (y utilizable en HTML inicial sobre `.vertical-menu-header` o `.vertical-menu-item`).
+ * @css .active - Clase de estado activo por defecto cuando no se especifican `active-principal` o `active-item`.
+ * @css .hidden - Oculta los `.vertical-menu-content` colapsados.
+ *
+ * @method verticalMenu() - Hidrata todos los `.vertical-menu`, restaura estado `localStorage`, registra eventos globales y retorna `{ syncRemote, refresh, destroy }`.
+ * @method controller.syncRemote(remoteId) - Sincroniza manualmente el estado activo y abre el grupo padre correspondiente al `data-remote` indicado.
+ * @method controller.refresh() - Re-inicializa menús añadidos dinámicamente al DOM.
+ * @method controller.destroy() - Remueve listeners globales de clic, teclado y eventos dinámicos.
+ *
+ * @event contentUpdated - [escucha] Ejecuta `refresh()` al insertarse nuevos menús en el DOM.
+ * @event remoteContentUpdated - [escucha] Ejecuta `refresh()` tras actualizar contenido remoto.
+ * @event previewUpdated - [escucha] Ejecuta `refresh()` al actualizar vistas parciales.
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; usado únicamente cuando `.vertical-menu` incluye `.animated`).
+ * @requires remoteContent - Módulo hermano opcional para conmutar los paneles `.remote-content` referenciados por `data-remote`.
  *
  * @example
- * <div class="vertical-menu animated w100" active-principal="bg-active-header" active-item="bg-active-link">
- *   <div class="vertical-menu-item flex-column w100">
- *     <div class="vertical-menu-header w100 open">
- *       <p>Diseño</p>
- *       <p class="arrow-icon">v</p>
+ * <!-- Árbol de menú lateral multi-grupo con clases activas personalizadas y paneles remotos -->
+ * <!-- @desc Muestra 3 grupos colapsables, enlace raíz directo, clases múltiples en active-principal/active-item y soporte data-remote. -->
+ * <aside class="vertical-menu animated w100 back1 p15 br12" active-principal="back2 color2 bold700" active-item="back6 textw br8">
+ *   <div class="vertical-menu-item flex-column">
+ *     <div class="vertical-menu-header open flex-row space-between p10 br8">
+ *       <span>Apariencia</span>
+ *       <span>▾</span>
  *     </div>
- *     <div class="vertical-menu-content w100 hidden">
- *       <p class="vertical-menu-link active" data-remote="c1">Cabecera</p>
- *       <p class="vertical-menu-link" data-remote="c2">Fondo</p>
+ *     <div class="vertical-menu-content flex-column gap4 pl12 mt4">
+ *       <button type="button" class="vertical-menu-link active p8" data-remote="panelColores">Colores del tema</button>
+ *       <button type="button" class="vertical-menu-link p8" data-remote="panelFuentes">Tipografía</button>
  *     </div>
  *   </div>
- *   <p class="vertical-menu-link">Contenido</p>
- * </div>
  *
- * @css .vertical-menu          - Contenedor principal
- * @css .vertical-menu.animated - Activa transiciones GSAP
- * @css .vertical-menu.multi    - Permite mantener múltiples submenús abiertos
- * @css .vertical-menu.open-all - Alias declarativo de .multi
- * @css .vertical-menu-item     - Grupo contenedor de cabecera y contenido
- * @css .vertical-menu-header   - Botón cabecera para expandir/colapsar (.open opcional inicial)
- * @css .vertical-menu-content  - Contenedor de sub-enlaces (colapsable)
- * @css .vertical-menu-link     - Enlace clickeable (sub-item o item raíz)
- * @css .active                 - Estado activo por defecto
- * @css .open                   - Estado de grupo abierto/desplegado
- * @css .hidden                 - Estado oculto
+ *   <div class="vertical-menu-item flex-column">
+ *     <div class="vertical-menu-header flex-row space-between p10 br8">
+ *       <span>Seguridad</span>
+ *       <span>▾</span>
+ *     </div>
+ *     <div class="vertical-menu-content hidden flex-column gap4 pl12 mt4">
+ *       <button type="button" class="vertical-menu-link p8" data-remote="panelIps">IPs bloqueadas</button>
+ *       <button type="button" class="vertical-menu-link p8" data-remote="panelSesiones">Sesiones activas</button>
+ *     </div>
+ *   </div>
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {{ syncRemote: Function, refresh: Function, destroy: Function }} Controlador del menú vertical
+ *   <a href="/documentacion" class="vertical-menu-link block p10 br8 mt6">Documentación</a>
+ * </aside>
+ *
+ * @example
+ * <!-- Menú con apertura múltiple (.open-all) e ítems desplegados al iniciar -->
+ * <!-- @desc Permite al usuario mantener varios grupos abiertos simultáneamente para explorar categorías largas en un sidebar. -->
+ * <nav class="vertical-menu open-all animated flex-column gap8">
+ *   <div class="vertical-menu-item">
+ *     <div class="vertical-menu-header open p10 bold600">Catálogo</div>
+ *     <div class="vertical-menu-content flex-column gap4 pl10">
+ *       <a href="/productos" class="vertical-menu-link p6">Todos los productos</a>
+ *       <a href="/categorias" class="vertical-menu-link p6">Categorías</a>
+ *     </div>
+ *   </div>
+ *   <div class="vertical-menu-item">
+ *     <div class="vertical-menu-header open p10 bold600">Reportes</div>
+ *     <div class="vertical-menu-content flex-column gap4 pl10">
+ *       <a href="/ventas" class="vertical-menu-link p6">Ventas mensuales</a>
+ *       <a href="/stock" class="vertical-menu-link p6">Inventario bajo</a>
+ *     </div>
+ *   </div>
+ * </nav>
+ *
+ * @example
+ * // Sincronizar menú lateral desde JavaScript con syncRemote() y refresh()
+ * // @desc Activa programáticamente un enlace remoto tras navegar por URL o recargar secciones por AJAX.
+ * const vmCtrl = verticalMenu();
+ * // Sincronizar estado activo al abrir una sección directamente:
+ * vmCtrl.syncRemote('panelSesiones');
+ *
+ * @returns {{ syncRemote: Function, refresh: Function, destroy: Function }} Controlador singleton del menú vertical.
  */
 
 const _vmAnimConfig = {

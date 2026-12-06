@@ -1,22 +1,137 @@
 /**
- * Componente MultiStepForm.
- *
- * Convierte cualquier <form data-multi-step="true"> con paneles .ui-form-step
- * en un asistente paso a paso con navegación por puntos, barra de progreso,
- * validación por paso en cliente y validación remota AJAX (incluyendo último paso)
- * integrada con `httpRequest` e i18n `t()`.
+ * Asistente de formularios multi-paso con navegación por puntos, progreso, validación por paso y AJAX.
  *
  * @function multiStepForm
- * @description Inicializa formularios multi-paso dinámicos de Eber Framework.
+ * @description Transforma `<form data-multi-step="true">` con secciones `.ui-form-step` en un
+ *              asistente completo paso a paso. Sincroniza indicadores `.ui-step-dot` (`.is-active`,
+ *              `.is-done`, `.is-error`) y barras `.ui-step-progress-fill`, enfoca automáticamente
+ *              controles ocultos/personalizados inválidos (`.dropdown-selected`, `.ui-dp-input-display`,
+ *              `.ui-tags-entry`, `.ui-stepper-field`, `.ui-range-thumb`, switches), ignora secciones
+ *              condicionales ocultas con `data-show-when`, valida grupos radio y `.ui-otp-group`, y
+ *              ejecuta validación remota POST vía `window.httpRequest` (o `fetch` con `X-CSRF-TOKEN`)
+ *              en cada `.ui-form-step[data-validate-url]`, incluido el último paso justo antes del envío.
+ *
+ * @note El endpoint remoto indicado en `data-validate-url` recibe únicamente los campos visibles
+ *       y habilitados del paso activo (incluyendo archivos `File` y el token CSRF), esperando `{ ok: true }`
+ *       o errores de campo en `{ errors: { campo: "mensaje" }, message: "Resumen" }`.
+ * @note Pulsar `Enter` en inputs (excepto `<textarea>`, `<button>`, `submit` y `.ui-tags-entry`)
+ *       avanza y valida el paso actual sin enviar prematuramente el formulario antes del paso final.
  *
  * @example
- * <form class="ui-form" data-multi-step="true" action="/registro" method="POST">
- *   <div class="ui-steps-nav">...</div>
+ * // @title Asistente completo de 3 pasos con validación remota y progreso
+ * // @desc Valida cuenta en el servidor en el paso 1, datos opcionales en el paso 2 y envía en el paso 3.
+ * <form class="ui-form" data-multi-step="true" action="/registro/completar" method="POST">
+ *   <div class="ui-steps-nav flex-row gap10">
+ *     <button type="button" class="ui-step-dot is-active" data-step-target="0">1. Cuenta</button>
+ *     <button type="button" class="ui-step-dot" data-step-target="1">2. Perfil</button>
+ *     <button type="button" class="ui-step-dot" data-step-target="2">3. Confirmar</button>
+ *   </div>
  *   <div class="ui-step-progress-bar"><div class="ui-step-progress-fill"></div></div>
- *   <section class="ui-form-step is-active" data-step-index="0">...</section>
- *   <section class="ui-form-step" data-step-index="1" hidden>...</section>
+ *
+ *   <section class="ui-form-step is-active" data-step-index="0" data-validate-url="/api/registro/validar-paso-1">
+ *     <div class="ui-field-group">
+ *       <label>Correo electrónico</label>
+ *       <input type="email" name="email" required>
+ *     </div>
+ *     <div class="ui-step-actions">
+ *       <button type="button" class="ui-btn ui-btn-primary js-step-next">Siguiente</button>
+ *     </div>
+ *   </section>
+ *
+ *   <section class="ui-form-step" data-step-index="1" hidden>
+ *     <div class="ui-field-group" data-show-when="empresa" hidden>
+ *       <input type="text" name="razon_social" required>
+ *     </div>
+ *     <div class="ui-step-actions">
+ *       <button type="button" class="ui-btn js-step-prev">Anterior</button>
+ *       <button type="button" class="ui-btn ui-btn-primary js-step-next">Siguiente</button>
+ *     </div>
+ *   </section>
+ *
+ *   <section class="ui-form-step" data-step-index="2" hidden>
+ *     <div class="ui-field-group">
+ *       <input type="text" name="otp" class="otp-input" data-length="6" required>
+ *     </div>
+ *     <div class="ui-step-actions">
+ *       <button type="button" class="ui-btn js-step-prev">Anterior</button>
+ *       <button type="submit" class="ui-btn ui-btn-primary">Finalizar registro</button>
+ *     </div>
+ *   </section>
  * </form>
  *
+ * @example
+ * // @title Validación final AJAX en el último paso antes de enviar el formulario
+ * // @desc Coloca `data-validate-url` en el último `.ui-form-step` para verificar cupón/OTP antes del submit nativo.
+ * <form class="ui-form" data-multi-step="true" action="/checkout/confirmar" method="POST">
+ *   <section class="ui-form-step is-active" data-step-index="0" data-validate-url="/api/checkout/verificar-otp">
+ *     <div class="ui-field-card">
+ *       <input type="text" name="codigo" class="otp-input" data-length="4" required>
+ *     </div>
+ *     <div class="ui-step-actions">
+ *       <button type="submit" class="ui-btn ui-btn-primary">Pagar ahora</button>
+ *     </div>
+ *   </section>
+ * </form>
+ *
+ * @example
+ * // @title Registro en jsConfig.json y escucha del evento ui:stepChanged
+ * // @desc Habilita los wizards automáticamente y reacciona al cambiar de paso para analítica o scroll.
+ * // En jsConfig.json -> functions.defer:
+ * // "multiStepForm": []
+ *
+ * import { multiStepForm } from './Components/multiStepForm.js';
+ * multiStepForm();
+ * document.addEventListener('ui:stepChanged', (ev) => {
+ *   console.log(`Paso ${ev.detail.index + 1} de ${ev.detail.total}`);
+ * });
+ *
+ * @css .ui-form - Clase base recomendada para estilizar formularios multi-paso
+ * @css .ui-steps-nav - Barra superior que agrupa los botones indicadores de pasos
+ * @css .ui-step-dot - Botón indicador de cada paso (`aria-current="step"` cuando está activo)
+ * @css .is-active - Marca tanto la sección `.ui-form-step` visible como el indicador `.ui-step-dot` actual
+ * @css .is-done - Marca indicadores completados habilitando retroceso y salto directo hacia ellos
+ * @css .is-error - Estado visual de error añadido temporalmente al `.ui-step-dot` del paso inválido
+ * @css .ui-step-progress-bar - Contenedor externo de la barra de progreso lineal
+ * @css .ui-step-progress-fill - Relleno porcentual cuyo ancho se actualiza en cada transición de paso
+ * @css .ui-form-step - Contenedor de cada paso individual (los inactivos llevan atributo `hidden`)
+ * @css .ui-field-group - Contenedor de campo donde se inyecta `.ui-field-error` bajo el control inválido
+ * @css .ui-field-card - Alternativa tipo tarjeta para alojar mensajes de error por campo
+ * @css .ui-field-error - Elemento `<small>` con el mensaje de error específico debajo del campo
+ * @css .ui-step-error-banner - Alerta `role="alert"` insertada sobre `.ui-step-actions` ante fallos remotos
+ * @css .ui-step-actions - Barra inferior que alinea botones de retroceso, avance y envío final
+ * @css .js-step-next - Botón disparador que valida el paso actual y avanza al siguiente
+ * @css .js-step-prev - Botón disparador para retroceder al paso anterior sin bloquear validación
+ * @css .is-loading - Clase aplicada al botón activo mientras cursa una validación remota AJAX
+ * @css .hidden - Clase reconocida dentro de bloques condicionales `data-show-when` ocultos
+ * @css .ui-dropdown-wrap - Contenedor reconocido para enfocar `.dropdown-selected` en inputs ocultos obligatorios
+ * @css .ui-otp-group - Grupo de casillas OTP validado íntegramente según longitud requerida
+ * @css .ui-otp-cell - Casilla individual dentro de `.ui-otp-group` enfocada si faltan dígitos
+ * @css .ui-tags-entry - Input interno de `tagsInput` excluido de la validación directa de campo
+ *
+ * @attribute data-multi-step - Activa el asistente paso a paso en el `<form>` cuando vale `'true'`
+ * @attribute data-step-index - Índice visual opcional del panel `.ui-form-step` (`0`, `1`, `2`...)
+ * @attribute data-step-target - Índice explícito de destino asignado a cada botón `.ui-step-dot` (opcional)
+ * @attribute data-validate-url - Ruta AJAX POST para validar el paso en servidor antes de avanzar o enviar (opcional)
+ * @attribute data-show-when - Marca bloques condicionales cuya validación se omite mientras permanecen ocultos (opcional)
+ * @attribute data-ui-required - Exige selección obligatoria `'true'` en controles ocultos o grupos radio personalizados (opcional)
+ * @attribute data-length - Longitud del campo `.otp-input` integrado evaluado en validación cliente por el asistente (ver `otpCodeInput`)
+ * @attribute required - Validación nativa HTML5 soportada en campos visibles y grupos OTP/radio (opcional)
+ * @attribute hidden - Oculta los pasos inactivos o secciones condicionales omitidas (gestionado automáticamente)
+ * @attribute data-studio-preview - Modo `'true'` que simula la validación remota disparando `studio:stepValidated`
+ * @attribute data-current-step - Índice numérico del paso activo reflejado automáticamente en el `<form>`
+ * @attribute data-step-error-msg - Marca interna `'1'` de los mensajes `.ui-field-error` generados
+ * @attribute data-fme-multi-step-bound - Bandera interna `'1'` que evita doble enlace sobre el mismo `<form>`
+ * @attribute data-fme-step-validated-submit - Bandera interna `'1'` que libera el `submit` nativo tras validar por AJAX
+ * @attribute data-fme-multi-step-observed - Bandera interna en `<html>` cuando el observador dinámico está activo
+ *
+ * @method multiStepForm() - Punto de entrada principal que enlaza todos los `<form data-multi-step="true">`
+ * @method initMultiStepForms() - Escanea el documento o registra el observador dinámico en `window.FmeUi`
+ *
+ * @event ui:stepChanged - Disparado en el `<form>` al cambiar de paso con `{ form, index, previousIndex, total, stepEl }`
+ * @event studio:stepValidated - Disparado en `document` al simular `data-validate-url` dentro de Frame Studio
+ *
+ * @requires httpRequest - Módulo opcional recomendado para validación remota CSRF (respaldo integrado con `fetch`)
+ * @requires uiFormUtils - Observación dinámica, `FloatingScroll` sync y utilidades i18n (opcional)
  * @returns {void}
  */
 

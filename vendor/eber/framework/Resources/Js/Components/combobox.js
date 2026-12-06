@@ -1,33 +1,94 @@
 /**
- * Combobox autocompletable accesible (ARIA `role="combobox"` / `role="listbox"`)
- * con filtrado en vivo, navegación por teclado y sincronización con `<input type="hidden">`.
- *
  * @function combobox
- * @description Convierte contenedores `.fme-combobox` o `[data-combobox]` en selectores buscables con soporte completo de teclado, ARIA y estilos mockup en `:where(.fme-combobox*)`.
+ * @description Selector autocompletable accesible (`role="combobox"`, `role="listbox"`, `aria-activedescendant`) que transforma contenedores `.fme-combobox` o `[data-combobox]` en inputs buscables con filtrado en tiempo real por etiqueta y `data-value`, navegación completa por teclado (`ArrowUp`/`ArrowDown`/`Enter`/`Escape`/`Tab`) y sincronización con `<input type="hidden">`.
+ *
+ * Cuando el usuario escribe en el campo, filtra al instante las opciones directas, borra el valor oculto previo hasta confirmar una nueva selección y muestra `.fme-combobox-empty` si no hay coincidencias. Mantiene exclusividad automática: al hacer clic fuera o perder el foco hacia otro elemento (`focusout` / `Tab`), cierra la lista desplegable.
+ *
+ * Sus estilos base en `Resources/Css/moduleJsStyle.css` usan `:where(.fme-combobox*)` con especificidad `(0,0,0)` y consumen `--body` para adaptarse al tema claro/oscuro y permitir cualquier personalización JIT sin `!important`.
+ *
+ * @note Si una opción `<li data-value="...">` ya tiene la clase `.selected` en el HTML inicial, el combobox pre-llena automáticamente tanto el `<input>` visible como el `<input type="hidden">` al inicializar.
+ * @note Al escribir en el input de búsqueda, el `<input type="hidden">` se limpia a `""` para evitar enviar un ID obsoleto si el usuario editó el texto sin confirmar una opción válida.
+ * @note Escucha `contentUpdated` y `remoteContentUpdated` para inicializar automáticamente comboboxes inyectados vía AJAX.
+ *
+ * @attribute data-combobox - (Requerido si no usas `.fme-combobox`) Marca el contenedor raíz del selector autocompletable.
+ * @attribute data-combobox-list - (Opcional) Marca manualmente el contenedor de opciones si no usas `.fme-combobox-list` ni `<ul>`.
+ * @attribute data-name="campo" - (Opcional) Crea y sincroniza automáticamente un `<input type="hidden" name="campo">` si no existe uno ya en el contenedor.
+ * @attribute data-value="valor" - (Recomendado en cada opción) Valor interno enviado en el formulario y en `event.detail.value`; si se omite, usa el `textContent` de la opción.
+ * @attribute data-empty-text="Texto" - (Opcional, defecto: `t('no_results')`) Mensaje mostrado dentro de `.fme-combobox-empty` cuando el filtro no encuentra opciones.
+ * @attribute data-combobox-initialized="true" - (Automático, generado en runtime) Evita doble inicialización del mismo contenedor.
+ *
+ * @css .fme-combobox - Contenedor principal con `position: relative` para posicionar la lista desplegable.
+ * @css .fme-combobox-input - Campo `<input type="text">` de búsqueda/selección (si se omite la clase, toma el primer `<input>` no hidden).
+ * @css .fme-combobox-list - Lista desplegable posicionada debajo del input (`max-height: 220px`, `role="listbox"`).
+ * @css .fme-combobox-item - Clase asignada automáticamente a cada opción hija (`role="option"`).
+ * @css .fme-combobox-item.is-active - Opción resaltada actualmente durante la navegación por teclado o hover.
+ * @css .fme-combobox-item.selected - Opción confirmada/preseleccionada en el formulario (destacada con `font-weight: 600`).
+ * @css .fme-combobox-empty - Fila informativa mostrada cuando la búsqueda no coincide con ninguna opción.
+ *
+ * @cssvar --body - (Defecto: #ffffff) Color de fondo base de la lista desplegable `.fme-combobox-list`.
+ *
+ * @method combobox() - Escanea el DOM, enlaza los eventos globales de exclusividad y retorna `{ refresh, destroy }`.
+ * @method controller.refresh() - Re-escanea el DOM para inicializar comboboxes recién agregados dinámicamente.
+ * @method controller.destroy() - Cierra todas las listas, destruye todas las instancias activas y remueve listeners globales.
+ *
+ * @event combobox:select - [emite] Disparado sobre el contenedor `.fme-combobox` al elegir una opción; `event.detail` contiene `{ value, label }`.
+ * @event contentUpdated - [escucha] Ejecuta `scanAndInit()` cuando se inyecta HTML nuevo en el documento.
+ * @event remoteContentUpdated - [escucha] Ejecuta `scanAndInit()` tras actualizar contenido con `remoteContent`.
+ *
+ * @requires lang - Traducción opcional de `no_results` vía `t()`.
  *
  * @example
- * // HTML - Combobox con lista declarativa y campo oculto sincronizado
- * <div class="fme-combobox" data-combobox data-name="country">
- *   <input type="text" class="fme-combobox-input" placeholder="Buscar país...">
+ * <!-- Combobox completo con 6 opciones reales, preselección y campo oculto -->
+ * <!-- @desc Configura un selector buscable de países con valor inicial seleccionado y mensaje personalizado sin resultados. -->
+ * <div class="fme-combobox w100" data-combobox data-name="country_code" data-empty-text="No encontramos ese país">
+ *   <input type="text" class="fme-combobox-input w100 p10 br8 border1" placeholder="Buscar país o código...">
  *   <ul class="fme-combobox-list hidden">
- *     <li data-value="cl">Chile</li>
+ *     <li data-value="cl" class="selected">Chile</li>
  *     <li data-value="ar">Argentina</li>
+ *     <li data-value="mx">México</li>
+ *     <li data-value="co">Colombia</li>
+ *     <li data-value="pe">Perú</li>
  *     <li data-value="es">España</li>
  *   </ul>
  * </div>
  *
- * @css .fme-combobox - Contenedor principal del combobox
- * @css .fme-combobox-input - Input de texto de búsqueda/selección
- * @css .fme-combobox-list - Contenedor de opciones (`role="listbox"`)
- * @css .fme-combobox-item - Opción individual (`role="option"`, estado `.is-active` y `.selected`)
- * @css .fme-combobox-empty - Mensaje cuando no hay coincidencias
- * @attribute data-combobox - Activa el componente en el contenedor
- * @attribute data-name - Nombre del `<input type="hidden">` sincronizado con el valor seleccionado (opcional)
- * @attribute data-value - Valor de cada opción dentro de la lista
- * @attribute data-empty-text - Texto mostrado cuando no hay coincidencias (opcional)
- * @requires lang - Traducción opcional de `no_results` vía `t()`
+ * @example
+ * <!-- Múltiples comboboxes en un mismo formulario (exclusividad automática) -->
+ * <!-- @desc Al abrir o tabular hacia el segundo combobox, el primero se cierra automáticamente gracias a focusout y delegación global. -->
+ * <form class="grid col-2 gap15">
+ *   <div class="fme-combobox" data-name="departamento">
+ *     <input type="text" class="fme-combobox-input w100 p10 br8" placeholder="Departamento...">
+ *     <ul class="fme-combobox-list hidden">
+ *       <li data-value="eng">Ingeniería</li>
+ *       <li data-value="design">Diseño UI/UX</li>
+ *       <li data-value="sales">Ventas</li>
+ *       <li data-value="hr">Talento Humano</li>
+ *       <li data-value="ops">Operaciones</li>
+ *     </ul>
+ *   </div>
+ *   <div class="fme-combobox" data-name="rol">
+ *     <input type="text" class="fme-combobox-input w100 p10 br8" placeholder="Rol asignado...">
+ *     <ul class="fme-combobox-list hidden">
+ *       <li data-value="admin">Administrador</li>
+ *       <li data-value="editor">Editor</li>
+ *       <li data-value="viewer">Lectura</li>
+ *       <li data-value="support">Soporte</li>
+ *       <li data-value="audit">Auditor</li>
+ *     </ul>
+ *   </div>
+ * </form>
  *
- * @returns {{ refresh: Function, destroy: Function }|null}
+ * @example
+ * // Escuchar el evento combobox:select y refrescar opciones cargadas por API
+ * // @desc Reacciona cuando el usuario selecciona una opción e inicializa comboboxes añadidos dinámicamente.
+ * const cbCtrl = combobox();
+ * document.querySelector('[data-name="country_code"]')?.addEventListener('combobox:select', (e) => {
+ *   console.log('Seleccionado:', e.detail.value, 'Etiqueta:', e.detail.label);
+ * });
+ * // Tras insertar un nuevo combobox por AJAX:
+ * // cbCtrl?.refresh();
+ *
+ * @returns {{ refresh: Function, destroy: Function }|null} Controlador singleton o `null` fuera del navegador.
  */
 
 const _cbInstances = new Set();

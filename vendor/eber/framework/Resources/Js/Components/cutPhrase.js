@@ -1,35 +1,61 @@
 /**
- * Componente para encajar dinámicamente un texto dentro de un contenedor con altura fija o máxima.
- * Utiliza CSS -webkit-line-clamp en un contenedor de envoltura interno (.cut-phrase-wrapper)
- * evaluando `cant-col` antes de realizar lecturas de layout y separando lectura/escritura
- * para eliminar *layout thrashing*.
+ * Truncamiento multilínea adaptativo con `-webkit-line-clamp` sin *layout thrashing*.
  *
  * @function cutPhrase
- * @description Trunca automáticamente textos largos añadiendo puntos suspensivos según la altura
- *              del contenedor o mediante un número fijo de líneas definido por atributo.
+ * @description Recorta textos largos dentro de contenedores `.cut-phrase` agregando puntos
+ *              suspensivos de forma segura y precisa. Separa las lecturas geométricas de las
+ *              escrituras DOM en dos fases de `requestAnimationFrame` tras `document.fonts.ready`,
+ *              calculando automáticamente el número máximo de líneas disponibles según la altura útil
+ *              del contenedor o aplicando un límite fijo mediante el atributo `cant-col`.
+ *
+ * @note El nodo envolvente `.cut-phrase-wrapper` crea un `<span>` cuando se inserta dentro de
+ *       etiquetas tipográficas (`p`, `h1`–`h6`, `span`, `a`, `label`, `button`, etc.) y un `<div>`
+ *       en contenedores de bloque; además solo hereda clases de tipografía (`fs-*`, `text-*`,
+ *       `color*`, `bold*`) para no duplicar márgenes ni rellenos.
+ * @note Aplica `data-cut-phrase-ready="true"` una vez completado el cálculo para evitar parpadeos FOUC.
  *
  * @example
- * // HTML - Truncamiento automático por altura fija o máxima del contenedor
- * <div class="cut-phrase" style="height: 60px;">
- *   Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+ * // @title Tarjetas con truncado automático por altura de contenedor
+ * // @desc Ajusta dinámicamente las líneas visibles en tres tarjetas usando altura CSS sin definir `cant-col`.
+ * <div class="grid-3 gap15">
+ *   <article class="card p15"><p class="cut-phrase h70">Descripción extensa del primer servicio de consultoría técnica y desarrollo web a medida.</p></article>
+ *   <article class="card p15"><p class="cut-phrase h70">Resumen detallado de arquitectura modular sin dependencias externas en el navegador.</p></article>
+ *   <article class="card p15"><p class="cut-phrase h70">Guía práctica para optimización de rendimiento y compilación JIT de estilos CSS.</p></article>
  * </div>
  *
  * @example
- * // HTML - Truncamiento con clases de utilidad de altura del framework
- * <p class="cut-phrase h50 max-w300">
- *   Texto extenso que se truncará dinámicamente según el espacio vertical disponible.
- * </p>
+ * // @title Límite exacto de líneas mediante el atributo cant-col
+ * // @desc Fuerza exactamente 2 líneas en títulos y 3 líneas en extractos independientemente del alto del padre.
+ * <article class="flex-column gap5">
+ *   <h3 class="cut-phrase bold600" cant-col="2">Título muy largo de artículo técnico sobre renderizado progresivo en el framework</h3>
+ *   <div class="cut-phrase text-secondary" cant-col="3">
+ *     Este bloque siempre mostrará como máximo tres líneas visibles antes de añadir los puntos suspensivos finales al contenido excedente.
+ *   </div>
+ * </article>
  *
  * @example
- * // HTML - Forzar un número específico de líneas con el atributo 'cant-col'
- * <div class="cut-phrase" cant-col="3">
- *   Este texto siempre se limitará a un máximo de 3 líneas con puntos suspensivos.
- * </div>
+ * // @title Registro en jsConfig.json y recálculo manual tras cargar tarjetas
+ * // @desc Ejecuta `cutPhrase` en modo diferido y reevalúa nuevos nodos tras inserciones AJAX.
+ * // En jsConfig.json -> functions.defer:
+ * // "cutPhrase": []
  *
- * @css .cut-phrase - Clase requerida en el contenedor principal a truncar
- * @css .cut-phrase-wrapper - Contenedor interno generado dinámicamente que aplica -webkit-line-clamp
- * @attribute cant-col - (Opcional) Número entero de líneas máximas a forzar en lugar del cálculo por altura
- * @attribute data-cut-phrase-ready - Atributo aplicado automáticamente cuando el cálculo está listo (controla opacidad/FOUC)
+ * import { cutPhrase } from './Components/cutPhrase.js';
+ * const clampCtrl = cutPhrase();
+ * // Después de renderizar nuevos resultados:
+ * clampCtrl.refresh();
+ *
+ * @css .cut-phrase - Clase obligatoria sobre el elemento contenedor cuyo texto se desea truncar
+ * @css .cut-phrase-wrapper - Envoltorio interno generado dinámicamente que aplica `-webkit-line-clamp`
+ *
+ * @attribute cant-col - Número entero positivo para forzar la cantidad exacta de líneas máximas (opcional)
+ * @attribute data-cut-phrase-ready - Atributo interno `'true'` establecido al finalizar la medición inicial
+ *
+ * @method refresh() - Recalcula todos los nodos `.cut-phrase` visibles en un lote sincronizado de lectura/escritura
+ * @method destroy() - Cancela cuadros pendientes, desconecta listeners de ventana y eventos de actualización
+ *
+ * @event previewUpdated - Escuchado en `document` para recalcular cortes cuando cambia la vista previa
+ * @event contentUpdated - Escuchado en `document` al insertar o reemplazar bloques HTML
+ * @event remoteContentUpdated - Escuchado en `document` tras renderizar fragmentos remotos
  *
  * @returns {{ refresh: Function, destroy: Function }} Controlador de truncado
  */

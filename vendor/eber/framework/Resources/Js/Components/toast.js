@@ -1,41 +1,87 @@
 /**
- * Sistema de notificaciones toast programáticas y declarativas (`.toast-trigger`).
- * Incluye animaciones GSAP opcionales y estilos mockup en `:where(#toast-container, .toast)`.
- *
  * @function toastTrigger
- * @description Muestra notificaciones temporales en la esquina de la pantalla mediante `toast()` o botones `.toast-trigger` en HTML.
+ * @description Sistema de notificaciones flotantes *toast* con doble modo de uso: declarativo en HTML mediante disparadores `.toast-trigger` y programático desde JavaScript con `toast(message, type, duration, animated)` (expuesto también como `window.toast`).
  *
- * @param {string} message - Mensaje a mostrar (cuando se invoca `toast()` programáticamente)
- * @param {string} [type='info'] - Tipo: `'success'`, `'error'`, `'warning'`, `'info'`
- * @param {number} [duration=3000] - Duración en milisegundos (`0` para toast persistente)
- * @param {boolean} [animated=false] - Usar animaciones GSAP
+ * Crea automáticamente el contenedor `#toast-container` en `document.body`, apila múltiples notificaciones con accesibilidad (`role="status"`, `aria-live="polite"`), pausa el temporizador al pasar el cursor (`mouseenter` / `mouseleave`), carga iconos SVG desde `aaSvgStore` (`check`, `xmark`, `triangle-exclamation-fill`, `info` con fallback Unicode) y soporta animación GSAP opcional.
+ *
+ * Sus estilos base en `Resources/Css/moduleJsStyle.css` están envueltos en `:where(#toast-container)` y `:where(.toast*)` usando variables `--toast-bottom`, `--toast-right` y `--toast-z`, permitiendo sobrescribir posición y aspecto sin `!important`.
+ *
+ * @note Define `duration = 0` (o `data-duration="0"`) para crear un toast persistente que solo se cierra cuando el usuario pulsa el botón `.toast-close` o llamas a `controller.close()`.
+ * @note Si pasas el cursor sobre un toast temporal, el temporizador se pausa; al retirar el cursor, reanuda con al menos `500 ms` (o la mitad de `duration`).
+ * @note Respeta `prefers-reduced-motion: reduce` desactivando animaciones GSAP y transiciones CSS.
+ *
+ * @param {string} message - Texto visible del toast cuando se invoca `toast()` por JavaScript (insertado con `textContent`, seguro contra XSS).
+ * @param {string} [type='info'] - Variante semántica de color e icono: `'success'`, `'error'`, `'warning'` o `'info'` (valores desconocidos caen a `'info'`).
+ * @param {number} [duration=3000] - Tiempo en milisegundos antes de cerrarse automáticamente. Usa `0` para hacerlo persistente hasta cierre manual.
+ * @param {boolean} [animated=false] - Si es `true` y GSAP está cargado, anima la entrada/salida con `back.out(1.4)` / `power2.in`; de lo contrario usa transición CSS `.is-visible`.
+ *
+ * @attribute data-message="Texto" - (Requerido en `.toast-trigger`) Mensaje mostrado al pulsar el elemento disparador HTML.
+ * @attribute data-type="success|error|warning|info" - (Opcional, defecto: "info") Variante visual aplicada al toast disparado desde HTML.
+ * @attribute data-duration="3000" - (Opcional, defecto: "3000") Duración en milisegundos; usa `"0"` en disparadores HTML para toasts persistentes.
+ *
+ * @css #toast-container - Contenedor fijo en esquina inferior derecha (`--toast-bottom`, `--toast-right`, `--toast-z`) donde se apilan las tarjetas.
+ * @css .toast - Tarjeta individual de notificación (`role="status"`, estado activo `.is-visible`).
+ * @css .toast-success / .toast-error / .toast-warning / .toast-info - Clases semánticas añadidas automáticamente según el tipo de notificación.
+ * @css .toast-icon - Contenedor del icono izquierdo (SVG cargado por `aaSvgStore` o símbolo de respaldo).
+ * @css .toast-message - Contenedor textual flexible del mensaje.
+ * @css .toast-close - Botón `<button type="button">` derecho para cerrar manualmente el toast.
+ * @css .toast-trigger - Clase activadora por delegación de clic en botones o enlaces HTML para disparar toasts sin escribir JS.
+ * @css .toast-trigger.animated - Activa la animación GSAP al pulsar el disparador `.toast-trigger`.
+ *
+ * @cssvar --toast-bottom - (Defecto: 20px) Separación inferior de `#toast-container`.
+ * @cssvar --toast-right - (Defecto: 20px) Separación derecha de `#toast-container`.
+ * @cssvar --toast-z - (Defecto: 999999) Capa `z-index` de la pila de toasts.
+ *
+ * @method toast(message, type, duration, animated) - Muestra un toast programático y devuelve `{ element, close }` (disponible como `window.toast`).
+ * @method toastTrigger() - Activa la delegación de clic para todos los `.toast-trigger` actuales y futuros; devuelve `{ destroy }`.
+ * @method instance.close() - Cierra manualmente un toast creado con `toast()` antes de expirar su duración.
+ *
+ * @requires aaSvgStore - Carga opcional bajo demanda de los iconos `check`, `xmark`, `triangle-exclamation-fill` e `info` vía `svg()` (usa glifos Unicode si falla).
+ * @requires lang - Traducción opcional de `close_notification` vía `t()` para el `aria-label` del botón cerrar.
+ * @requires gsap - GreenSock Animation Platform (opcional; usado solo cuando `animated: true` o `.animated`).
  *
  * @example
- * // HTML - Disparador declarativo sin JavaScript inline
- * <button type="button"
- *         class="toast-trigger animated"
- *         data-message="Guardado correctamente"
- *         data-type="success"
- *         data-duration="3000">
- *   Guardar
- * </button>
+ * <!-- Disparadores declarativos multi-variante incluyendo toast persistente (duration="0") -->
+ * <!-- @desc Dispara los cuatro tipos de toast y un aviso persistente sin escribir JavaScript inline. -->
+ * <div class="flex-row gap10 wrap">
+ *   <button type="button" class="toast-trigger animated p10 br8 back-success textw" data-message="Cambios guardados" data-type="success" data-duration="3000">
+ *     Éxito
+ *   </button>
+ *   <button type="button" class="toast-trigger p10 br8 back-caution" data-message="Quedan pocos registros disponibles" data-type="warning" data-duration="4500">
+ *     Advertencia
+ *   </button>
+ *   <button type="button" class="toast-trigger p10 br8 back-danger textw" data-message="No se pudo conectar con la API" data-type="error" data-duration="5000">
+ *     Error
+ *   </button>
+ *   <button type="button" class="toast-trigger p10 br8 back1 border1" data-message="Actualización disponible. Cierra manualmente cuando estés listo." data-type="info" data-duration="0">
+ *     Info persistente
+ *   </button>
+ * </div>
  *
  * @example
- * // JavaScript - Llamada programática
- * toast('Guardado correctamente', 'success', 3000, true);
+ * // Uso programático en peticiones httpRequest() y cierre manual de toast persistente
+ * // @desc Muestra un aviso persistente de carga, ejecuta la petición y lo cierra al recibir respuesta.
+ * const loadingToast = window.toast('Sincronizando catálogo...', 'info', 0, true);
+ * try {
+ *   await httpRequest('/api/sync', { method: 'POST' });
+ *   loadingToast?.close();
+ *   window.toast('Catálogo sincronizado correctamente', 'success', 3500, true);
+ * } catch (err) {
+ *   loadingToast?.close();
+ *   window.toast(err.message || 'Error al sincronizar', 'error', 5000, true);
+ * }
  *
- * @css #toast-container - Contenedor fijo de notificaciones
- * @css .toast - Tarjeta de notificación (`role="status"`, estado `.is-visible`)
- * @css .toast-trigger - Botón o elemento HTML que dispara el toast al hacer clic
- * @css .toast-trigger.animated - Activa animaciones GSAP en la notificación
- * @attribute data-message - Mensaje a mostrar en la notificación
- * @attribute data-type - Tipo visual: `'success'`, `'error'`, `'warning'` o `'info'` (opcional)
- * @attribute data-duration - Duración en milisegundos (`0` = persistente, opcional)
+ * @example
+ * // Personalizar posición de #toast-container con variables CSS
+ * // @desc Eleva los toasts sobre una barra inferior móvil usando --toast-bottom sin !important.
+ * @media (max-width: 576px) {
+ *   :root {
+ *     --toast-bottom: 72px;
+ *     --toast-right: 12px;
+ *   }
+ * }
  *
- * @requires aaSvgStore - Carga opcional de iconos SVG (`check`, `xmark`, `triangle-exclamation-fill`, `info`)
- * @requires lang - Traducción opcional de `close_notification` vía `t()`
- * @requires gsap - GreenSock Animation Platform (opcional)
- * @returns {{ close: Function, element: HTMLElement }|null}
+ * @returns {{ close: Function, element: HTMLElement }|null} Instancia de toast en `toast()` o `{ destroy }` en `toastTrigger()`.
  */
 
 const _toastCloseFallbackMs = 320;

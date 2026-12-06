@@ -69,9 +69,9 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
 
   /* Modal de Documentación de Módulos JS */
   .jsm-modal-box {
-    width: min(920px, 94vw);
-    max-width: 920px;
-    max-height: 88vh;
+    width: min(1060px, 95vw);
+    max-width: 1060px;
+    max-height: 90vh;
     display: flex;
     flex-direction: column;
     padding: 0;
@@ -82,7 +82,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     box-shadow: 0 24px 56px rgba(0, 0, 0, 0.65);
   }
   .jsm-modal-header {
-    padding: 18px 22px 14px;
+    padding: 16px 22px 12px;
     border-bottom: 1px solid var(--ts-border);
     background: var(--ts-surface);
     display: flex;
@@ -95,6 +95,32 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     justify-content: space-between;
     align-items: flex-start;
     gap: 12px;
+  }
+  .jsm-anchor-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .jsm-anchor-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #cbd5e1;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+  .jsm-anchor-chip:hover,
+  .jsm-anchor-chip.is-active {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #7dd3fc;
   }
   .jsm-modal-close {
     background: rgba(148, 163, 184, 0.12);
@@ -120,23 +146,100 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    scrollbar-width: none;
-    padding: 20px 22px;
+    scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(56, 189, 248, 0.45) rgba(15, 23, 42, 0.5);
+    padding: 20px 22px 26px;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 22px;
   }
   .jsm-modal-body::-webkit-scrollbar {
-    display: none;
+    width: 8px;
+  }
+  .jsm-modal-body::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.5);
+    border-radius: 999px;
+  }
+  .jsm-modal-body::-webkit-scrollbar-thumb {
+    background: rgba(56, 189, 248, 0.42);
+    border-radius: 999px;
+    border: 2px solid rgba(15, 23, 42, 0.5);
+  }
+  .jsm-modal-body::-webkit-scrollbar-thumb:hover {
+    background: rgba(56, 189, 248, 0.7);
+  }
+  .jsm-modal-section {
+    scroll-margin-top: 12px;
   }
   .jsm-section-title {
-    font-size: 0.92rem;
+    font-size: 0.94rem;
     font-weight: 700;
     color: #fff;
     margin: 0 0 10px;
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .jsm-summary-card {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid var(--ts-border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 0.84rem;
+    color: #cbd5e1;
+    line-height: 1.6;
+  }
+  .jsm-rich-p {
+    margin: 0 0 10px;
+  }
+  .jsm-rich-p:last-child {
+    margin-bottom: 0;
+  }
+  .jsm-rich-list {
+    margin: 4px 0 10px 18px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .jsm-rich-list:last-child {
+    margin-bottom: 0;
+  }
+  .jsm-inline-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.76rem;
+    background: rgba(56, 189, 248, 0.13);
+    color: #7dd3fc;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.18);
+  }
+  .jsm-notes-box {
+    margin-top: 12px;
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.3);
+    border-radius: 10px;
+    padding: 12px 15px;
+  }
+  .jsm-notes-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #fcd34d;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .jsm-notes-list {
+    margin: 0 0 0 16px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 0.8rem;
+    color: #fde68a;
+    line-height: 1.5;
   }
   .jsm-code-card {
     background: #020617;
@@ -157,6 +260,14 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     background: rgba(30, 41, 59, 0.85);
     border-bottom: 1px solid var(--ts-border);
   }
+  .jsm-code-desc {
+    padding: 8px 14px;
+    font-size: 0.78rem;
+    color: #cbd5e1;
+    line-height: 1.45;
+    background: rgba(15, 23, 42, 0.72);
+    border-bottom: 1px solid rgba(51, 65, 85, 0.5);
+  }
   .jsm-code-title {
     font-size: 0.78rem;
     font-weight: 600;
@@ -175,6 +286,10 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     background: rgba(56, 189, 248, 0.14);
     color: var(--ts-primary);
   }
+  .jsm-lang-badge.is-html { background: rgba(249, 115, 22, 0.16); color: #fdba74; }
+  .jsm-lang-badge.is-js { background: rgba(234, 179, 8, 0.16); color: #fde047; }
+  .jsm-lang-badge.is-css { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }
+  .jsm-lang-badge.is-json { background: rgba(34, 197, 94, 0.16); color: #86efac; }
   .jsm-copy-btn {
     background: rgba(56, 189, 248, 0.12);
     border: 1px solid rgba(56, 189, 248, 0.3);
@@ -184,10 +299,15 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     font-size: 0.72rem;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.15s ease;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
   .jsm-copy-btn:hover {
     background: rgba(56, 189, 248, 0.24);
+  }
+  .jsm-copy-btn.is-copied {
+    background: rgba(34, 197, 94, 0.2);
+    border-color: rgba(34, 197, 94, 0.5);
+    color: #4ade80;
   }
   .jsm-code-pre {
     margin: 0;
@@ -206,29 +326,57 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
   .hl-str { color: #86efac; }
   .hl-kw { color: #c084fc; font-weight: 600; }
   .hl-num { color: #fbbf24; }
+  .hl-prop { color: #93c5fd; }
 
+  .jsm-props-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .jsm-props-filter-input {
+    flex: 1;
+    min-width: 220px;
+    background: rgba(2, 6, 23, 0.75);
+    border: 1px solid var(--ts-border);
+    color: #e2e8f0;
+    border-radius: 8px;
+    padding: 7px 11px;
+    font-size: 0.78rem;
+  }
+  .jsm-props-filter-input:focus {
+    outline: none;
+    border-color: var(--ts-primary);
+  }
   .jsm-table-wrap {
     border: 1px solid var(--ts-border);
     border-radius: 10px;
-    overflow: hidden;
+    overflow-x: auto;
     background: rgba(2, 6, 23, 0.55);
-    margin-bottom: 12px;
+    margin-bottom: 14px;
+    scroll-margin-top: 12px;
   }
   .jsm-table-wrap:last-child {
     margin-bottom: 0;
   }
   .jsm-table-subtitle {
-    padding: 8px 12px;
-    font-size: 0.77rem;
+    padding: 9px 13px;
+    font-size: 0.78rem;
     font-weight: 700;
-    color: #cbd5e1;
-    background: rgba(30, 41, 59, 0.65);
+    color: #e2e8f0;
+    background: rgba(30, 41, 59, 0.68);
     border-bottom: 1px solid var(--ts-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
   .jsm-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.77rem;
+    font-size: 0.78rem;
   }
   .jsm-table th {
     text-align: left;
@@ -237,13 +385,17 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     font-weight: 600;
     border-bottom: 1px solid var(--ts-border);
     background: rgba(15, 23, 42, 0.8);
+    white-space: nowrap;
   }
   .jsm-table td {
-    padding: 8px 12px;
+    padding: 9px 12px;
     color: #e2e8f0;
     border-bottom: 1px solid rgba(51, 65, 85, 0.55);
     vertical-align: top;
-    line-height: 1.4;
+    line-height: 1.5;
+  }
+  .jsm-table td:last-child {
+    min-width: 260px;
   }
   .jsm-table tr:last-child td {
     border-bottom: none;
@@ -256,6 +408,13 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     padding: 2px 6px;
     border-radius: 5px;
     white-space: nowrap;
+    display: inline-block;
+  }
+  .jsm-attr-meta {
+    margin-top: 4px;
+    font-size: 0.7rem;
+    color: #94a3b8;
+    line-height: 1.35;
   }
   .jsm-opt-badge {
     display: inline-block;
@@ -272,6 +431,22 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     border-radius: 999px;
     background: rgba(56, 189, 248, 0.14);
     color: var(--ts-primary);
+  }
+  .jsm-emit-badge {
+    display: inline-block;
+    font-size: 0.68rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.15);
+    color: #4ade80;
+  }
+  .jsm-listen-badge {
+    display: inline-block;
+    font-size: 0.68rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(168, 85, 247, 0.18);
+    color: #d8b4fe;
   }
 </style>
 
@@ -330,6 +505,33 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       .replace(/"/g, '&quot;');
   }
 
+  function formatStudioInline(text) {
+    const escaped = escapeHtmlStudio(text);
+    return escaped
+      .replace(/`([^`]+)`/g, '<code class="jsm-inline-code">$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  }
+
+  function formatStudioRichText(text) {
+    const raw = String(text ?? '').trim();
+    if (!raw) return '';
+    const blocks = raw.split(/\n{2,}/);
+    return blocks.map(block => {
+      const lines = block.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const isList = lines.length > 0 && lines.every(l => /^[-*•]\s+/.test(l));
+      if (isList) {
+        return `<ul class="jsm-rich-list">${lines.map(l => `<li>${formatStudioInline(l.replace(/^[-*•]\s+/, ''))}</li>`).join('')}</ul>`;
+      }
+      const listStartIdx = lines.findIndex(l => /^[-*•]\s+/.test(l));
+      if (listStartIdx > 0) {
+        const intro = lines.slice(0, listStartIdx).join(' ');
+        const items = lines.slice(listStartIdx);
+        return `<p class="jsm-rich-p">${formatStudioInline(intro)}</p><ul class="jsm-rich-list">${items.map(l => `<li>${formatStudioInline(l.replace(/^[-*•]\s+/, ''))}</li>`).join('')}</ul>`;
+      }
+      return `<p class="jsm-rich-p">${lines.map(formatStudioInline).join('<br>')}</p>`;
+    }).join('');
+  }
+
   function highlightCodeStudio(rawCode, lang) {
     const escaped = escapeHtmlStudio(rawCode);
     const kind = String(lang || 'js').toLowerCase();
@@ -346,6 +548,17 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       });
     }
 
+    if (kind === 'css') {
+      return escaped.replace(/(\/\*[\s\S]*?\*\/)|(&quot;(?:\\.|[^&])*?&quot;|'(?:\\.|[^'])*')|(--[a-zA-Z0-9_-]+)|([a-zA-Z-]+)(\s*:)|(\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|s|ms|deg)?\b|#[0-9a-fA-F]{3,8}\b)/g, (match, comment, str, cssVar, prop, colon, num) => {
+        if (comment) return `<span class="hl-comment">${comment}</span>`;
+        if (str) return `<span class="hl-str">${str}</span>`;
+        if (cssVar) return `<span class="hl-attr">${cssVar}</span>`;
+        if (prop) return `<span class="hl-prop">${prop}</span>${colon}`;
+        if (num) return `<span class="hl-num">${num}</span>`;
+        return match;
+      });
+    }
+
     if (kind === 'json') {
       return escaped.replace(/(&quot;(?:\\.|[^&])*?&quot;)(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?)/g, (match, str, colon, boolVal, numVal) => {
         if (str) {
@@ -359,7 +572,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       });
     }
 
-    return escaped.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(&quot;(?:\\.|[^&])*?&quot;|'(?:\\.|[^'])*'|`(?:\\.|[^`])*`)|\b(const|let|var|function|async|await|return|if|else|for|of|in|new|true|false|null|undefined|document|window)\b|\b(\d+(?:\.\d+)?)\b/g, (match, comment, str, kw, num) => {
+    return escaped.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(&quot;(?:\\.|[^&])*?&quot;|'(?:\\.|[^'])*'|`(?:\\.|[^`])*`)|\b(const|let|var|function|async|await|return|if|else|for|of|in|new|true|false|null|undefined|document|window|try|catch|throw|export|import|from)\b|\b(\d+(?:\.\d+)?)\b/g, (match, comment, str, kw, num) => {
       if (comment) return `<span class="hl-comment">${comment}</span>`;
       if (str) return `<span class="hl-str">${str}</span>`;
       if (kw) return `<span class="hl-kw">${kw}</span>`;
@@ -368,11 +581,20 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     });
   }
 
-  function copyJsModuleCode(blockId) {
+  function copyJsModuleCode(blockId, btnEl) {
     const rawText = __jsDocsCodeBlocks[blockId];
     if (typeof rawText !== 'string') return;
 
     const onCopied = () => {
+      if (btnEl) {
+        if (btnEl.__copyTimer) clearTimeout(btnEl.__copyTimer);
+        btnEl.textContent = '✓ Copiado';
+        btnEl.classList.add('is-copied');
+        btnEl.__copyTimer = setTimeout(() => {
+          btnEl.textContent = '📋 Copiar';
+          btnEl.classList.remove('is-copied');
+        }, 1500);
+      }
       if (typeof showToast === 'function') {
         showToast('📋 Código copiado al portapapeles');
       }
@@ -383,6 +605,43 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       return;
     }
     fallbackCopyText(rawText, onCopied);
+  }
+
+  function scrollJsModalToSection(sectionId, chipEl) {
+    const bodyEl = document.getElementById('jsmModalBody');
+    const target = document.getElementById(sectionId);
+    if (!bodyEl || !target) return;
+
+    document.querySelectorAll('#jsmAnchorNav .jsm-anchor-chip').forEach(ch => ch.classList.remove('is-active'));
+    if (chipEl) chipEl.classList.add('is-active');
+
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function filterJsModalProperties(query) {
+    const q = String(query || '').toLowerCase().trim();
+    const wraps = document.querySelectorAll('#jsmModalBody .jsm-table-wrap');
+    let totalVisible = 0;
+
+    wraps.forEach(wrap => {
+      const rows = wrap.querySelectorAll('tbody tr');
+      let wrapVisible = 0;
+      rows.forEach(row => {
+        const text = (row.dataset.filterText || row.textContent || '').toLowerCase();
+        const match = !q || text.includes(q);
+        row.style.display = match ? '' : 'none';
+        if (match) {
+          wrapVisible++;
+          totalVisible++;
+        }
+      });
+      wrap.style.display = (rows.length > 0 && wrapVisible === 0) ? 'none' : '';
+    });
+
+    const emptyNotice = document.getElementById('jsmPropsFilterEmpty');
+    if (emptyNotice) {
+      emptyNotice.style.display = (q && totalVisible === 0) ? 'block' : 'none';
+    }
   }
 
   function fallbackCopyText(text, callback) {
@@ -425,6 +684,31 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
     )).join('');
 
     const fullDesc = docs.fullDescription || mod.shortDescription || mod.description || 'Módulo JavaScript del framework.';
+    const notes = Array.isArray(docs.notes) ? docs.notes : [];
+    const examples = Array.isArray(docs.examples) ? docs.examples : [];
+    const params = Array.isArray(docs.params) ? docs.params : [];
+    const attrs = Array.isArray(docs.attributes) ? docs.attributes : [];
+    const cssClasses = Array.isArray(docs.cssClasses) ? docs.cssClasses : [];
+    const cssVars = Array.isArray(docs.cssVars) ? docs.cssVars : [];
+    const methods = Array.isArray(docs.methods) ? docs.methods : [];
+    const events = Array.isArray(docs.events) ? docs.events : [];
+
+    const anchors = [
+      { id: 'jsmSecSummary', label: 'Resumen', active: true },
+    ];
+    if (examples.length > 0 || docs.jsConfigSnippet) {
+      anchors.push({ id: 'jsmSecExamples', label: `Ejemplos (${examples.length})` });
+    }
+    if (attrs.length > 0) anchors.push({ id: 'jsmTblAttrs', label: `Atributos (${attrs.length})` });
+    if (cssClasses.length > 0) anchors.push({ id: 'jsmTblCss', label: `Clases CSS (${cssClasses.length})` });
+    if (cssVars.length > 0) anchors.push({ id: 'jsmTblCssVars', label: `Variables CSS (${cssVars.length})` });
+    if (params.length > 0) anchors.push({ id: 'jsmTblParams', label: `Parámetros (${params.length})` });
+    if (methods.length > 0) anchors.push({ id: 'jsmTblMethods', label: `API JS (${methods.length})` });
+    if (events.length > 0) anchors.push({ id: 'jsmTblEvents', label: `Eventos (${events.length})` });
+
+    const anchorsHtml = anchors.map(a => (
+      `<button type="button" class="jsm-anchor-chip ${a.active ? 'is-active' : ''}" onclick="scrollJsModalToSection('${a.id}', this)">${escapeHtmlStudio(a.label)}</button>`
+    )).join('');
 
     headerEl.innerHTML = `
       <div class="jsm-modal-header-top">
@@ -433,7 +717,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
             <h3 id="jsmModalTitle" style="margin:0; font-size:1.12rem; font-weight:700; color:#fff;">${escapeHtmlStudio(mod.module)}</h3>
             <span style="font-size:0.72rem; font-family:monospace; color:var(--ts-muted);">${escapeHtmlStudio(mod.file)} · ${formatBytesKb(mod.sizeBytes)}</span>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:7px;">
             <span style="font-size:0.7rem; background:rgba(56,189,248,0.14); color:var(--ts-primary); padding:2px 8px; border-radius:999px;">${isCore ? 'Core' : escapeHtmlStudio(mod.source)}</span>
             <span style="font-size:0.7rem; ${statusStyle} padding:2px 8px; border-radius:999px;">${escapeHtmlStudio(statusLabel)}</span>
             ${requiresBadges}
@@ -441,29 +725,33 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         </div>
         <button type="button" class="jsm-modal-close" aria-label="Cerrar documentación" onclick="closeJsModuleDocsModal()">✕</button>
       </div>
-      <p style="margin:0; font-size:0.83rem; color:#cbd5e1; line-height:1.5; white-space:pre-line;">${escapeHtmlStudio(fullDesc)}</p>
+      <nav id="jsmAnchorNav" class="jsm-anchor-nav" aria-label="Navegación rápida de documentación">
+        ${anchorsHtml}
+      </nav>
     `;
 
-    const examples = Array.isArray(docs.examples) ? docs.examples : [];
-    const renderCodeCard = (blockId, title, lang, rawCode) => {
+    const renderCodeCard = (blockId, title, lang, rawCode, desc = '') => {
       __jsDocsCodeBlocks[blockId] = String(rawCode ?? '');
-      const highlighted = highlightCodeStudio(rawCode, lang);
+      const kind = String(lang || 'js').toLowerCase();
+      const highlighted = highlightCodeStudio(rawCode, kind);
+      const descHtml = desc ? `<div class="jsm-code-desc">${formatStudioInline(desc)}</div>` : '';
       return `
         <div class="jsm-code-card">
           <div class="jsm-code-head">
             <div class="jsm-code-title">
-              <span class="jsm-lang-badge">${escapeHtmlStudio(lang)}</span>
+              <span class="jsm-lang-badge is-${escapeHtmlStudio(kind)}">${escapeHtmlStudio(kind)}</span>
               <span>${escapeHtmlStudio(title)}</span>
             </div>
-            <button type="button" class="jsm-copy-btn" onclick="copyJsModuleCode('${escapeHtmlStudio(blockId)}')">📋 Copiar</button>
+            <button type="button" class="jsm-copy-btn" onclick="copyJsModuleCode('${escapeHtmlStudio(blockId)}', this)">📋 Copiar</button>
           </div>
+          ${descHtml}
           <pre class="jsm-code-pre"><code>${highlighted}</code></pre>
         </div>
       `;
     };
 
     let examplesHtml = examples.map((ex, exIdx) => (
-      renderCodeCard(`ex_${idx}_${exIdx}`, ex.title || `Ejemplo ${exIdx + 1}`, ex.lang || 'html', ex.code || '')
+      renderCodeCard(`ex_${idx}_${exIdx}`, ex.title || `Ejemplo ${exIdx + 1}`, ex.lang || 'html', ex.code || '', ex.description || '')
     )).join('');
 
     if (docs.jsConfigSnippet) {
@@ -474,16 +762,104 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       examplesHtml = '<div style="font-size:0.82rem; color:var(--ts-muted);">Este módulo no tiene ejemplos registrados en su cabecera JSDoc.</div>';
     }
 
-    const params = Array.isArray(docs.params) ? docs.params : [];
-    const attrs = Array.isArray(docs.attributes) ? docs.attributes : [];
-    const cssClasses = Array.isArray(docs.cssClasses) ? docs.cssClasses : [];
-
     let propsHtml = '';
+    const totalProps = attrs.length + cssClasses.length + cssVars.length + params.length + methods.length + events.length;
+
+    if (totalProps >= 8) {
+      propsHtml += `
+        <div class="jsm-props-filter-bar">
+          <input type="search" id="jsmPropsFilterInput" class="jsm-props-filter-input" placeholder="Filtrar atributos, clases, variables CSS, métodos o eventos..." oninput="filterJsModalProperties(this.value)">
+          <span style="font-size:0.74rem; color:var(--ts-muted);">${totalProps} propiedades documentadas</span>
+        </div>
+      `;
+    }
+
+    if (attrs.length > 0) {
+      propsHtml += `
+        <div id="jsmTblAttrs" class="jsm-table-wrap">
+          <div class="jsm-table-subtitle"><span>🏷️ Atributos HTML (data-* y nativos)</span><span style="font-size:0.7rem; color:var(--ts-muted);">${attrs.length}</span></div>
+          <table class="jsm-table">
+            <thead>
+              <tr>
+                <th>Atributo</th>
+                <th>Uso</th>
+                <th>Descripción</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${attrs.map(a => {
+                const metaParts = [];
+                if (a.values) metaParts.push(`Valores: <code class="jsm-inline-code">${escapeHtmlStudio(a.values)}</code>`);
+                if (a.default) metaParts.push(`Defecto: <code class="jsm-inline-code">${escapeHtmlStudio(a.default)}</code>`);
+                const metaHtml = metaParts.length > 0 ? `<div class="jsm-attr-meta">${metaParts.join(' · ')}</div>` : '';
+                return `
+                  <tr>
+                    <td><span class="jsm-mono-pill">${escapeHtmlStudio(a.name)}</span>${metaHtml}</td>
+                    <td>${a.optional ? '<span class="jsm-opt-badge">Opcional</span>' : '<span class="jsm-req-badge">Configurable</span>'}</td>
+                    <td>${formatStudioInline(a.description || 'Atributo HTML soportado por el componente.')}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    if (cssClasses.length > 0) {
+      propsHtml += `
+        <div id="jsmTblCss" class="jsm-table-wrap">
+          <div class="jsm-table-subtitle"><span>🎨 Clases CSS activadoras y modificadoras</span><span style="font-size:0.7rem; color:var(--ts-muted);">${cssClasses.length}</span></div>
+          <table class="jsm-table">
+            <thead>
+              <tr>
+                <th>Selector</th>
+                <th>Descripción</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${cssClasses.map(c => `
+                <tr>
+                  <td><span class="jsm-mono-pill">${escapeHtmlStudio(c.selector)}</span></td>
+                  <td>${formatStudioInline(c.description || '—')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    if (cssVars.length > 0) {
+      propsHtml += `
+        <div id="jsmTblCssVars" class="jsm-table-wrap">
+          <div class="jsm-table-subtitle"><span>🎛️ Variables CSS sobrescribibles (--*)</span><span style="font-size:0.7rem; color:var(--ts-muted);">${cssVars.length}</span></div>
+          <table class="jsm-table">
+            <thead>
+              <tr>
+                <th>Variable</th>
+                <th>Defecto</th>
+                <th>Descripción</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${cssVars.map(v => `
+                <tr>
+                  <td><span class="jsm-mono-pill">${escapeHtmlStudio(v.name)}</span></td>
+                  <td>${v.default ? `<code style="color:#fde68a;">${escapeHtmlStudio(v.default)}</code>` : '<span style="color:var(--ts-muted);">—</span>'}</td>
+                  <td>${formatStudioInline(v.description || '—')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
 
     if (params.length > 0) {
       propsHtml += `
-        <div class="jsm-table-wrap">
-          <div class="jsm-table-subtitle">⚙️ Parámetros opcionales (jsConfig.json / inicialización)</div>
+        <div id="jsmTblParams" class="jsm-table-wrap">
+          <div class="jsm-table-subtitle"><span>⚙️ Parámetros de inicialización (jsConfig.json / JS)</span><span style="font-size:0.7rem; color:var(--ts-muted);">${params.length}</span></div>
           <table class="jsm-table">
             <thead>
               <tr>
@@ -501,7 +877,7 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
                   <td><code style="color:#c4b5fd;">${escapeHtmlStudio(p.type || 'any')}</code></td>
                   <td>${p.default ? `<code style="color:#fde68a;">${escapeHtmlStudio(p.default)}</code>` : '<span style="color:var(--ts-muted);">—</span>'}</td>
                   <td>${p.optional ? '<span class="jsm-opt-badge">Opcional</span>' : '<span class="jsm-req-badge">Requerido</span>'}</td>
-                  <td>${escapeHtmlStudio(p.description || '—')}</td>
+                  <td>${formatStudioInline(p.description || '—')}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -510,24 +886,22 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       `;
     }
 
-    if (attrs.length > 0) {
+    if (methods.length > 0) {
       propsHtml += `
-        <div class="jsm-table-wrap">
-          <div class="jsm-table-subtitle">🏷️ Atributos HTML (@attribute / data-*)</div>
+        <div id="jsmTblMethods" class="jsm-table-wrap">
+          <div class="jsm-table-subtitle"><span>🔧 API y Métodos JavaScript</span><span style="font-size:0.7rem; color:var(--ts-muted);">${methods.length}</span></div>
           <table class="jsm-table">
             <thead>
               <tr>
-                <th>Atributo</th>
-                <th>Uso</th>
+                <th>Firma / Método</th>
                 <th>Descripción</th>
               </tr>
             </thead>
             <tbody>
-              ${attrs.map(a => `
+              ${methods.map(m => `
                 <tr>
-                  <td><span class="jsm-mono-pill">${escapeHtmlStudio(a.name)}</span></td>
-                  <td>${a.optional ? '<span class="jsm-opt-badge">Opcional</span>' : '<span class="jsm-req-badge">Configurable</span>'}</td>
-                  <td>${escapeHtmlStudio(a.description || 'Atributo HTML soportado por el componente.')}</td>
+                  <td><span class="jsm-mono-pill">${escapeHtmlStudio(m.signature)}</span></td>
+                  <td>${formatStudioInline(m.description || '—')}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -536,67 +910,78 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       `;
     }
 
-    if (cssClasses.length > 0) {
+    if (events.length > 0) {
       propsHtml += `
-        <div class="jsm-table-wrap">
-          <div class="jsm-table-subtitle">🎨 Clases y Variables CSS (@css)</div>
+        <div id="jsmTblEvents" class="jsm-table-wrap">
+          <div class="jsm-table-subtitle"><span>⚡ Eventos (CustomEvent emitidos y escuchados)</span><span style="font-size:0.7rem; color:var(--ts-muted);">${events.length}</span></div>
           <table class="jsm-table">
             <thead>
               <tr>
-                <th>Selector / Token</th>
+                <th>Evento</th>
+                <th>Dirección</th>
                 <th>Descripción</th>
               </tr>
             </thead>
             <tbody>
-              ${cssClasses.map(c => `
+              ${events.map(ev => `
                 <tr>
-                  <td><span class="jsm-mono-pill">${escapeHtmlStudio(c.selector)}</span></td>
-                  <td>${escapeHtmlStudio(c.description || '—')}</td>
+                  <td><span class="jsm-mono-pill">${escapeHtmlStudio(ev.name)}</span></td>
+                  <td>${ev.direction === 'escucha' ? '<span class="jsm-listen-badge">Escucha</span>' : '<span class="jsm-emit-badge">Emite</span>'}</td>
+                  <td>${formatStudioInline(ev.description || '—')}</td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
         </div>
       `;
+    }
+
+    if (totalProps >= 8) {
+      propsHtml += `<div id="jsmPropsFilterEmpty" style="display:none; padding:12px 14px; border:1px dashed var(--ts-border); border-radius:8px; font-size:0.8rem; color:var(--ts-muted);">Ninguna propiedad coincide con el filtro ingresado.</div>`;
     }
 
     if (!propsHtml) {
       propsHtml = `
         <div style="background:rgba(30,41,59,0.5); border:1px dashed var(--ts-border); border-radius:10px; padding:14px 16px; font-size:0.82rem; color:var(--ts-muted); line-height:1.5;">
-          Este módulo no requiere parámetros opcionales en <code style="color:var(--ts-primary);">jsConfig.json</code>; se activa automáticamente mediante su selector HTML/CSS o al incluirlo en la configuración.
+          Este módulo no expone atributos HTML ni parámetros configurables adicionales; consulta la sección de resumen y los ejemplos de aplicación para integrarlo en tu vista o script.
         </div>
       `;
     }
 
+    const notesHtml = notes.length > 0
+      ? `
+        <div class="jsm-notes-box">
+          <div class="jsm-notes-title">💡 Notas clave y prioridad CSS</div>
+          <ul class="jsm-notes-list">
+            ${notes.map(n => `<li>${formatStudioInline(n)}</li>`).join('')}
+          </ul>
+        </div>
+      `
+      : '';
+
     bodyEl.innerHTML = `
-      <section>
+      <section id="jsmSecSummary" class="jsm-modal-section">
+        <h4 class="jsm-section-title">📖 Qué hace y cómo funciona</h4>
+        <div class="jsm-summary-card">
+          ${formatStudioRichText(fullDesc)}
+          ${notesHtml}
+        </div>
+      </section>
+      <section id="jsmSecExamples" class="jsm-modal-section">
         <h4 class="jsm-section-title">🧩 Cómo aplicar en la vista</h4>
         ${examplesHtml}
       </section>
-      <section>
-        <h4 class="jsm-section-title">📋 Propiedades, Atributos y Clases Opcionales</h4>
+      <section id="jsmSecProps" class="jsm-modal-section">
+        <h4 class="jsm-section-title">📋 Propiedades, Atributos, API y Eventos</h4>
         ${propsHtml}
       </section>
     `;
 
+    if (typeof window.FloatingScroll !== 'undefined' && typeof window.FloatingScroll.detach === 'function') {
+      window.FloatingScroll.detach(bodyEl);
+    }
     bodyEl.scrollTop = 0;
     overlay.classList.add('open');
-
-    if (typeof window.FloatingScroll !== 'undefined' && typeof window.FloatingScroll.attach === 'function') {
-      const fs = window.FloatingScroll.attach(bodyEl, {
-        width: 7,
-        color: 'var(--ts-primary, #38bdf8)',
-        hoverExpand: 3,
-        minThumbHeight: 36,
-        offsetRight: 4,
-        offsetY: 6,
-        opacity: 0.6,
-        zIndex: 100005
-      });
-      if (fs && typeof fs.refresh === 'function') {
-        requestAnimationFrame(() => fs.refresh());
-      }
-    }
   }
 
   function closeJsModuleDocsModal() {
@@ -805,8 +1190,22 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
       let visibleCount = 0;
       const cards = (__jsCatalogState.modules || []).map((mod, idx) => {
         const u = compUsage[mod.module] || { used: false, reason: '' };
+        const docs = mod.docs || {};
         const shortDesc = mod.shortDescription || mod.description || '';
-        if (search && !mod.module.toLowerCase().includes(search) && !mod.file.toLowerCase().includes(search) && !shortDesc.toLowerCase().includes(search)) {
+        const searchHaystack = [
+          mod.module,
+          mod.file,
+          shortDesc,
+          docs.fullDescription || '',
+          ...(docs.attributes || []).map(a => a.name || ''),
+          ...(docs.cssClasses || []).map(c => c.selector || ''),
+          ...(docs.cssVars || []).map(v => v.name || ''),
+          ...(docs.methods || []).map(m => m.signature || ''),
+          ...(docs.events || []).map(e => e.name || ''),
+          ...(docs.params || []).map(p => p.name || '')
+        ].join(' ').toLowerCase();
+
+        if (search && !searchHaystack.includes(search)) {
           return '';
         }
         if (filter === 'active' && !mod.active) return '';
@@ -815,11 +1214,13 @@ if (!defined('ROOT_PATH') || !class_exists(\Base\Studio\StudioKernel::class) || 
         visibleCount++;
 
         const isCore = mod.category === 'core';
-        const docs = mod.docs || {};
         const exCount = Array.isArray(docs.examples) ? docs.examples.length : 0;
         const propsCount = (Array.isArray(docs.params) ? docs.params.length : 0)
           + (Array.isArray(docs.attributes) ? docs.attributes.length : 0)
-          + (Array.isArray(docs.cssClasses) ? docs.cssClasses.length : 0);
+          + (Array.isArray(docs.cssClasses) ? docs.cssClasses.length : 0)
+          + (Array.isArray(docs.cssVars) ? docs.cssVars.length : 0)
+          + (Array.isArray(docs.methods) ? docs.methods.length : 0)
+          + (Array.isArray(docs.events) ? docs.events.length : 0);
         const docsBadge = (exCount > 0 || propsCount > 0)
           ? `<span class="jsm-docs-count">${exCount} ej · ${propsCount} props</span>`
           : '';

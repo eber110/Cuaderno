@@ -1,44 +1,89 @@
 /**
- * Galería de imágenes con miniaturas de navegación.
- * Todos los estilos visuales base (miniaturas, bordes activos, transiciones, FOUC)
- * residen en `Resources/Css/moduleJsStyle.css` bajo `:where(...)` `(0,0,0)`
- * para poder personalizarse desde cualquier vista sin `!important`.
+ * Galería de imágenes interactiva con tira de miniaturas autogenerada.
  *
  * @function imageGallery
- * @description Slider de imágenes con miniaturas clickeables como navegación.
- *              Soporta múltiples modos de transición, swipe/drag, teclado y autoplay seguro.
+ * @description Inicializa galerías `.image-gallery` con navegación mediante flechas, teclado
+ *              (`ArrowLeft`/`ArrowRight`), gestos táctiles/arrastre y miniaturas sincronizadas.
+ *              Soporta modo deslizante por defecto, deslizamiento circular infinito con clones
+ *              (`.gallery-slide-continuous`) y desvanecimiento cruzado (`.gallery-fade`). Si una
+ *              miniatura falla al cargar o el slide no contiene `<img>`, genera automáticamente un
+ *              marcador SVG `.is-fallback` manteniendo la accesibilidad con teclado (`Enter`/`Space`).
+ *
+ * @note Cada `.gallery-item` puede incluir `data-thumb` para servir una miniatura ligera distinta
+ *       de la fotografía principal de alta resolución.
+ * @note Los estilos base residen bajo `:where(...)` `(0,0,0)` en `Resources/Css/moduleJsStyle.css`,
+ *       por lo que cualquier vista puede personalizar dimensiones, bordes y opacidades sin `!important`.
  *
  * @example
- * // HTML - Galería básica (modo slide por defecto)
- * <div class="image-gallery">
+ * // @title Galería continua de producto con miniaturas ligeras (data-thumb)
+ * // @desc Configura un visor infinito de 4 fotografías usando miniaturas dedicadas para reducir peso inicial.
+ * <div class="image-gallery gallery-slide-continuous" data-autoplay="5000">
  *   <div class="gallery-main">
- *     <div class="gallery-item active"><img src="img1.jpg" alt="1"></div>
- *     <div class="gallery-item"><img src="img2.jpg" alt="2"></div>
+ *     <div class="gallery-item active" data-thumb="/App/Rsc/Img/p1-thumb.webp"><img src="/App/Rsc/Img/p1.webp" alt="Vista frontal"></div>
+ *     <div class="gallery-item" data-thumb="/App/Rsc/Img/p2-thumb.webp"><img src="/App/Rsc/Img/p2.webp" alt="Vista lateral"></div>
+ *     <div class="gallery-item" data-thumb="/App/Rsc/Img/p3-thumb.webp"><img src="/App/Rsc/Img/p3.webp" alt="Detalle textura"></div>
+ *     <div class="gallery-item" data-thumb="/App/Rsc/Img/p4-thumb.webp"><img src="/App/Rsc/Img/p4.webp" alt="Vista trasera"></div>
  *   </div>
- *   <button class="gallery-prev">❮</button>
- *   <button class="gallery-next">❯</button>
+ *   <button type="button" class="gallery-prev" aria-label="Imagen anterior">❮</button>
+ *   <button type="button" class="gallery-next" aria-label="Imagen siguiente">❯</button>
  *   <div class="gallery-thumbs"></div>
  * </div>
  *
  * @example
- * // HTML - Con efecto slide continuo (loop infinito)
- * <div class="image-gallery gallery-slide-continuous" data-autoplay="4000">...</div>
+ * // @title Galería con efecto fade sin bucle y autoplay pausable
+ * // @desc Muestra 3 diapositivas fotográficas con transición suave por opacidad y controles táctiles.
+ * <div class="image-gallery gallery-fade" data-autoplay="3500">
+ *   <div class="gallery-main">
+ *     <div class="gallery-item active"><img src="/App/Rsc/Img/espacio-1.webp" alt="Recepción"></div>
+ *     <div class="gallery-item"><img src="/App/Rsc/Img/espacio-2.webp" alt="Sala de juntas"></div>
+ *     <div class="gallery-item"><img src="/App/Rsc/Img/espacio-3.webp" alt="Terraza"></div>
+ *   </div>
+ *   <button type="button" class="gallery-prev" aria-label="Anterior">❮</button>
+ *   <button type="button" class="gallery-next" aria-label="Siguiente">❯</button>
+ *   <div class="gallery-thumbs"></div>
+ * </div>
  *
  * @example
- * // HTML - Con efecto fade (desvanecimiento)
- * <div class="image-gallery gallery-fade" data-autoplay="3000">...</div>
+ * // @title Registro en jsConfig.json y reinicialización tras AJAX
+ * // @desc Activa `imageGallery` en carga diferida y expone `refresh()` / `destroy()` sobre el DOM dinámico.
+ * // En jsConfig.json -> functions.defer:
+ * // "imageGallery": []
  *
- * @css .image-gallery - Contenedor principal (modo slide básico)
- * @css .gallery-slide-continuous - Activa deslizamiento continuo infinito
- * @css .gallery-fade - Activa efecto de desvanecimiento
- * @css .gallery-main - Contenedor de slides principales
- * @css .gallery-item - Cada slide de imagen
- * @css .gallery-prev/.gallery-next - Botones de navegación
- * @css .gallery-thumbs - Contenedor de miniaturas (generadas automáticamente)
- * @attribute data-autoplay - Intervalo de autoplay en ms
- * @attribute data-thumb - URL de miniatura personalizada (en gallery-item)
+ * import { imageGallery } from './Components/imageGallery.js';
+ * const galleryCtrl = imageGallery();
+ * document.addEventListener('remoteContentUpdated', () => galleryCtrl.refresh());
  *
- * @requires gsap - GreenSock Animation Platform (opcional)
+ * @css .image-gallery - Contenedor raíz de la galería (modo deslizante finito por defecto)
+ * @css .gallery-slide-continuous - Modificador que activa el bucle infinito clonando los extremos
+ * @css .gallery-fade - Modificador que sustituye el desplazamiento lateral por desvanecimiento
+ * @css .gallery-main - Área principal de visualización que aloja los ítems y controles
+ * @css .gallery-inner - Track interno generado automáticamente en modos deslizantes
+ * @css .gallery-item - Contenedor individual de cada imagen de la galería
+ * @css .gallery-clone - Clase aplicada a los clones generados automáticamente en modo continuo
+ * @css .active - Señala tanto el slide activo como la miniatura seleccionada
+ * @css .gallery-prev - Botón de retroceso de imagen
+ * @css .gallery-next - Botón de avance de imagen
+ * @css .gallery-thumbs - Contenedor donde se inyecta dinámicamente la barra de miniaturas
+ * @css .gallery-thumb - Cada miniatura interactiva con soporte `role="button"` y foco de teclado
+ * @css .is-fallback - Marcador aplicado a miniaturas que muestran un SVG de respaldo ante error de carga
+ * @css .is-gsap-animated - Marca temporal mientras GSAP ejecuta una animación de transición
+ * @css .is-dragging - Estado activo mientras el usuario arrastra con puntero o dedo
+ * @css .is-instant - Omite la transición animada al reubicar el carrusel continuo o en el montaje inicial
+ *
+ * @attribute data-autoplay - Intervalo en milisegundos (> 0) para avanzar imágenes automáticamente (opcional)
+ * @attribute data-thumb - URL alternativa para la miniatura colocada sobre `.gallery-item` (opcional)
+ * @attribute data-gallery-initialized - Atributo interno `'true'` que evita reinicializaciones duplicadas
+ * @attribute data-gallery-ready - Atributo interno `'true'` aplicado tras construir track y miniaturas (anti-FOUC)
+ * @attribute data-index - Índice numérico asignado a cada `.gallery-thumb` autogenerada
+ *
+ * @method refresh() - Inicializa galerías `.image-gallery` incorporadas tras renderizado dinámico
+ * @method destroy() - Limpia timers de autoplay, observadores, eventos globales y clones temporales
+ *
+ * @event contentUpdated - Escuchado en `document` para detectar nuevas galerías en cambios dinámicos
+ * @event remoteContentUpdated - Escuchado en `document` tras cargas remotas AJAX
+ * @event previewUpdated - Escuchado en `document` al refrescar previsualizaciones
+ *
+ * @requires gsap - GreenSock Animation Platform (opcional; usa transiciones CSS si no está cargado)
  * @returns {{ refresh: Function, destroy: Function }} Controlador de la galería
  */
 

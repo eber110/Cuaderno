@@ -1,23 +1,79 @@
 /**
- * Input de Contraseña con botón táctil mostrar/ocultar SVG y medidor de fortaleza opcional.
- * El estilo visual del medidor de seguridad opera mediante `[data-strength-level="0..4"]` y
- * `.is-active` en CSS `:where(...)` sin colores inline bloqueantes.
+ * Campo de contraseña accesible con botón mostrar/ocultar SVG y medidor visual de fortaleza por niveles.
  *
  * @function passwordInput
- * @description Mejora inputs `.password-input` añadiendo botón de visibilidad y barra opcional de fortaleza de contraseña.
+ * @description Transforma `<input class="password-input">` en controles seguros envueltos en
+ *              `.ui-password-wrap`, agregando un botón toggle `.ui-password-toggle` con estado
+ *              accesible `aria-pressed` e iconos dinámicos (`eye`/`eyeOff`). Cuando incluye
+ *              `data-strength="true"`, inserta una barra segmentada de 4 niveles que evalúa
+ *              automáticamente longitud (`>= 6` y `>= 10`), mezcla de mayúsculas/minúsculas y
+ *              presencia de números o símbolos, exponiendo `[data-strength-level="0..4"]`, `.is-active`
+ *              y una etiqueta traducible con `aria-live="polite"`.
+ *
+ * @note Los colores por nivel (`0` vacío, `1` Débil, `2` Regular, `3` Buena, `4` Fuerte) residen
+ *       íntegramente en `Resources/Css/formComponents.css` bajo `[data-strength-level="0..4"]` y
+ *       `.is-active`, permitiendo personalizar la paleta sin reglas inline ni `!important`.
+ * @note Los textos del medidor y accesibilidad se traducen mediante `t()` usando las claves
+ *       `show_password`, `hide_password`, `strength_weak`, `strength_fair`, `strength_good` y `strength_strong`.
  *
  * @example
- * // HTML - Campo de contraseña con medidor de fortaleza
- * <input type="password"
- *        name="password"
- *        class="password-input"
- *        placeholder="Ingresa tu contraseña"
- *        data-strength="true">
+ * // @title Contraseña nueva con medidor de fortaleza y estilos personalizados
+ * // @desc Evalúa en vivo 4 criterios de seguridad mostrando barras animadas y etiqueta accesible en tiempo real.
+ * <div class="flex-column gap5">
+ *   <label for="newPwd">Nueva contraseña</label>
+ *   <input id="newPwd"
+ *          type="password"
+ *          name="password"
+ *          class="password-input"
+ *          autocomplete="new-password"
+ *          placeholder="Mínimo 10 caracteres, letras y símbolos"
+ *          data-strength="true"
+ *          ui-trigger="br8 p10">
+ * </div>
  *
- * @css .password-input - Clase requerida en el `<input type="password">`
- * @attribute data-strength - Muestra el indicador de seguridad cuando vale `'true'` (opcional)
- * @attribute ui-trigger - Clases utilitarias aplicadas al campo de entrada (opcional)
+ * @example
+ * // @title Campo de inicio de sesión sin barra de fortaleza (solo botón visibilidad)
+ * // @desc Omite `data-strength` cuando únicamente se requiere alternar entre texto oculto y visible.
+ * <form class="flex-column gap10">
+ *   <input type="email" name="email" placeholder="correo@ejemplo.com" required>
+ *   <input type="password"
+ *          name="login_password"
+ *          class="password-input"
+ *          autocomplete="current-password"
+ *          placeholder="Tu contraseña">
+ * </form>
  *
+ * @example
+ * // @title Registro en jsConfig.json e inicialización dinámica en modales
+ * // @desc Activa `passwordInput` globalmente o llama `.refresh()` al insertar formularios por AJAX.
+ * // En jsConfig.json -> functions.defer:
+ * // "passwordInput": []
+ *
+ * import { passwordInput } from './Components/passwordInput.js';
+ * const pwdCtrl = passwordInput();
+ * pwdCtrl.refresh();
+ *
+ * @css .password-input - Selector requerido en el `<input>` origen para inicializar el componente
+ * @css .ui-password-field - Clase añadida al propio `<input>` para ajustar relleno derecho y estilos
+ * @css .ui-password-wrap - Contenedor principal generado alrededor de la fila de entrada y el medidor
+ * @css .ui-password-input-row - Fila flexible que alinea el `<input>` junto al botón `.ui-password-toggle`
+ * @css .ui-password-toggle - Botón SVG con `aria-pressed` que alterna `type="password"` y `type="text"`
+ * @css .ui-password-strength - Contenedor del medidor insertado cuando `data-strength="true"`
+ * @css .ui-strength-bars - Fila que agrupa los 4 segmentos de progreso de seguridad
+ * @css .ui-strength-bar - Cada segmento indicador individual del nivel alcanzado
+ * @css .is-active - Clase asignada a los primeros `N` segmentos según la puntuación evaluada (`0`–`4`)
+ * @css .ui-strength-label - Etiqueta de texto con `aria-live="polite"` para anunciar el nivel de seguridad
+ * @css .ui-pwd-strength-label - Clase complementaria tipográfica sobre la etiqueta de fortaleza
+ *
+ * @attribute data-strength - Renderiza y actualiza en vivo la barra de 4 niveles cuando vale `'true'` (opcional)
+ * @attribute ui-trigger - Clases CSS aplicadas directamente sobre el `<input>` (opcional)
+ * @attribute data-strength-level - Nivel calculado `'0'` a `'4'` aplicado internamente a `.ui-password-strength`
+ * @attribute data-pw-initialized - Atributo interno `'true'` que evita envolver el input más de una vez
+ *
+ * @method refresh() - Inicializa campos `.password-input` añadidos tras renderizados dinámicos
+ * @method destroy() - Restablece las referencias y banderas globales del módulo
+ *
+ * @requires uiFormUtils - Copia de variables `--ui-*`, iconos SVG compartidos y utilidades de clases (opcional)
  * @returns {{ refresh: Function, destroy: Function }} Controlador del input de contraseña
  */
 

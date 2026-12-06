@@ -2153,9 +2153,9 @@ $runner->runTest("Frame Studio Modular + Módulos JS + ConfigSchema + Vault AEAD
     isset($bmtAttrsByName['data-bmt-direction']) && !str_contains($bmtAttrsByName['data-bmt-direction'], 'Atributo HTML utilizado en los ejemplos'),
     "backgroundMotionText.js debe documentar data-bmt-direction con descripción específica en docs.attributes"
   );
-  $bmtCssSelectors = array_column($bmtMod['docs']['cssClasses'] ?? [], 'selector');
-  $runner->assert(in_array('--bmt-stagger', $bmtCssSelectors, true), "backgroundMotionText.js debe documentar --bmt-stagger en docs.cssClasses");
-  $runner->assert(in_array('--bmt-direction', $bmtCssSelectors, true), "backgroundMotionText.js debe documentar --bmt-direction en docs.cssClasses");
+  $bmtCssVarNames = array_column($bmtMod['docs']['cssVars'] ?? [], 'name');
+  $runner->assert(in_array('--bmt-stagger', $bmtCssVarNames, true), "backgroundMotionText.js debe documentar --bmt-stagger en docs.cssVars");
+  $runner->assert(in_array('--bmt-direction', $bmtCssVarNames, true), "backgroundMotionText.js debe documentar --bmt-direction en docs.cssVars");
   $bmtSnippet = json_decode((string)($bmtMod['docs']['jsConfigSnippet'] ?? ''), true);
   $runner->assert(($bmtSnippet['functions']['defer']['backgroundMotionText'][0] ?? null) === '•', "backgroundMotionText.js debe incluir '•' como primer argumento en jsConfigSnippet");
 
@@ -2164,8 +2164,10 @@ $runner->runTest("Frame Studio Modular + Módulos JS + ConfigSchema + Vault AEAD
     str_contains($stageJsView, 'id="modalJsModuleDocs"')
       && str_contains($stageJsView, 'highlightCodeStudio')
       && str_contains($stageJsView, 'copyJsModuleCode')
-      && str_contains($stageJsView, 'FloatingScroll.attach'),
-    "stage_js_modules.php debe incluir #modalJsModuleDocs, resaltado de sintaxis, copia de código y FloatingScroll.attach"
+      && str_contains($stageJsView, 'formatStudioRichText')
+      && str_contains($stageJsView, 'jsmAnchorNav')
+      && str_contains($stageJsView, 'filterJsModalProperties'),
+    "stage_js_modules.php debe incluir #modalJsModuleDocs, resaltado de sintaxis, copia de código, rich text, anclas y filtro de propiedades"
   );
 
   // 3. Fase 3: ConfigSchema y EnvConfigService

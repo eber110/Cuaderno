@@ -1,28 +1,76 @@
 /**
- * Módulo central para controlar la visibilidad reactiva y seguridad del contenido
- * según las media queries configuradas en el proyecto y el modo de tema (oscuro/claro).
- *
  * @function initResponsiveVisibility
- * @description Oculta y restaura dinámicamente nodos del DOM según breakpoints (`no-phone`, `no-tablet`, `no-desk`) y tema (`no-dark-mode`, `no-light-mode`).
+ * @description Motor reactivo del núcleo que evalúa media queries del proyecto y el tema activo (`html[data-theme="dark"]`) para ocultar elementos no aplicables eliminando físicamente su `innerHTML` del DOM (con `display: none !important` y `aria-hidden="true"`) y restaurándolo al volver a cumplirse la condición.
  *
- * @param {Object} [options={}] - Opciones de configuración de visibilidad
- * @param {Object|Array|null} [options.breakpoints=null] - Mapa o lista de breakpoints personalizados
- * @param {Array<string>} [options.preserveFunctionality=[]] - Selectores de elementos cuya funcionalidad se mantiene oculta sin remover del DOM
- * @param {boolean} [options.observeDynamicElements=true] - Observa nuevos elementos agregados dinámicamente al DOM
+ * A diferencia de ocultar únicamente con CSS, evita que imágenes, videos, contadores o formularios ocultos en móvil/escritorio consuman ancho de banda o envíen inputs invisibles. Soporta breakpoints dinámicos definidos en `window.fmeMediaQueries` o los valores por defecto (`phone`, `tablet`, `desk`) y observa nodos añadidos por AJAX/Fetch.
+ *
+ * Para elementos interactivos dentro de bloques ocultables (ej. temporizadores o widgets con estado), `preserveFunctionality` y `functionalityReconnector` permiten reconectar handlers automáticamente cuando el nodo se restaura.
+ *
+ * @note Se autoejecuta automáticamente en prioridad antes de `loader.js` mediante la guardia `window.responsiveVisibilityInitialized`; las llamadas posteriores reutilizan el controlador singleton activo.
+ * @note Al ocultarse un nodo, su `innerHTML` se vacía temporalmente en un `Map` interno; si necesitas mantener estado JS de un widget hijo al cambiar de breakpoint, pasa su selector en `options.preserveFunctionality` o regístralo con `functionalityReconnector.register()`.
+ * @note En `onMediaQuery('desktop', cb)` se normaliza automáticamente `'desktop'` a `'desk'` si no existe un slug `'desktop'` personalizado.
+ *
+ * @param {Object} [options={}] - Objeto de configuración principal para el controlador de visibilidad reactiva.
+ * @param {Object|Array|null} [options.breakpoints=null] - Mapa `{ slug: '(max-width: ...)' }` o arreglo `[{ slug, query }]` de breakpoints personalizados; si es `null`, lee `window.fmeMediaQueries` o usa `{ phone, tablet, desk }`.
+ * @param {Array<string>} [options.preserveFunctionality=[]] - Lista de selectores CSS dentro de bloques ocultables cuyos atributos `dataset` deben restaurarse y emitir `functionalityReconnect` al reaparecer en el DOM.
+ * @param {boolean} [options.observeDynamicElements=true] - Si es `true`, activa un `MutationObserver` sobre `document.body` para procesar automáticamente nodos `.no-*` insertados dinámicamente.
+ *
+ * @attribute data-responsive-processed="true" - (Automático, generado en runtime) Marca los elementos cuyo HTML original ya fue respaldado para evitar lecturas redundantes.
+ * @attribute data-responsive-hidden="1" - (Automático, generado en runtime) Indica que el elemento está actualmente oculto y vaciado por una media query o cambio de tema.
+ *
+ * @css .no-phone - Oculta y vacía el elemento en pantallas de teléfono (`max-width: 576px` por defecto). Úsalo en bloques pesados exclusivos de tablet o escritorio.
+ * @css .no-tablet - Oculta y vacía el elemento en pantallas de tablet (`577px` a `992px` por defecto). Úsalo cuando un componente cambia de diseño en rango medio.
+ * @css .no-desk - Oculta y vacía el elemento en pantallas de escritorio (`min-width: 993px` por defecto). Ideal para barras móviles o menús hamburguesa.
+ * @css .no-{slug} - Clase dinámica generada automáticamente por cada `slug` definido en `window.fmeMediaQueries` o `options.breakpoints` (ej. `.no-wide`, `.no-mobile`).
+ * @css .no-dark-mode - Oculta y vacía el elemento cuando `html[data-theme="dark"]` está activo. Úsalo para logotipos, ilustraciones o avisos exclusivos del tema claro.
+ * @css .no-light-mode - Oculta y vacía el elemento cuando el tema oscuro NO está activo (`data-theme !== "dark"`). También reconoce los alias legados `.no-dark-light` y `.no-drak-light`.
+ *
+ * @method initResponsiveVisibility(options) - Inicializa (o actualiza si ya existe) el controlador singleton y devuelve `{ update, refreshMediaQueries, destroy }`.
+ * @method setupResponsiveVisibility(options) - Crea una instancia configurable sin autoejecutar hasta llamar a `.init()`, útil para pruebas o ciclos manuales.
+ * @method onMediaQuery(slug, callback) - Ejecuta `callback(mql)` de inmediato si el breakpoint coincide y en cada cambio futuro; devuelve la función `unsubscribe()`. Disponible como `window.onMediaQuery`.
+ * @method responsiveVisibility.refreshMediaQueries(newBreakpoints) - Recarga las media queries en caliente (usado por Theme Studio) y reevalúa la visibilidad actual.
+ * @method functionalityReconnector.register(selector, handler, options) - Registra un callback `(newEl, originalEl, data)` para reconectar widgets al restaurarse desde un breakpoint oculto.
+ * @method controller.destroy() - Desconecta ambos `MutationObserver`, remueve listeners de `matchMedia`, limpia los `Map` en memoria y restablece `window.responsiveVisibilityInitialized`.
+ *
+ * @event functionalityReconnect - [emite] Disparado en `document` cuando se restaura un elemento incluido en `preserveFunctionality`; `event.detail` contiene `{ originalElement, newElement, data }`.
  *
  * @example
- * // HTML - Ocultar bloques según dispositivo o tema activo
- * <div class="no-phone">Visible solo en tablet y escritorio</div>
- * <div class="no-desk">Visible solo en móvil y tablet</div>
- * <span class="no-dark-mode">Solo visible en modo claro</span>
+ * <!-- Ocultamiento real por dispositivo y tema claro/oscuro -->
+ * <!-- @desc Vacía del DOM los bloques no visibles en el viewport o tema activo para ahorrar recursos y evitar inputs duplicados. -->
+ * <header class="flex-row space-between">
+ *   <img src="/img/logo-light.svg" alt="Marca" class="no-dark-mode wpx140">
+ *   <img src="/img/logo-dark.svg" alt="Marca" class="no-light-mode wpx140">
+ *   <nav class="no-phone no-tablet flex-row gap20">
+ *     <a href="/catalogo">Catálogo</a>
+ *     <a href="/contacto">Contacto</a>
+ *   </nav>
+ *   <button type="button" class="no-desk btn-hamburger">Menú</button>
+ * </header>
  *
- * @css .no-phone - Oculta el elemento en pantallas de teléfono
- * @css .no-tablet - Oculta el elemento en pantallas de tablet
- * @css .no-desk - Oculta el elemento en pantallas de escritorio
- * @css .no-dark-mode - Oculta el elemento cuando el tema oscuro está activo
- * @css .no-light-mode - Oculta el elemento cuando el tema claro está activo
+ * @example
+ * // Breakpoints personalizados y suscripción reactiva con onMediaQuery()
+ * // @desc Configura breakpoints propios antes de inicializar o escucha transiciones entre móvil y escritorio desde JS.
+ * const offDesk = onMediaQuery('desk', () => {
+ *   console.log('Vista escritorio activa: cerrando menús móviles');
+ * });
  *
- * @returns {Object} Controlador activo con métodos `init()` y `destroy()`
+ * const ctrl = initResponsiveVisibility({
+ *   breakpoints: { phone: '(max-width: 640px)', tablet: '(min-width: 641px) and (max-width: 1024px)', desk: '(min-width: 1025px)' },
+ *   preserveFunctionality: ['.countdown-widget', '[data-chart]'],
+ *   observeDynamicElements: true
+ * });
+ *
+ * @example
+ * // Reconectar funcionalidad JS al restaurar un bloque oculto por breakpoint
+ * // @desc Usa functionalityReconnector para re-inicializar un widget cuando el usuario pasa de móvil a escritorio.
+ * const sub = functionalityReconnector.initAndReconnect('.countdown-widget', (el) => {
+ *   el.textContent = `Oferta termina en ${el.dataset.seconds || 60}s`;
+ * });
+ *
+ * // Para limpiar listeners manualmente en SPA:
+ * // sub.destroy();
+ *
+ * @returns {Object} Controlador activo con métodos `update()`, `refreshMediaQueries(newBreakpoints)` y `destroy()`.
  */
 
 const DEFAULT_BREAKPOINTS = {

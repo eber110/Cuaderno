@@ -1,22 +1,65 @@
 /**
- * Ajuste dinámico de altura respecto al viewport o restando un elemento (ej. menú/navbar).
- *
  * @function adjustSizeHeight
- * @description Calcula y sincroniza en tiempo real la variable `--fme-size-height` en los elementos `.size-height`,
- *              descontando opcionalmente la altura de un elemento vía `.size-height[clase-menu]`
- *              o `data-size-subtract=".selector"` con `100dvh`, `ResizeObserver` compartido y prioridad CSS de vista.
+ * @description Calcula y sincroniza en tiempo real la variable CSS `--fme-size-height` sobre todos los elementos `.size-height`, ajustando su alto al viewport (`100dvh` con fallback a `window.innerHeight`) y descontando opcionalmente la altura exacta de un elemento de referencia como una barra de navegación o header.
+ *
+ * La altura no se escribe directamente sobre `element.style.height`, sino sobre `--fme-size-height` consumida por `:where(.size-height)` en `Resources/Css/moduleJsStyle.css`. Esto permite que utilidades responsive de la vista (por ejemplo `.h-sml-100`, `.h-auto` o `min-height`) ganen siempre en cascada sin `!important`.
+ *
+ * Utiliza un `ResizeObserver` compartido sobre los menús/headers referenciados y agrupa las mediciones en dos fases (lectura de `offsetHeight` → escritura de variable) dentro de `requestAnimationFrame` para evitar *layout thrashing*.
+ *
+ * @note Re-calcula automáticamente en `resize`, `load`, `DOMContentLoaded`, `contentUpdated` y `remoteContentUpdated`, además de observar cambios de altura del menú con `ResizeObserver`.
+ * @note Si especificas tanto `data-size-subtract` como `.size-height[selector]`, tiene prioridad el atributo `data-size-subtract`.
+ * @note En navegadores modernos usa `100dvh` (`calc(100dvh - Xpx)`) para adaptarse automáticamente a la barra de direcciones móvil; en navegadores antiguos calcula píxeles exactos con `window.innerHeight`.
+ *
+ * @attribute data-size-subtract=".selector|#id" - (Opcional) Selector CSS del elemento (navbar, header, banner) cuya `offsetHeight` se restará a `100dvh`. Recomendado cuando el selector contiene caracteres especiales o prefieres HTML estándar frente a corchetes en clases.
+ *
+ * @css .size-height - Clase activadora obligatoria (`height: var(--fme-size-height, 100vh); height: var(--fme-size-height, 100dvh);` en `:where(.size-height)`).
+ * @css .size-height[clase-o-id] - Sintaxis abreviada por clase para descontar la altura de otro elemento (ej. `.size-height[main-navbar]` busca `.main-navbar`, y `.size-height[#topHeader]` busca `#topHeader`).
+ *
+ * @cssvar --fme-size-height - (Calculada automáticamente) Variable CSS escrita en cada `.size-height` con `100dvh` o `calc(100dvh - <altura>px)` según corresponda.
+ *
+ * @method adjustSizeHeight() - Aplica las alturas iniciales, enlaza listeners/ResizeObserver singleton y devuelve `{ refresh, update, destroy }`.
+ * @method controller.refresh() - Agenda un recálculo optimizado con `requestAnimationFrame` (útil tras insertar un nuevo header o sección dinámica).
+ * @method controller.update() - Ejecuta el cálculo lectura→escritura de forma síncrona e inmediata.
+ * @method controller.destroy() - Desconecta el `ResizeObserver`, cancela `rAF` pendientes y remueve todos los listeners globales.
+ *
+ * @event contentUpdated - [escucha] Recalcula alturas cuando se inyecta contenido nuevo en el DOM.
+ * @event remoteContentUpdated - [escucha] Recalcula alturas cuando `remoteContent` reemplaza una sección vía AJAX.
  *
  * @example
- * // HTML - Altura completa o descontando cabecera
- * <div class="size-height">Contenido a altura completa</div>
- * <div class="size-height size-height[menu-principal]">Contenido restando altura del menú</div>
- * <div class="size-height h-sml-100" data-size-subtract="#header">En móvil gana .h-sml-100</div>
+ * <!-- Hero a pantalla completa restando navbar y sobreescribible en móvil -->
+ * <!-- @desc Ajusta la sección principal al alto restante debajo del header en escritorio y deja altura automática en móvil con utilidad JIT. -->
+ * <header id="mainHeader" class="p15 back1">Barra de navegación</header>
+ * <section class="size-height h-sml-auto flex-column center-center p20" data-size-subtract="#mainHeader">
+ *   <h1>Sección ajustada al viewport</h1>
+ *   <p>En móviles .h-sml-auto sobrescribe --fme-size-height sin !important.</p>
+ * </section>
  *
- * @css .size-height - Contenedor con altura dinámica (`:where(.size-height)` en CSS base)
- * @css .size-height[selector] - Descuenta automáticamente la altura del selector indicado
- * @attribute data-size-subtract - Selector CSS del elemento cuya altura se restará al viewport
+ * @example
+ * // Sintaxis abreviada .size-height[selector] y activación en jsConfig.json
+ * // @desc Descuenta automáticamente la altura de .navbar-top usando la notación de corchetes en la clase HTML.
+ * // HTML:
+ * // <nav class="navbar-top">...</nav>
+ * // <main class="size-height size-height[navbar-top]"></main>
  *
- * @returns {{ refresh: Function, update: Function, destroy: Function }|null}
+ * // jsConfig.json:
+ * {
+ *   "functions": {
+ *     "defer": {
+ *       "adjustSizeHeight": []
+ *     }
+ *   }
+ * }
+ *
+ * @example
+ * // Recálculo manual tras animaciones de cabecera o limpieza en SPA
+ * // @desc Llama a refresh() después de expandir un banner superior o destroy() al desmontar la página.
+ * const sizeCtrl = adjustSizeHeight();
+ * document.getElementById('toggleBannerBtn')?.addEventListener('click', () => {
+ *   document.getElementById('promoBanner')?.classList.toggle('hidden');
+ *   sizeCtrl?.refresh();
+ * });
+ *
+ * @returns {{ refresh: Function, update: Function, destroy: Function }|null} Controlador singleton o `null` fuera del navegador.
  */
 
 let _ashObservedMenus = typeof WeakSet !== 'undefined' ? new WeakSet() : null;

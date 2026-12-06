@@ -1,27 +1,74 @@
 /**
- * Sidebar sticky bidireccional.
- *
  * @function sidebar
- * @description Implementa un sidebar que se mantiene visible mientras el usuario
- *              hace scroll, ajustándose automáticamente según la dirección sin
- *              destruir estilos inline ni activar sticky en modo móvil.
+ * @description Implementa un sidebar `position: sticky` bidireccional para elementos marcados con `data-sticky="true"`. A diferencia del sticky CSS estándar, cuando la barra lateral es más alta que la ventana (`elementHeight + topGap + bottomGap > innerHeight`), se desplaza suavemente en sincronía con la dirección del scroll para que el usuario pueda ver tanto la parte superior como el final del sidebar sin quedar cortado.
+ *
+ * En dispositivos móviles (cuando el ancho es menor o igual a `data-mobile-width`), desactiva el modo sticky usando `removeProperty('position'|'top'|'height')` sin destruir otros estilos inline del usuario ni generar cálculos `NaN` en el scroll.
+ *
+ * Utiliza `requestAnimationFrame` en el evento `scroll` y `matchMedia` en `resize`, además de limpiar automáticamente sus listeners al llamar a `destroy()`.
+ *
+ * @note El contenedor padre directo (por ejemplo un layout `grid` o `flex` con `align-items: start` o columna lateral) debe permitir que el sidebar tenga espacio vertical para desplazarse; si el padre tiene `overflow: hidden`, `position: sticky` no funcionará en el navegador.
+ * @note Usa `data-top-gap="auto"` para calcular dinámicamente la distancia superior inicial desde `getBoundingClientRect().top` (ideal debajo de una cabecera fija o relativa).
+ * @note Escucha `contentUpdated`, `remoteContentUpdated` y `previewUpdated` para enlazar nuevos elementos `[data-sticky="true"]` cargados dinámicamente.
+ *
+ * @attribute data-sticky="true" - (Requerido) Activa el comportamiento sticky bidireccional sobre el elemento `<aside>` o contenedor lateral.
+ * @attribute data-top-gap="20|auto" - (Opcional, defecto: "0") Margen superior en píxeles respecto al borde superior de la ventana mientras está fijo, o `"auto"` para usar la posición vertical inicial del elemento.
+ * @attribute data-bottom-gap="20" - (Opcional, defecto: "0") Margen inferior en píxeles respecto al borde inferior del viewport cuando el sidebar es más alto que la pantalla y llega al fondo.
+ * @attribute data-mobile-width="768" - (Opcional, defecto: "0") Ancho máximo del viewport en píxeles por debajo o igual al cual se desactiva el sticky (`<= 768px` vuelve al flujo normal). Con `"0"` permanece activo en cualquier ancho.
+ *
+ * @method sidebar() - Inicializa todos los elementos `[data-sticky="true"]` del documento y retorna `{ refresh, destroy }`.
+ * @method controller.refresh() - Re-escanea el DOM para inicializar sidebars añadidos dinámicamente.
+ * @method controller.destroy() - Desconecta listeners de `scroll`/`resize`/eventos dinámicos y limpia los estilos `position`, `top` y `height` aplicados.
+ *
+ * @event contentUpdated - [escucha] Ejecuta `refresh()` tras insertar contenido dinámico en el DOM.
+ * @event remoteContentUpdated - [escucha] Ejecuta `refresh()` cuando `remoteContent` cambia de sección.
+ * @event previewUpdated - [escucha] Ejecuta `refresh()` al actualizar vistas parciales.
  *
  * @example
- * // HTML
- * <aside data-sticky="true" data-top-gap="20" data-bottom-gap="20" data-mobile-width="768">
- *   Contenido del sidebar...
+ * <!-- Layout completo de 2 columnas con sidebar sticky bidireccional y contenido largo -->
+ * <!-- @desc El aside permanece fijo con 20px de margen superior/inferior y vuelve al flujo normal en <= 768px. -->
+ * <div class="grid col-12 gap20 p20">
+ *   <aside class="col-span-4 back1 p20 br12 border1"
+ *          data-sticky="true"
+ *          data-top-gap="20"
+ *          data-bottom-gap="20"
+ *          data-mobile-width="768">
+ *     <h3 class="bold700 mb10">Filtros y Categorías</h3>
+ *     <ul class="flex-column gap8">
+ *       <li><a href="#electronica">Electrónica</a></li>
+ *       <li><a href="#hogar">Hogar y Oficina</a></li>
+ *       <li><a href="#accesorios">Accesorios</a></li>
+ *     </ul>
+ *   </aside>
+ *   <main class="col-span-8 flex-column gap20">
+ *     <article class="p25 back1 br12 border1">Sección principal 1 (contenido extenso)...</article>
+ *     <article class="p25 back1 br12 border1">Sección principal 2 (contenido extenso)...</article>
+ *     <article class="p25 back1 br12 border1">Sección principal 3 (contenido extenso)...</article>
+ *   </main>
+ * </div>
+ *
+ * @example
+ * <!-- Sidebar debajo de una cabecera fija usando data-top-gap="auto" -->
+ * <!-- @desc Calcula automáticamente la distancia inicial respecto al tope del viewport y desactiva sticky en tablets/móviles <= 992px. -->
+ * <aside class="p15 back1 br10" data-sticky="true" data-top-gap="auto" data-bottom-gap="24" data-mobile-width="992">
+ *   <nav class="flex-column gap10">
+ *     <a href="#intro">1. Introducción</a>
+ *     <a href="#instalacion">2. Instalación</a>
+ *     <a href="#api">3. Referencia API</a>
+ *   </nav>
  * </aside>
  *
- * @attribute data-sticky="true" - Activa el comportamiento sticky
- * @attribute data-top-gap - Espacio superior en px (o "auto")
- * @attribute data-bottom-gap - Espacio inferior en px
- * @attribute data-mobile-width - Ancho máximo de viewport para desactivar sticky
+ * @example
+ * // Inicialización en jsConfig.json y limpieza manual en SPA
+ * // @desc Activa sidebar() en defer sin argumentos o gestiona su ciclo de vida con refresh() y destroy().
+ * // jsConfig.json: { "functions": { "defer": { "sidebar": [] } } }
  *
- * @license MIT - Krzysztof Antosik (adaptado a Frame)
- * @version 1.7.1
- * @link https://github.com/Krzysztof-Antosik/Two-direction-Sticky-Sidebar/
+ * const sbCtrl = sidebar();
+ * // Tras inyectar una vista nueva con otro sidebar:
+ * // sbCtrl.refresh();
+ * // Al desmontar la vista:
+ * // sbCtrl.destroy();
  *
- * @returns {{ refresh: Function, destroy: Function }} Controlador del sidebar sticky
+ * @returns {{ refresh: Function, destroy: Function }} Controlador singleton del sidebar sticky.
  */
 
 const _sbBoundElements = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
