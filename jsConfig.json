@@ -51,17 +51,7 @@
             "toUp": [
                 "back5"
             ],
-            "verticalMenu": [],
-            "datePicker": [],
-            "timePicker": [],
-            "rangeSlider": [],
-            "passwordInput": [],
-            "otpCodeInput": [],
-            "tagsInput": [],
-            "stepperInput": [],
-            "ratingInput": [],
-            "fileDropzone": [],
-            "multiStepForm": []
+            "verticalMenu": []
         },
         "async": {}
     }
